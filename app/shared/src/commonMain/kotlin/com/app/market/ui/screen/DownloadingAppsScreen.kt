@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.download.DownloadPhase
@@ -51,6 +52,7 @@ import com.app.market.ui.component.AppCompactButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
@@ -58,6 +60,7 @@ import com.app.market.ui.util.appDisplayName
 import com.app.market.viewmodel.DownloadingAppsViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -68,16 +71,15 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 fun DownloadingAppsScreen(
     viewModel: DownloadingAppsViewModel,
     onOpenDetail: (DownloadState) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    bottomPadding: Dp = 0.dp,
 ) {
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
     val entries = remember(states) { states.values.sortedBy(DownloadState::displayName) }
     val downloadText = stringResource(Res.string.download)
     var bulkCancelConfirmVisible by remember { mutableStateOf(false) }
-    MarketScaffold(
-        title = stringResource(Res.string.downloading_apps),
-        onBack = onBack,
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    // 列表内容抽共享：路由版（带回退栏）与底栏 Tab 版（无回退）复用同一实现
+    val listContent: @Composable (Dp, Dp, Modifier, ScrollBehavior) -> Unit = { topPad, bottomPad, backdropModifier, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -86,8 +88,8 @@ fun DownloadingAppsScreen(
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + PageVerticalPadding,
-                bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
+                top = topPad + PageVerticalPadding,
+                bottom = bottomPad + PageVerticalPadding,
             ),
         ) {
             if (entries.isEmpty()) {
@@ -151,8 +153,26 @@ fun DownloadingAppsScreen(
                 }
             }
         }
-}
-
+    }
+    if (onBack != null) {
+        MarketScaffold(
+            title = stringResource(Res.string.downloading_apps),
+            onBack = onBack,
+        ) { innerPadding, backdropModifier, scrollBehavior ->
+            listContent(
+                innerPadding.calculateTopPadding(),
+                innerPadding.calculateBottomPadding(),
+                backdropModifier,
+                scrollBehavior,
+            )
+        }
+    } else {
+        MainTabScaffold(
+            title = stringResource(Res.string.downloading_apps),
+        ) { topPadding, backdropModifier, scrollBehavior ->
+            listContent(topPadding, bottomPadding, backdropModifier, scrollBehavior)
+        }
+    }
     WindowDialog(
         show = bulkCancelConfirmVisible,
         title = stringResource(Res.string.cancel_all),

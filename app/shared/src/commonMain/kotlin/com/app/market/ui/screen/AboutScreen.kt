@@ -52,11 +52,7 @@ import com.app.market.resources.about_open_source_licenses
 import com.app.market.resources.about_project
 import com.app.market.resources.about_title
 import com.app.market.resources.app_name
-import com.app.market.resources.auto_check_updates
-import com.app.market.resources.auto_check_updates_summary
 import com.app.market.resources.back
-import com.app.market.resources.check_update
-import com.app.market.resources.check_update_summary
 import com.app.market.resources.ic_launcher
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.blur.BlurredBar
@@ -95,9 +91,6 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun AboutScreen(
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
-    onCheckUpdate: () -> Unit = {},
-    autoCheckUpdates: Boolean = true,
-    onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
@@ -159,9 +152,6 @@ fun AboutScreen(
                 lazyListState = lazyListState,
                 scrollProgress = scrollProgress,
                 onOpenUrl = onOpenUrl,
-                onCheckUpdate = onCheckUpdate,
-                autoCheckUpdates = autoCheckUpdates,
-                onAutoCheckUpdatesChange = onAutoCheckUpdatesChange,
             )
         }
     }
@@ -174,9 +164,6 @@ private fun AboutContent(
     lazyListState: LazyListState,
     scrollProgress: State<Float>,
     onOpenUrl: (String) -> Unit,
-    onCheckUpdate: () -> Unit,
-    autoCheckUpdates: Boolean,
-    onAutoCheckUpdatesChange: (Boolean) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -357,17 +344,6 @@ private fun AboutContent(
                             Color.Transparent,
                         ),
                     ) {
-                        ArrowPreference(
-                            title = stringResource(Res.string.check_update),
-                            summary = stringResource(Res.string.check_update_summary),
-                            onClick = onCheckUpdate,
-                        )
-                        SwitchPreference(
-                            title = stringResource(Res.string.auto_check_updates),
-                            summary = stringResource(Res.string.auto_check_updates_summary),
-                            checked = autoCheckUpdates,
-                            onCheckedChange = onAutoCheckUpdatesChange,
-                        )
                         ArrowPreference(
                             title = "AppMarket",
                             summary = "gitlab.com/FengGuan/AppMarket",

@@ -7,4 +7,5 @@ enum class BottomBarTab(val key: String) {
     APPS("apps"),
     UPDATES("updates"),
     SEARCH("search"),
+    DOWNLOADS("downloads"),
 }

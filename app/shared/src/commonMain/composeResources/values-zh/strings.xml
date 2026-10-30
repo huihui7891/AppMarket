@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_updates">更新</string>
     <string name="nav_search">搜索</string>
+    <string name="nav_downloads">下载</string>
     <string name="nav_settings">设置</string>
     <string name="nav_today">今日</string>
     <string name="nav_games">游戏</string>
@@ -310,7 +311,14 @@
     <string name="saved_packages">保存的安装包</string>
     <string name="saved_packages_summary">管理已下载的安装包</string>
     <string name="no_saved_packages">暂无保存的安装包</string>
+    <string name="settings_section_sources">来源设置</string>
+    <string name="settings_section_sources_summary">选择今日、更新、搜索与分类的内容来源</string>
+    <string name="settings_section_updates_summary">系统应用更新、增量更新与更新管理</string>
+    <string name="settings_section_search_summary">搜索结果的过滤与去广告</string>
+    <string name="settings_section_detail_summary">应用详情页展示的内容项</string>
     <string name="settings_section_download_install">下载与安装</string>
+    <string name="settings_section_download_install_summary">多线程下载、下载管理与安装器</string>
+    <string name="settings_section_general_summary">首页、外观、设备信息与关于</string>
     <string name="downloading_apps">下载中的应用</string>
     <string name="downloading_apps_summary">查看和管理进行中的下载任务</string>
     <string name="downloading_apps_empty">暂无下载任务</string>

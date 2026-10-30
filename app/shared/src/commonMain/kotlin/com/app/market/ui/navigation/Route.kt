@@ -54,4 +54,8 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object ThemeSettings : Route
+
+    /** 设置二级菜单分类页（来源/更新/搜索/应用详情/下载与安装/通用）。 */
+    @Serializable
+    data class SettingsCategory(val category: String) : Route
 }

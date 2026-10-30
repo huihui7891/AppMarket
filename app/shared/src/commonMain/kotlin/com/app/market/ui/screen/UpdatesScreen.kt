@@ -79,6 +79,7 @@ import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.formatSize
+import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -238,7 +239,7 @@ private fun UpdatesCardList(
                 UpdateItemRow(
                     app = app,
                     downloadState = downloadState,
-                    onOpenDetail = { onOpenDetail(app) },
+                    onOpenDetail = { if (app.appId != SELF_UPDATE_APP_ID) onOpenDetail(app) },
                     onAction = { viewModel.download(app) },
                     onInstallDownloaded = viewModel::installDownloaded,
                     onCancel = viewModel::cancelDownload,

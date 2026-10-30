@@ -415,7 +415,7 @@ fun AppActionButton(
         else -> null
     }
     val colors = when {
-        neutral -> ButtonDefaults.buttonColors()
+        neutral -> ButtonDefaults.buttonColors(color = Color.Transparent)
         outlineColor != null -> ButtonDefaults.buttonColors(
             color = Color.Transparent,
             contentColor = outlineColor,
@@ -428,8 +428,8 @@ fun AppActionButton(
         enabled = enabled,
         modifier = modifier,
         colors = colors,
-        // 「打开」外圈黑色细边框；安装绿框、更新蓝框
-        borderColor = if (neutral) MiuixTheme.colorScheme.onSurface else outlineColor,
+        // 「打开」外圈灰色细边框、无背景；安装绿框、更新蓝框
+        borderColor = if (neutral) AppOpenBorderGray else outlineColor,
         minHeight = minHeight,
         insideMargin = insideMargin,
     )
@@ -512,9 +512,10 @@ private fun DownloadProgressButton(
     }
 }
 private val ProgressLabelFixedWidth = 64.dp
-
 /** 「安装」按钮的实心绿（更新等其余操作保持主色蓝）。 */
 private val AppInstallGreen = Color(0xFF22C55E)
+/** 「打开」按钮的灰色描边。 */
+private val AppOpenBorderGray = Color(0xFF9E9E9E)
 
 /** 字节/秒 → "1.2 MB/S" 短文本；commonMain 无 String.format，整数截断保留一位小数。 */
 fun formatSpeed(bytesPerSecond: Long): String = when {

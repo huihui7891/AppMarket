@@ -38,6 +38,7 @@ import com.app.market.platform.isBlurSettingSupported
 import com.app.market.platform.isPredictiveBackSupported
 import com.app.market.resources.Res
 import com.app.market.resources.nav_apps
+import com.app.market.resources.nav_downloads
 import com.app.market.resources.nav_games
 import com.app.market.resources.nav_search
 import com.app.market.resources.nav_today
@@ -141,6 +142,7 @@ private fun bottomBarTabTitle(tab: BottomBarTab): String = when (tab) {
     BottomBarTab.APPS -> stringResource(Res.string.nav_apps)
     BottomBarTab.UPDATES -> stringResource(Res.string.nav_updates)
     BottomBarTab.SEARCH -> stringResource(Res.string.nav_search)
+    BottomBarTab.DOWNLOADS -> stringResource(Res.string.nav_downloads)
 }
 
 @Composable

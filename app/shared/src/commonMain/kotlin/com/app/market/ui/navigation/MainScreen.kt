@@ -51,6 +51,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.theme.BottomBarTab
 import com.app.market.domain.repository.ThemePreferencesRepository
@@ -59,6 +60,7 @@ import com.app.market.resources.Res
 import com.app.market.resources.downloading_apps
 import com.app.market.resources.nav_search
 import com.app.market.resources.nav_settings
+import com.app.market.resources.nav_downloads
 import com.app.market.resources.nav_today
 import com.app.market.resources.nav_updates
 import com.app.market.resources.nav_apps
@@ -68,6 +70,7 @@ import com.app.market.ui.component.FloatingBottomBarItem
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.screen.CategoryTab
+import com.app.market.ui.screen.DownloadingAppsScreen
 import com.app.market.ui.screen.SearchTab
 import com.app.market.ui.screen.SettingsTab
 import com.app.market.ui.screen.TodayTab
@@ -78,6 +81,7 @@ import com.app.market.ui.theme.LocalEnableFloatingBottomBarBlur
 import com.app.market.ui.theme.LocalEnableNavigationBadge
 import com.app.market.ui.util.rememberIsWideScreen
 import com.app.market.viewmodel.CategoryViewModel
+import com.app.market.viewmodel.DownloadingAppsViewModel
 import com.app.market.viewmodel.InstallerSettingsViewModel
 import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.TodayViewModel
@@ -113,14 +117,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
 // 主页签集合按平台能力裁剪：桌面端（无法扫描已装应用 / 安装）不含「更新」。
-private enum class MainTab { Today, Games, Apps, Updates, Search, Settings }
-
+private enum class MainTab { Today, Games, Apps, Updates, Search, Downloads, Settings }
 private fun MainTab.barTabKey(): String? = when (this) {
     MainTab.Today -> BottomBarTab.TODAY.key
     MainTab.Games -> BottomBarTab.GAMES.key
     MainTab.Apps -> BottomBarTab.APPS.key
     MainTab.Updates -> BottomBarTab.UPDATES.key
     MainTab.Search -> BottomBarTab.SEARCH.key
+    MainTab.Downloads -> BottomBarTab.DOWNLOADS.key
     MainTab.Settings -> null
 }
 
@@ -132,6 +136,7 @@ fun MainPage(
     installerSettingsViewModel: InstallerSettingsViewModel,
     todayViewModel: TodayViewModel,
     categoryViewModel: CategoryViewModel,
+    downloadViewModel: DownloadingAppsViewModel,
     pendingSearchKeyword: String? = null,
     onPendingSearchConsumed: () -> Unit = {},
 ) {
@@ -155,6 +160,7 @@ fun MainPage(
             add(MainTab.Games)
             add(MainTab.Apps)
             if (appManagementSupported) add(MainTab.Updates)
+            add(MainTab.Downloads)
             add(MainTab.Search)
             add(MainTab.Settings)
         }.filterNot { it.barTabKey() in hiddenTabs }
@@ -283,21 +289,29 @@ fun MainPage(
                     isCurrentPage = selectedPage == searchPage,
                     focusRequestId = searchFocusRequestId,
                 )
+                MainTab.Downloads -> DownloadingAppsScreen(
+                    viewModel = downloadViewModel,
+                    onOpenDetail = { state ->
+                        val source = state.source
+                            ?: updatesViewModel.searchSources.value.firstOrNull()
+                            ?: AppSource.Default.first()
+                        navigator.push(
+                            Route.AppDetail(
+                                state.appId,
+                                state.packageName,
+                                state.displayName,
+                                source = source,
+                            ),
+                        )
+                    },
+                    bottomPadding = bottomPadding,
+                )
 
                 MainTab.Settings -> SettingsTab(
                     updatesViewModel = updatesViewModel,
-                    installerSettingsViewModel = installerSettingsViewModel,
                     bottomPadding = bottomPadding,
                     appManagementSupported = appManagementSupported,
-                    onNavigateDeviceProfile = { navigator.push(Route.DeviceProfile) },
-                    onNavigateInstaller = { navigator.push(Route.InstallerSettings) },
-                    onNavigateIgnored = { navigator.push(Route.IgnoredApps) },
-                    onNavigateManualUpdate = { navigator.push(Route.ManualUpdate) },
-                    onNavigateUpdateHistory = { navigator.push(Route.UpdateHistory) },
-                    onNavigateSavedPackages = { navigator.push(Route.SavedPackages) },
-                    onNavigateDownloadingApps = { navigator.push(Route.DownloadingApps) },
-                    onNavigateAbout = { navigator.push(Route.About) },
-                    onNavigateTheme = { navigator.push(Route.ThemeSettings) },
+                    onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
                 )
             }
         }
@@ -440,23 +454,6 @@ fun MainPage(
                         ),
                     padding.calculateBottomPadding(),
                 )
-                // 右上角悬浮入口：下载管理
-                IconButton(
-                    onClick = { navigator.push(Route.DownloadingApps) },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
-                        .padding(top = 6.dp, end = 14.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.9f)),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Download,
-                        contentDescription = stringResource(Res.string.downloading_apps),
-                        tint = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
             }
         }
     }
@@ -476,6 +473,7 @@ private val MainTab.icon
         MainTab.Apps -> MiuixIcons.Create
         MainTab.Updates -> MiuixIcons.Update
         MainTab.Search -> MiuixIcons.Search
+        MainTab.Downloads -> MiuixIcons.Download
         MainTab.Settings -> MiuixIcons.Settings
     }
 
@@ -486,6 +484,7 @@ private val MainTab.labelRes
         MainTab.Apps -> Res.string.nav_apps
         MainTab.Updates -> Res.string.nav_updates
         MainTab.Search -> Res.string.nav_search
+        MainTab.Downloads -> Res.string.nav_downloads
         MainTab.Settings -> Res.string.nav_settings
     }
 

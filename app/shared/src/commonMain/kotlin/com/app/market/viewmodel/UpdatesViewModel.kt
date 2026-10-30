@@ -4,26 +4,42 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.exception.InstalledPackagesUnavailableException
+import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
+import com.app.market.domain.model.update.SelfUpdate
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
+import com.app.market.domain.repository.SelfUpdateRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.UiPlatform
+import com.app.market.resources.Res
+import com.app.market.resources.check_update_current
+import com.app.market.resources.check_update_failed
+import com.app.market.resources.update_available_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import misc.VersionInfo
+import org.jetbrains.compose.resources.getString
+
+/** 当前构建对应的发布 tag；随每次发版同步更新。 */
+private const val CURRENT_RELEASE_TAG = "v2.3.6"
+
+/** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
+internal const val SELF_UPDATE_APP_ID = -1L
 
 @Immutable
 data class UpdatesUiState(
@@ -43,6 +59,15 @@ private data class RawUpdates(
     val checkFailed: Boolean = false,
     val appListPermissionRequired: Boolean = false,
     val all: List<MarketAppInfo> = emptyList(),
+    /** 自身新版本（AppMarket 自更新），作为普通更新行并入列表。 */
+    val selfUpdate: MarketAppInfo? = null,
+)
+
+/** 自更新检查状态（更新列表里的 AppMarket 行）。 */
+@Immutable
+data class SelfUpdateUiState(
+    val checking: Boolean = false,
+    val update: SelfUpdate? = null,
 )
 
 class UpdatesViewModel(
@@ -51,6 +76,7 @@ class UpdatesViewModel(
     private val downloads: DownloadRepository,
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
+    private val selfUpdateRepository: SelfUpdateRepository,
 ) : ViewModel() {
 
     // Seeded loading=true so Compose can request notification permission before the first live check
@@ -95,6 +121,11 @@ class UpdatesViewModel(
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
 
+    /** 自更新检查状态（AppMarket 新版本行 / 关于页开关）。 */
+    private val _selfUpdateState = MutableStateFlow(SelfUpdateUiState())
+    val selfUpdateState: StateFlow<SelfUpdateUiState> = _selfUpdateState.asStateFlow()
+    private var latestSelfUpdate: SelfUpdate? = null
+
     init {
         // Seed the last result for an instant warm launch — reconciled against the installed set so
         // out-of-band updates don't flash a stale row. Only while the live check hasn't returned yet.
@@ -117,7 +148,10 @@ class UpdatesViewModel(
                     it.copy(
                         all = it.all.filterNot { app ->
                             app.packageName == change.packageName && installedVersion >= app.versionCode
-                        }
+                        },
+                        selfUpdate = it.selfUpdate?.takeUnless { app ->
+                            app.packageName == change.packageName && installedVersion >= app.versionCode
+                        },
                     )
                 }
             }
@@ -153,6 +187,7 @@ class UpdatesViewModel(
         if (initialCheckStarted) return
         initialCheckStarted = true
         runCheck()
+        checkSelfUpdate(userInitiated = false)
     }
 
     private fun runCheck() {
@@ -198,6 +233,24 @@ class UpdatesViewModel(
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {
+                if (app.appId == SELF_UPDATE_APP_ID) {
+                    // 自更新：走与普通应用完全相同的下载/安装管道（进度、速度、取消、安装提示共享）
+                    val update = latestSelfUpdate ?: return@launch
+                    downloads.start(
+                        DownloadMeta(
+                            appId = SELF_UPDATE_APP_ID,
+                            packageName = app.packageName,
+                            displayName = app.displayName,
+                            versionName = app.versionName,
+                            versionCode = app.versionCode,
+                            url = update.apkUrl,
+                            size = app.apkSize,
+                            changeLog = app.changeLog,
+                            requestHeaders = selfUpdateRepository.authHeaders,
+                        ),
+                    )
+                    return@launch
+                }
                 runCatchingCancellable {
                     sources.downloadUpdateMeta(app.source, app)
                 }
@@ -211,6 +264,66 @@ class UpdatesViewModel(
 
     fun downloadAll(apps: List<MarketAppInfo>) {
         apps.forEach(::download)
+    }
+
+    /** 关于页「检查更新」/启动自检：检查 AppMarket 自身新版本，命中后作为普通更新行并入更新列表。 */
+    fun checkSelfUpdate(userInitiated: Boolean) {
+        if (_selfUpdateState.value.checking) return
+        viewModelScope.launch {
+            _selfUpdateState.update { it.copy(checking = true) }
+            val latest = try {
+                selfUpdateRepository.latestRelease()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                _selfUpdateState.update { it.copy(checking = false) }
+                if (userInitiated) uiPlatform.showToast(getString(Res.string.check_update_failed))
+                return@launch
+            }
+            val update = latest?.takeIf { isSelfUpdateNewer(it.tag) }
+            latestSelfUpdate = update
+            _selfUpdateState.update { it.copy(checking = false, update = update) }
+            _raw.update { it.copy(selfUpdate = update?.toMarketApp()) }
+            when {
+                update != null && userInitiated ->
+                    uiPlatform.showToast("${getString(Res.string.update_available_title)} ${update.tag}")
+                update == null && userInitiated ->
+                    uiPlatform.showToast(getString(Res.string.check_update_current))
+            }
+        }
+    }
+
+    /** 自身新版本折算为普通更新行，随其余更新共同展示/下载/安装。 */
+    private fun SelfUpdate.toMarketApp(): MarketAppInfo = MarketAppInfo(
+        appId = SELF_UPDATE_APP_ID,
+        packageName = packages.selfPackageName,
+        displayName = "AppMarket",
+        publisherName = "",
+        versionName = tag.removePrefix("v"),
+        versionCode = versionCode,
+        icon = "",
+        apkSize = size,
+        ratingScore = 0.0,
+        changeLog = notes,
+        installedVersionName = VersionInfo.VERSION_NAME,
+        installedVersionCode = VersionInfo.VERSION_CODE.toLong(),
+    )
+
+    private fun isSelfUpdateNewer(tag: String): Boolean {
+        val remote = parseSelfUpdateTag(tag) ?: return false
+        val current = parseSelfUpdateTag(CURRENT_RELEASE_TAG) ?: return false
+        for (index in remote.indices) {
+            if (remote[index] != current[index]) return remote[index] > current[index]
+        }
+        return false
+    }
+
+    private fun parseSelfUpdateTag(tag: String): List<Int>? {
+        val body = tag.trim().removePrefix("v")
+        val numbers = body.substringBefore('-').split('.').map { it.toIntOrNull() ?: return null }
+        if (numbers.size != 3) return null
+        val suffix = body.substringAfter('-', "").removePrefix("mt").toIntOrNull() ?: 0
+        return numbers + suffix
     }
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)
@@ -232,7 +345,7 @@ class UpdatesViewModel(
         permanent: List<IgnoredUpdate>,
         once: List<IgnoredUpdate>,
     ): UpdatesUiState {
-        val visible = raw.all
+        val visible = (listOfNotNull(raw.selfUpdate) + raw.all)
             .filter { showSystem || !it.isSystemApp }
             .filterNot { app ->
                 permanent.any { it.packageName == app.packageName } ||
