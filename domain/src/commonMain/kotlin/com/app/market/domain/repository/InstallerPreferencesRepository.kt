@@ -35,4 +35,8 @@ interface InstallerPreferencesRepository {
     fun xiaomiIslandSupported(): Boolean
     suspend fun xiaomiIslandOptimizationEnabled(): Boolean
     suspend fun setXiaomiIslandOptimizationEnabled(enabled: Boolean)
+
+    /** 每次启动时自动检查新版本（关于页「检查更新」下方开关）。 */
+    suspend fun autoCheckUpdatesEnabled(): Boolean
+    suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean)
 }

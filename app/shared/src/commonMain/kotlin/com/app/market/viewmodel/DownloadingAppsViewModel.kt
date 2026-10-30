@@ -2,6 +2,7 @@ package com.app.market.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
@@ -48,6 +49,34 @@ class DownloadingAppsViewModel(
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)
     fun pause(packageName: String) = downloads.cancel(packageName)
+
+    /** 暂停全部：将排队中/下载中的任务全部转为已暂停。 */
+    fun pauseAll() {
+        downloadStates.value.values
+            .filter { it.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING) }
+            .forEach { downloads.cancel(it.packageName) }
+    }
+
+    /** 开始全部：恢复所有已暂停的任务。 */
+    fun resumeAll() {
+        downloadStates.value.values
+            .filter { it.phase == DownloadPhase.PAUSED }
+            .forEach { resume(it) }
+    }
+
+    /** 取消全部：移除所有未完成的下载任务（UI 侧需二次确认）。 */
+    fun removeAll() {
+        downloadStates.value.values
+            .filter {
+                it.phase in setOf(
+                    DownloadPhase.QUEUED,
+                    DownloadPhase.DOWNLOADING,
+                    DownloadPhase.PAUSED,
+                    DownloadPhase.FAILED,
+                )
+            }
+            .forEach { downloads.clear(it.packageName) }
+    }
 
     private fun DownloadState.toAppInfo(source: AppSource) = MarketAppInfo(
         appId = appId,

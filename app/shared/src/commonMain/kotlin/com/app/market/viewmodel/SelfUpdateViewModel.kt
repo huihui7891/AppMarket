@@ -8,6 +8,7 @@ import com.app.market.domain.model.install.InstallEvent
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.update.SelfUpdate
+import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SelfUpdateRepository
@@ -36,6 +37,8 @@ data class SelfUpdateUiState(
     val dialogVisible: Boolean = false,
     val downloading: Boolean = false,
     val progressPercent: Int? = null,
+    /** 关于页「自动检查更新」开关状态。 */
+    val autoCheck: Boolean = true,
 )
 
 class SelfUpdateViewModel(
@@ -43,15 +46,30 @@ class SelfUpdateViewModel(
     private val installRepository: InstallRepository,
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
+    private val preferences: InstallerPreferencesRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SelfUpdateUiState())
     val uiState: StateFlow<SelfUpdateUiState> = _uiState.asStateFlow()
     private var installJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            val enabled = preferences.autoCheckUpdatesEnabled()
+            _uiState.update { it.copy(autoCheck = enabled) }
+        }
+    }
+
+    /** 关于页开关：保存并立即生效（关闭后启动不再自动检查，手动检查仍可用）。 */
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        _uiState.update { it.copy(autoCheck = enabled) }
+        viewModelScope.launch { preferences.setAutoCheckUpdatesEnabled(enabled) }
+    }
+
     fun check(userInitiated: Boolean) {
         if (_uiState.value.checking || installJob?.isActive == true) return
-        _uiState.update { it.copy(checking = true) }
         viewModelScope.launch {
+            if (!userInitiated && !preferences.autoCheckUpdatesEnabled()) return@launch
+            _uiState.update { it.copy(checking = true) }
             val latest = try {
                 repository.latestRelease()
             } catch (error: CancellationException) {

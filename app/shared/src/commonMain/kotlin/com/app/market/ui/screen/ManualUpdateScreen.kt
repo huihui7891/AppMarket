@@ -253,7 +253,7 @@ private fun ManualUpdateResultCard(
                 onResumeDownload = onDownload,
                 onInstallDownloaded = onInstallDownloaded,
                 onCancel = onCancel,
-                modifier = Modifier.width(70.dp),
+                modifier = Modifier.width(104.dp),
             )
         }
     }

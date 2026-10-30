@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +56,7 @@ import com.app.market.domain.model.theme.BottomBarTab
 import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
+import com.app.market.resources.downloading_apps
 import com.app.market.resources.nav_search
 import com.app.market.resources.nav_settings
 import com.app.market.resources.nav_today
@@ -87,6 +91,7 @@ import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
@@ -99,6 +104,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Create
+import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -129,6 +135,12 @@ fun MainPage(
     pendingSearchKeyword: String? = null,
     onPendingSearchConsumed: () -> Unit = {},
 ) {
+    val rootThemePreferences = koinInject<ThemePreferencesRepository>()
+    val rootHiddenTabs by rootThemePreferences.hiddenTabs.collectAsStateWithLifecycle()
+    // 记录最近所在页（跨热重载存活），底栏重建后停回原页
+    var retainedPage by remember { mutableIntStateOf(-1) }
+    // 底栏标签集合变化 → 整体重建主界面（等效退出重启），规避隐藏标签后导航点击状态残留卡死
+    key(rootHiddenTabs.sorted().joinToString(",")) {
     val uiPlatform = koinInject<UiPlatform>()
     val themePreferences = koinInject<ThemePreferencesRepository>()
     val preferencesInitialized by themePreferences.initialized.collectAsStateWithLifecycle()
@@ -153,14 +165,16 @@ fun MainPage(
 
     // Initial page reads the seeded value once (no launch jump); reactive for the Back target.
     val homePage by updatesViewModel.homePage.collectAsStateWithLifecycle()
-    // 底栏标签可被隐藏：tab 集合变化后旧 PagerState 的 currentPage 会越出新的页数范围，
-    // 点击导航栏时 springAnimateToPage 直接 return（表现为导航栏卡死、点击无动画）。
-    // 用 key() 在集合变化时重建 PagerState，并把页面 clamp 回新范围内（尽量保留当前页）。
-    var retainedPage by remember { mutableIntStateOf(homeIndexOf(updatesViewModel.homePage.value)) }
+    // tab 集合变化（含隐藏底栏标签）时用 key() 重建 PagerState，页面 clamp 回新范围；
+    // retainedPage 声明在 key 之外，热重载后据此恢复到切换前所在页。
     val tabsSignature = tabs.joinToString(separator = ",") { it.name }
     val pagerState = key(tabsSignature) {
         rememberPagerState(
-            initialPage = retainedPage.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
+            initialPage = if (retainedPage >= 0) {
+                retainedPage.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+            } else {
+                homeIndexOf(updatesViewModel.homePage.value)
+            },
             pageCount = { tabs.size },
         )
     }
@@ -426,8 +440,26 @@ fun MainPage(
                         ),
                     padding.calculateBottomPadding(),
                 )
+                // 右上角悬浮入口：下载管理
+                IconButton(
+                    onClick = { navigator.push(Route.DownloadingApps) },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                        .padding(top = 6.dp, end = 14.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.9f)),
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Download,
+                        contentDescription = stringResource(Res.string.downloading_apps),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
+    }
     }
 }
 

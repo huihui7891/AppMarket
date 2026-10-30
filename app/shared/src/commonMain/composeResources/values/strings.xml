@@ -327,6 +327,14 @@
     <string name="about_project">About this project</string>
     <string name="check_update">Check for updates</string>
     <string name="check_update_summary">Check whether a new version is available</string>
+    <string name="auto_check_updates">Auto check for updates</string>
+    <string name="auto_check_updates_summary">Automatically check for new versions every time AppMarket starts</string>
+    <string name="pause_all">Pause all</string>
+    <string name="start_all">Start all</string>
+    <string name="cancel_all">Cancel all</string>
+    <string name="cancel_download_title">Cancel download</string>
+    <string name="cancel_download_message">Are you sure you want to cancel this download? You can download it again from the updates page.</string>
+    <string name="cancel_all_message">Are you sure you want to cancel all downloads?</string>
     <string name="check_update_current">You are already on the latest version</string>
     <string name="check_update_failed">Update check failed</string>
     <string name="update_available_title">Update available</string>

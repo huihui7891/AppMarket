@@ -7,6 +7,8 @@ data class DownloadState(
     val packageName: String,
     val displayName: String,
     val progress: Int?,
+    /** 实时下载速度（字节/秒），仅在 [DownloadPhase.DOWNLOADING] 时有效。 */
+    val speedBps: Long = 0L,
     val phase: DownloadPhase = DownloadPhase.QUEUED,
     val savedPackageId: String? = null,
     val errorMessage: String = "",

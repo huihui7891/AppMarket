@@ -68,6 +68,11 @@ internal class InstallerPreferencesRepositoryImpl(
     override suspend fun setMultiThreadDownloadEnabled(enabled: Boolean) {
         preferences.put(InstallerPreferenceKeys.MultiThreadDownload, enabled && multiThreadDownloadSupported())
     }
+    override suspend fun autoCheckUpdatesEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.AutoCheckUpdates)
+    override suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.AutoCheckUpdates, enabled)
+    }
     override suspend fun downloadConnections(): Int =
         preferences.read(InstallerPreferenceKeys.DownloadConnections)
             ?.toIntOrNull()?.coerceIn(DOWNLOAD_CONNECTIONS_RANGE)

@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
@@ -23,6 +27,7 @@ import com.app.market.domain.model.market.MarketLink
 import com.app.market.domain.model.update.IgnoredUpdate
 import com.app.market.resources.Res
 import com.app.market.resources.later
+import com.app.market.resources.no_change_log
 import com.app.market.resources.update_available_title
 import com.app.market.resources.update_downloading
 import com.app.market.resources.update_now
@@ -57,6 +62,7 @@ import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
@@ -279,10 +285,13 @@ fun AppNavigation(
             }
             entry<Route.About>(swipeDismiss = swipeBackDirection) {
                 val uriHandler = LocalUriHandler.current
+                val aboutState by selfUpdateViewModel.uiState.collectAsStateWithLifecycle()
                 AboutScreen(
                     onBack = { navigator.pop() },
                     onOpenUrl = { uriHandler.openUri(it) },
                     onCheckUpdate = { selfUpdateViewModel.check(userInitiated = true) },
+                    autoCheckUpdates = aboutState.autoCheck,
+                    onAutoCheckUpdatesChange = selfUpdateViewModel::setAutoCheckUpdates,
                 )
             }
             entry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
@@ -300,18 +309,36 @@ private fun SelfUpdateDialog(viewModel: SelfUpdateViewModel) {
     val update = state.update
     WindowDialog(
         show = state.dialogVisible && update != null,
-        title = update?.let { "${stringResource(Res.string.update_available_title)} $it" }.orEmpty(),
+        title = update?.let { "${stringResource(Res.string.update_available_title)} ${it.tag}" }.orEmpty(),
         onDismissRequest = viewModel::consumeDialog,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = if (state.downloading) {
-                    stringResource(Res.string.update_downloading, state.progressPercent ?: 0)
-                } else {
-                    update?.notes.orEmpty()
-                },
-                color = MiuixTheme.colorScheme.onSurface,
-            )
+            if (state.downloading) {
+                // 下载中：转圈 + 实时百分比
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    InfiniteProgressIndicator(size = 24.dp)
+                    Text(
+                        text = stringResource(Res.string.update_downloading, state.progressPercent ?: 0),
+                        modifier = Modifier.weight(1f),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            } else {
+                // 更新日志：纯文本可滚动，超长不截断
+                Text(
+                    text = update?.notes?.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.no_change_log),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth()) {
                 AppTextButton(
                     modifier = Modifier.weight(1f),
@@ -322,6 +349,7 @@ private fun SelfUpdateDialog(viewModel: SelfUpdateViewModel) {
                 AppTextButton(
                     modifier = Modifier.weight(1f),
                     text = stringResource(Res.string.update_now),
+                    enabled = !state.downloading,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = viewModel::downloadAndInstall,
                 )

@@ -17,4 +17,5 @@ internal object InstallerPreferenceKeys {
     val MultiThreadDownload = BooleanPreferenceKey(Namespace, "multi_thread_download", default = true)
     val DownloadConnections = StringPreferenceKey(Namespace, "download_connections")
     val XiaomiIslandOptimization = BooleanPreferenceKey(Namespace, "xiaomi_island_optimization")
+    val AutoCheckUpdates = BooleanPreferenceKey(Namespace, "auto_check_updates", default = true)
 }

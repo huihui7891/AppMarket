@@ -2,21 +2,37 @@ package com.app.market.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
@@ -24,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,7 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.repository.DownloadRepository
 import com.app.market.resources.Res
+import com.app.market.resources.cancel
+import com.app.market.resources.cancel_download_message
+import com.app.market.resources.cancel_download_title
+import com.app.market.resources.confirm
 import com.app.market.resources.download_paused
 import com.app.market.resources.downloading_short
 import com.app.market.resources.install
@@ -42,13 +65,19 @@ import com.app.market.resources.installing_short
 import com.app.market.resources.waiting_install_confirmation
 import com.app.market.ui.model.AppActionKind
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButtonColors
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 // App-wide replacement for miuix Button/TextButton: same API surface, but labels render at
 // body2 (14.sp) instead of the stock 17.sp button style, shrinking down to 8.sp before
@@ -207,6 +236,7 @@ fun AppCompactButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     colors: ButtonColors = appTintedButtonColors(),
+    borderColor: Color? = null,
     minHeight: Dp = ActionButtonMinHeight,
     insideMargin: PaddingValues = ActionButtonInsideMargin,
 ) {
@@ -218,7 +248,11 @@ fun AppCompactButton(
         cornerRadius = 100.dp,
         minHeight = minHeight,
         insideMargin = insideMargin,
-        modifier = modifier,
+        modifier = if (borderColor != null) {
+            modifier.border(1.dp, borderColor, RoundedCornerShape(100.dp))
+        } else {
+            modifier
+        },
     )
 }
 
@@ -263,32 +297,104 @@ fun AppActionButton(
     val activePhase = downloadState?.phase in ActiveDownloadPhases
     // Active transfer or install: the button itself becomes the progress indicator.
     if (downloadState != null && activePhase) {
+        val downloads = koinInject<DownloadRepository>()
+        var removeConfirmVisible by remember { mutableStateOf(false) }
         val percent = downloadState.progress
-        DownloadProgressButton(
-            label = when (downloadState.phase) {
-                DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
-                DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-                DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
-                else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
-            },
-            // 百分比逐位变化会让按钮宽度抖动；仅百分比文案定宽，其余文案保持随内容自适应
-            fixedLabelWidth = if (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) {
-                ProgressLabelFixedWidth
-            } else {
-                null
-            },
-            fraction = (percent ?: 0).coerceIn(0, 100) / 100f,
-            onClick = {
-                if (downloadState.isPaused) {
-                    onResumeDownload()
-                } else if (downloadState.phase in CancelableDownloadPhases) {
-                    onCancel(packageName)
+        Box(modifier = modifier) {
+            var progressButtonWidthPx by remember { mutableIntStateOf(0) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、深色图标
+                if (downloadState.phase in CancelableDownloadPhases) {
+                    IconButton(
+                        onClick = { removeConfirmVisible = true },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Close,
+                            contentDescription = stringResource(Res.string.cancel_download_title),
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-            },
-            modifier = modifier,
-            minHeight = minHeight,
-            insideMargin = insideMargin,
-        )
+                DownloadProgressButton(
+                    label = when (downloadState.phase) {
+                        DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
+                        DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
+                        DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
+                        else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
+                    },
+                    // 百分比逐位变化会让按钮宽度抖动；仅百分比文案定宽，其余文案保持随内容自适应
+                    fixedLabelWidth = if (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) {
+                        ProgressLabelFixedWidth
+                    } else {
+                        null
+                    },
+                    fraction = (percent ?: 0).coerceIn(0, 100) / 100f,
+                    onClick = {
+                        if (downloadState.isPaused) {
+                            onResumeDownload()
+                        } else if (downloadState.phase in CancelableDownloadPhases) {
+                            onCancel(packageName)
+                        }
+                    },
+                    // 配色随操作类型：安装绿、更新蓝，不串色
+                    progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.onSizeChanged { progressButtonWidthPx = it.width },
+                    minHeight = minHeight,
+                    insideMargin = insideMargin,
+                )
+            }
+            // 速度悬浮于按钮正下方：宽度锚定按钮实测宽、不占布局高度，组件高度恒定按钮不跳位
+            if (downloadState.phase == DownloadPhase.DOWNLOADING) {
+                Text(
+                    text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = 34.dp, y = minHeight + 2.dp)
+                        .width(with(LocalDensity.current) { progressButtonWidthPx.toDp() }),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        WindowDialog(
+            show = removeConfirmVisible,
+            title = stringResource(Res.string.cancel_download_title),
+            onDismissRequest = { removeConfirmVisible = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(Res.string.cancel_download_message),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    AppTextButton(
+                        modifier = Modifier.weight(1f),
+                        text = stringResource(Res.string.cancel),
+                        onClick = { removeConfirmVisible = false },
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    AppTextButton(
+                        modifier = Modifier.weight(1f),
+                        text = stringResource(Res.string.confirm),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            removeConfirmVisible = false
+                            downloads.clear(packageName)
+                        },
+                    )
+                }
+            }
+        }
         return
     }
 
@@ -299,14 +405,31 @@ fun AppActionButton(
     }
     val click: () -> Unit =
         if (downloadState?.isComplete == true) ({ onInstallDownloaded(packageName) }) else onAction
-    // "Open" (already installed) keeps the neutral look; actionable states use the tinted-primary style.
+    // "Open" (already installed) keeps the neutral look; install/更新 use outline style
+    // (colored border + colored text, no fill): install green, update primary blue.
+    val isInstallAction = actionKind == AppActionKind.INSTALL || downloadState?.isComplete == true
     val neutral = downloadState == null && actionKind == AppActionKind.OPEN
+    val outlineColor = when {
+        isInstallAction -> AppInstallGreen
+        actionKind == AppActionKind.UPDATE -> MiuixTheme.colorScheme.primary
+        else -> null
+    }
+    val colors = when {
+        neutral -> ButtonDefaults.buttonColors()
+        outlineColor != null -> ButtonDefaults.buttonColors(
+            color = Color.Transparent,
+            contentColor = outlineColor,
+        )
+        else -> ButtonDefaults.buttonColorsPrimary()
+    }
     AppCompactButton(
         text = buttonText,
         onClick = click,
         enabled = enabled,
         modifier = modifier,
-        colors = if (neutral) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary(),
+        colors = colors,
+        // 「打开」外圈黑色细边框；安装绿框、更新蓝框
+        borderColor = if (neutral) MiuixTheme.colorScheme.onSurface else outlineColor,
         minHeight = minHeight,
         insideMargin = insideMargin,
     )
@@ -323,15 +446,15 @@ private fun DownloadProgressButton(
     label: String,
     fraction: Float,
     fixedLabelWidth: Dp? = null,
+    progressColor: Color = MiuixTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
     minHeight: Dp = ActionButtonMinHeight,
     insideMargin: PaddingValues = ActionButtonInsideMargin,
     onClick: () -> Unit,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    val base = tintedContainerColor()
-    val baseTextColor = contrastColor(base.compositeOver(MiuixTheme.colorScheme.surface))
-    val fillTextColor = contrastColor(primary)
+    val base = progressColor.copy(alpha = if (isSystemInDarkTheme()) 0.2f else 0.08f)
+    val baseTextColor = contrastColor(base.compositeOver(MiuixTheme.colorScheme.surface), progressColor)
+    val fillTextColor = contrastColor(progressColor)
     val animatedFraction = animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 300),
@@ -350,7 +473,7 @@ private fun DownloadProgressButton(
             Modifier.matchParentSize().drawBehind {
                 val filledWidth = size.width * animatedFraction.value
                 if (filledWidth > 0f) drawRect(
-                    color = primary,
+                    color = progressColor,
                     size = Size(filledWidth, size.height)
                 )
             },
@@ -390,7 +513,17 @@ private fun DownloadProgressButton(
 }
 private val ProgressLabelFixedWidth = 64.dp
 
-/** Black or white, whichever contrasts the given background luminance. */
+/** 「安装」按钮的实心绿（更新等其余操作保持主色蓝）。 */
+private val AppInstallGreen = Color(0xFF22C55E)
+
+/** 字节/秒 → "1.2 MB/S" 短文本；commonMain 无 String.format，整数截断保留一位小数。 */
+fun formatSpeed(bytesPerSecond: Long): String = when {
+    bytesPerSecond >= 1_000_000 -> "${bytesPerSecond / 100_000 / 10.0} MB/S"
+    bytesPerSecond >= 1_000 -> "${bytesPerSecond / 100 / 10.0} KB/S"
+    else -> "$bytesPerSecond B/S"
+}
+
+/** Black or white, whichever contrasts the given background luminance; light bg uses [lightForeground]. */
 @Composable
-private fun contrastColor(background: Color): Color =
-    if (background.luminance() > 0.5f) MiuixTheme.colorScheme.primary else Color.White
+private fun contrastColor(background: Color, lightForeground: Color = MiuixTheme.colorScheme.primary): Color =
+    if (background.luminance() > 0.5f) lightForeground else Color.White
