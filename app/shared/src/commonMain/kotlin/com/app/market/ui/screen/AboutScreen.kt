@@ -49,9 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.market.resources.Res
 import com.app.market.resources.about_open_source_licenses
+import com.app.market.resources.about_project
 import com.app.market.resources.about_title
 import com.app.market.resources.app_name
 import com.app.market.resources.back
+import com.app.market.resources.check_update
+import com.app.market.resources.check_update_summary
 import com.app.market.resources.ic_launcher
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.blur.BlurredBar
@@ -89,6 +92,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun AboutScreen(
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
@@ -150,6 +154,7 @@ fun AboutScreen(
                 lazyListState = lazyListState,
                 scrollProgress = scrollProgress,
                 onOpenUrl = onOpenUrl,
+                onCheckUpdate = onCheckUpdate,
             )
         }
     }
@@ -162,6 +167,7 @@ private fun AboutContent(
     lazyListState: LazyListState,
     scrollProgress: State<Float>,
     onOpenUrl: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -320,6 +326,39 @@ private fun AboutContent(
 
             item(key = "about") {
                 Column(modifier = Modifier.heightIn(min = with(density) { viewportHeight.toDp() }).padding(bottom = 12.dp)) {
+                    SectionTitle(text = stringResource(Res.string.about_project))
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .then(
+                                if (backdrop != null) {
+                                    Modifier.textureBlur(
+                                        backdrop = backdrop,
+                                        shape = RoundedCornerShape(16.dp),
+                                        blurRadius = 60f,
+                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                                        colors = BlurColors(blendColors = cardBlendColors),
+                                        enabled = true,
+                                    )
+                                } else Modifier
+                            ),
+                        colors = CardDefaults.defaultColors(
+                            if (backdrop != null && blurEnabled) Color.Transparent else colorScheme.surfaceContainer,
+                            Color.Transparent,
+                        ),
+                    ) {
+                        ArrowPreference(
+                            title = stringResource(Res.string.check_update),
+                            summary = stringResource(Res.string.check_update_summary),
+                            onClick = onCheckUpdate,
+                        )
+                        ArrowPreference(
+                            title = "AppMarket",
+                            summary = "gitlab.com/FengGuan/AppMarket",
+                            onClick = { onOpenUrl("https://gitlab.com/FengGuan/AppMarket") },
+                        )
+                    }
                     SectionTitle(text = stringResource(Res.string.about_open_source_licenses))
                     Card(
                         modifier = Modifier
@@ -342,6 +381,11 @@ private fun AboutContent(
                             Color.Transparent,
                         ),
                     ) {
+                        ArrowPreference(
+                            title = "AB Download Manager",
+                            summary = "github.com/amir1376/ab-download-manager",
+                            onClick = { onOpenUrl("https://github.com/amir1376/ab-download-manager") },
+                        )
                         ArrowPreference(
                             title = "AndroidX Activity",
                             summary = "developer.android.com/jetpack/androidx/releases/activity",

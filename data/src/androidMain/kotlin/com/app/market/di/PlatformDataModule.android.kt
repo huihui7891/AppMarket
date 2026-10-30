@@ -15,6 +15,7 @@ import com.app.market.data.install.backend.root.RootBinderBridge
 import com.app.market.data.install.network.ArtifactSourceReader
 import com.app.market.data.install.network.InstallHttpClient
 import com.app.market.data.install.network.SegmentedDownloader
+import com.app.market.data.update.GitLabSelfUpdateRepository
 import com.app.market.data.install.platform.InstallResultHandler
 import com.app.market.data.install.platform.InstallTaskProcessor
 import com.app.market.data.install.platform.PackageChangeHandler
@@ -46,6 +47,7 @@ import com.app.market.domain.repository.InstallerDiscoveryRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
+import com.app.market.domain.repository.SelfUpdateRepository
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
@@ -73,6 +75,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::InstallHttpClient)
     singleOf(::DeltaFallbackBus)
     singleOf(::SegmentedDownloader)
+    singleOf(::GitLabSelfUpdateRepository) { bind<SelfUpdateRepository>() }
     singleOf(::ArtifactSourceReader)
     singleOf(::PackageStagingDownloader)
     singleOf(::PrivilegedPackageInstallerFactory)

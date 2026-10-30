@@ -21,7 +21,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import kotlin.coroutines.coroutineContext
 
@@ -219,7 +221,10 @@ internal class SegmentedDownloader(
             val buffer = ByteArray(IO_BUFFER_SIZE)
             while (!segment.isCompleted) {
                 coroutineContext.ensureActive()
-                val read = channel.readAvailable(buffer, 0, buffer.size)
+                // 半死连接不再数据但套接字存活：限时等待超时即判停，交由外层重试换新连接
+                val read = withTimeoutOrNull(STALL_TIMEOUT_MS) {
+                    channel.readAvailable(buffer, 0, buffer.size)
+                } ?: throw IOException("Segment stalled: no data for ${STALL_TIMEOUT_MS}ms")
                 if (read < 0) break
                 if (read == 0) continue
                 // 服务器超发时只写到分片边界，余下丢弃
@@ -295,8 +300,9 @@ internal class SegmentedDownloader(
         const val STATE_MAGIC = "appmarket-segments-v1"
         const val MIN_SEGMENTED_SIZE = 4L * 1024 * 1024
         const val MIN_PART_SIZE = 512L * 1024
-        const val PART_MAX_ATTEMPTS = 5
+        const val PART_MAX_ATTEMPTS = 8
         const val RETRY_DELAY_MS = 1_000L
+        const val STALL_TIMEOUT_MS = 12_000L
         const val PROGRESS_SAVE_STEP = 8L * 1024 * 1024
         const val IO_BUFFER_SIZE = 128 * 1024
         const val MAX_PART_COUNT = 16

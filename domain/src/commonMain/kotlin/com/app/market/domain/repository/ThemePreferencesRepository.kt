@@ -23,6 +23,8 @@ interface ThemePreferencesRepository {
     val colorSpec: StateFlow<ThemeColorSpec>
     val amoledDark: StateFlow<Boolean>
 
+    /** 处于隐藏状态的底栏标签 key（见 BottomBarTab）。 */
+    val hiddenTabs: StateFlow<Set<String>>
     suspend fun setEnableBlur(value: Boolean)
     suspend fun setEnableFloatingBottomBar(value: Boolean)
     suspend fun setEnableFloatingBottomBarBlur(value: Boolean)
@@ -36,4 +38,5 @@ interface ThemePreferencesRepository {
     suspend fun setPaletteStyle(value: ThemePaletteStyle)
     suspend fun setColorSpec(value: ThemeColorSpec)
     suspend fun setAmoledDark(value: Boolean)
+    suspend fun setTabHidden(key: String, hidden: Boolean)
 }

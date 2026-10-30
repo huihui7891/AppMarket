@@ -51,6 +51,8 @@ internal class ThemePreferencesRepositoryImpl(
     override val colorSpec: StateFlow<ThemeColorSpec> = _colorSpec.asStateFlow()
     private val _amoledDark = MutableStateFlow(false)
     override val amoledDark: StateFlow<Boolean> = _amoledDark.asStateFlow()
+    private val _hiddenTabs = MutableStateFlow<Set<String>>(emptySet())
+    override val hiddenTabs: StateFlow<Set<String>> = _hiddenTabs.asStateFlow()
 
     init {
         val arrivals = listOf(
@@ -91,6 +93,10 @@ internal class ThemePreferencesRepositoryImpl(
             },
             observe("amoledDark", preferences.observe(ThemePreferenceKeys.AmoledDark)) {
                 _amoledDark.value = it
+            },
+            observe("hiddenTabs", preferences.observe(ThemePreferenceKeys.HiddenTabs)) { raw ->
+                _hiddenTabs.value = raw?.split(',')?.mapTo(mutableSetOf(), String::trim).orEmpty()
+                    .filterTo(mutableSetOf(), String::isNotEmpty)
             },
         )
         scope.launch {
@@ -157,6 +163,12 @@ internal class ThemePreferencesRepositoryImpl(
     override suspend fun setColorSpec(value: ThemeColorSpec) =
         preferences.put(ThemePreferenceKeys.ColorSpec, value.key)
 
-    override suspend fun setAmoledDark(value: Boolean) =
-        preferences.put(ThemePreferenceKeys.AmoledDark, value)
+override suspend fun setAmoledDark(value: Boolean) = preferences.put(ThemePreferenceKeys.AmoledDark, value)
+    override suspend fun setTabHidden(key: String, hidden: Boolean) {
+        val updated = _hiddenTabs.value.toMutableSet().apply {
+            if (hidden) add(key) else remove(key)
+        }
+        _hiddenTabs.value = updated
+        preferences.put(ThemePreferenceKeys.HiddenTabs, updated.joinToString(","))
+    }
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -144,6 +146,7 @@ fun AppButtonText(
     text: String,
     modifier: Modifier = Modifier,
     color: Color? = null,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     val style = MiuixTheme.textStyles.body2
     val maxFontSize = style.fontSize.takeUnless { it == TextUnit.Unspecified } ?: 14.sp
@@ -152,6 +155,7 @@ fun AppButtonText(
         text = text,
         modifier = modifier,
         color = color ?: Color.Unspecified,
+        textAlign = textAlign,
         autoSize = DescendingSpAutoSize(minFontSize = minFontSize, maxFontSize = maxFontSize),
         style = style,
         maxLines = 1,
@@ -267,6 +271,12 @@ fun AppActionButton(
                 DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
                 else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
             },
+            // 百分比逐位变化会让按钮宽度抖动；仅百分比文案定宽，其余文案保持随内容自适应
+            fixedLabelWidth = if (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) {
+                ProgressLabelFixedWidth
+            } else {
+                null
+            },
             fraction = (percent ?: 0).coerceIn(0, 100) / 100f,
             onClick = {
                 if (downloadState.isPaused) {
@@ -312,6 +322,7 @@ fun AppActionButton(
 private fun DownloadProgressButton(
     label: String,
     fraction: Float,
+    fixedLabelWidth: Dp? = null,
     modifier: Modifier = Modifier,
     minHeight: Dp = ActionButtonMinHeight,
     insideMargin: PaddingValues = ActionButtonInsideMargin,
@@ -348,7 +359,11 @@ private fun DownloadProgressButton(
         AppButtonText(
             text = label,
             color = baseTextColor,
-            modifier = Modifier.padding(insideMargin),
+            // 固定宽度时文字居中，避免百分比数字向左偏移
+            textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
+            modifier = Modifier
+                .then(fixedLabelWidth?.let { Modifier.width(it) } ?: Modifier)
+                .padding(insideMargin),
         )
         // Same label in the fill-contrast color, clipped to the filled region so it covers the
         // base label only where the fill has reached.
@@ -365,11 +380,15 @@ private fun DownloadProgressButton(
             AppButtonText(
                 text = label,
                 color = fillTextColor,
-                modifier = Modifier.padding(insideMargin),
+                textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier
+.then(fixedLabelWidth?.let { Modifier.width(it) } ?: Modifier)
+                    .padding(insideMargin),
             )
-        }
+}
     }
 }
+private val ProgressLabelFixedWidth = 64.dp
 
 /** Black or white, whichever contrasts the given background luminance. */
 @Composable

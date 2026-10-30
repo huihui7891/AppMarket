@@ -1,17 +1,23 @@
 package com.app.market.data.repository
 
+import com.app.market.domain.model.install.InstallEvent
+import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.installed.PackageChange
 import com.app.market.domain.model.installer.InstallerCandidate
 import com.app.market.domain.model.installer.InstallerMode
 import com.app.market.domain.model.installer.SavedPackage
+import com.app.market.domain.model.update.SelfUpdate
+import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.InstalledApkHashRepository
 import com.app.market.domain.repository.InstalledPackagesRepository
 import com.app.market.domain.repository.InstallerDiscoveryRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
+import com.app.market.domain.repository.SelfUpdateRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import java.awt.Desktop
 import java.net.URI
 
@@ -77,5 +83,14 @@ class DesktopInstalledApkHashRepositoryImpl : InstalledApkHashRepository {
 private fun openInBrowser(url: String) {
     if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
         Desktop.getDesktop().browse(URI(url))
-    }
+}
+}
+class DesktopSelfUpdateRepositoryImpl : SelfUpdateRepository {
+    override val projectUrl: String = "https://gitlab.com/FengGuan/AppMarket"
+    override val authHeaders: Map<String, String> = emptyMap()
+    override suspend fun latestRelease(): SelfUpdate? = null
+}
+class DesktopInstallRepositoryImpl : InstallRepository {
+    override fun install(request: InstallRequest) = emptyFlow<InstallEvent>()
+    override suspend fun cancel(id: String) {}
 }

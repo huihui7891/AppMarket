@@ -324,6 +324,17 @@
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
     <string name="date_full">%2$d/%3$d/%1$d</string>
+    <string name="about_project">About this project</string>
+    <string name="check_update">Check for updates</string>
+    <string name="check_update_summary">Check whether a new version is available</string>
+    <string name="check_update_current">You are already on the latest version</string>
+    <string name="check_update_failed">Update check failed</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_downloading">Downloading update… %1$d%%</string>
+    <string name="update_now">Update now</string>
+    <string name="later">Later</string>
+    <string name="update_download_failed">Update download failed: %1$s</string>
+    <string name="theme_bottom_bar">Bottom navigation bar</string>
     <string name="image_saved">Saved to Pictures/AppMarket</string>
     <string name="image_save_failed">Could not save the image</string>
     <string name="image_save_unsupported">Saving images is only available on Android</string>

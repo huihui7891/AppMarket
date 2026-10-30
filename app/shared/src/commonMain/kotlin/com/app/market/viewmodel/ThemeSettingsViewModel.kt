@@ -84,11 +84,13 @@ class ThemeSettingsViewModel(
             amoledDark = amoled,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettingsUiState())
-
+    val hiddenTabs: StateFlow<Set<String>> = preferences.hiddenTabs
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     fun setEnableBlur(value: Boolean) = persist { preferences.setEnableBlur(value) }
     fun setEnableFloatingBottomBar(value: Boolean) = persist { preferences.setEnableFloatingBottomBar(value) }
     fun setEnableFloatingBottomBarBlur(value: Boolean) = persist { preferences.setEnableFloatingBottomBarBlur(value) }
     fun setEnableNavigationBadge(value: Boolean) = persist { preferences.setEnableNavigationBadge(value) }
+    fun setTabHidden(key: String, hidden: Boolean) = persist { preferences.setTabHidden(key, hidden) }
     fun setEnablePredictiveBack(value: Boolean) = persist { preferences.setEnablePredictiveBack(value) }
     fun setPageScale(value: Float) = persist { preferences.setPageScale(value) }
     fun setColorMode(value: ThemeColorMode) = persist { preferences.setColorMode(value) }

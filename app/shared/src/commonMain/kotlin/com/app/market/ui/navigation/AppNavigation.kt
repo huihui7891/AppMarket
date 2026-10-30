@@ -1,5 +1,10 @@
 package com.app.market.ui.navigation
-
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -7,12 +12,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketLink
 import com.app.market.domain.model.update.IgnoredUpdate
+import com.app.market.resources.Res
+import com.app.market.resources.later
+import com.app.market.resources.update_available_title
+import com.app.market.resources.update_downloading
+import com.app.market.resources.update_now
+import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.screen.AboutScreen
 import com.app.market.ui.screen.AppDetailScreen
 import com.app.market.ui.screen.DeviceProfileScreen
@@ -35,16 +49,22 @@ import com.app.market.viewmodel.InstallerSettingsViewModel
 import com.app.market.viewmodel.ManualUpdateViewModel
 import com.app.market.viewmodel.SavedPackagesViewModel
 import com.app.market.viewmodel.SearchViewModel
+import com.app.market.viewmodel.SelfUpdateViewModel
 import com.app.market.viewmodel.ThemeSettingsViewModel
 import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdateHistoryViewModel
 import com.app.market.viewmodel.UpdatesViewModel
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 fun AppNavigation(
@@ -65,12 +85,15 @@ fun AppNavigation(
     val installerSettingsViewModel = koinViewModel<InstallerSettingsViewModel>()
     val todayViewModel = koinViewModel<TodayViewModel>()
     val categoryViewModel = koinViewModel<CategoryViewModel>()
+    val selfUpdateViewModel = koinViewModel<SelfUpdateViewModel>()
     val swipeBackDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
         NavSwipeDirection.RightToLeft
     } else {
         NavSwipeDirection.LeftToRight
     }
 
+    // 每次进入应用自动检查新版本，有新版时弹出更新提示
+    LaunchedEffect(Unit) { selfUpdateViewModel.check(userInitiated = false) }
     LaunchedEffect(externalDetailLink, externalDetailQuery) {
         val link = externalDetailLink ?: return@LaunchedEffect
         navigator.openMarketLink(link, externalDetailQuery)
@@ -95,6 +118,7 @@ fun AppNavigation(
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
         ClipboardLinkPrompt(onOpen = { navigator.openMarketLink(it) })
+        SelfUpdateDialog(viewModel = selfUpdateViewModel)
         NavDisplay(
             backStack = backStack,
             onBack = { navigator.pop() },
@@ -255,7 +279,11 @@ fun AppNavigation(
             }
             entry<Route.About>(swipeDismiss = swipeBackDirection) {
                 val uriHandler = LocalUriHandler.current
-                AboutScreen(onBack = { navigator.pop() }, onOpenUrl = { uriHandler.openUri(it) })
+                AboutScreen(
+                    onBack = { navigator.pop() },
+                    onOpenUrl = { uriHandler.openUri(it) },
+                    onCheckUpdate = { selfUpdateViewModel.check(userInitiated = true) },
+                )
             }
             entry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<ThemeSettingsViewModel>()
@@ -265,6 +293,42 @@ fun AppNavigation(
     }
 }
 
+/** 检查到新版本时的更新弹窗；下载与安装由 [SelfUpdateViewModel] 驱动。 */
+@Composable
+private fun SelfUpdateDialog(viewModel: SelfUpdateViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val update = state.update
+    WindowDialog(
+        show = state.dialogVisible && update != null,
+        title = update?.let { "${stringResource(Res.string.update_available_title)} $it" }.orEmpty(),
+        onDismissRequest = viewModel::consumeDialog,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = if (state.downloading) {
+                    stringResource(Res.string.update_downloading, state.progressPercent ?: 0)
+                } else {
+                    update?.notes.orEmpty()
+                },
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                AppTextButton(
+                    modifier = Modifier.weight(1f),
+                    text = stringResource(Res.string.later),
+                    onClick = viewModel::consumeDialog,
+                )
+                Spacer(Modifier.width(16.dp))
+                AppTextButton(
+                    modifier = Modifier.weight(1f),
+                    text = stringResource(Res.string.update_now),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = viewModel::downloadAndInstall,
+                )
+            }
+        }
+    }
+}
 internal fun ignoredDetailRoute(entry: IgnoredUpdate, activeSource: AppSource): Route.AppDetail {
     val sameSource = entry.source == activeSource
     return Route.AppDetail(

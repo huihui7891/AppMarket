@@ -29,6 +29,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.domain.model.theme.BottomBarTab
 import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.model.theme.ThemeColorSource
 import com.app.market.domain.model.theme.ThemeColorSpec
@@ -36,10 +37,16 @@ import com.app.market.domain.model.theme.ThemePaletteStyle
 import com.app.market.platform.isBlurSettingSupported
 import com.app.market.platform.isPredictiveBackSupported
 import com.app.market.resources.Res
+import com.app.market.resources.nav_apps
+import com.app.market.resources.nav_games
+import com.app.market.resources.nav_search
+import com.app.market.resources.nav_today
+import com.app.market.resources.nav_updates
 import com.app.market.resources.theme
 import com.app.market.resources.theme_accent_color
 import com.app.market.resources.theme_accent_default
 import com.app.market.resources.theme_amoled
+import com.app.market.resources.theme_bottom_bar
 import com.app.market.resources.theme_color_spec
 import com.app.market.resources.theme_color_spec_2021
 import com.app.market.resources.theme_color_spec_2025
@@ -103,13 +110,16 @@ fun ThemeSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val hiddenTabs by viewModel.hiddenTabs.collectAsStateWithLifecycle()
     ThemeSettingsContent(
         state = state,
         onBack = onBack,
+        hiddenTabs = hiddenTabs,
         onEnableBlur = viewModel::setEnableBlur,
         onEnableFloatingBottomBar = viewModel::setEnableFloatingBottomBar,
         onEnableFloatingBottomBarBlur = viewModel::setEnableFloatingBottomBarBlur,
         onEnableNavigationBadge = viewModel::setEnableNavigationBadge,
+        onTabHidden = viewModel::setTabHidden,
         onEnablePredictiveBack = viewModel::setEnablePredictiveBack,
         onPageScale = viewModel::setPageScale,
         onColorMode = viewModel::setColorMode,
@@ -125,13 +135,24 @@ fun ThemeSettingsScreen(
 }
 
 @Composable
+private fun bottomBarTabTitle(tab: BottomBarTab): String = when (tab) {
+    BottomBarTab.TODAY -> stringResource(Res.string.nav_today)
+    BottomBarTab.GAMES -> stringResource(Res.string.nav_games)
+    BottomBarTab.APPS -> stringResource(Res.string.nav_apps)
+    BottomBarTab.UPDATES -> stringResource(Res.string.nav_updates)
+    BottomBarTab.SEARCH -> stringResource(Res.string.nav_search)
+}
+
+@Composable
 private fun ThemeSettingsContent(
     state: ThemeSettingsUiState,
     onBack: () -> Unit,
+    hiddenTabs: Set<String>,
     onEnableBlur: (Boolean) -> Unit,
     onEnableFloatingBottomBar: (Boolean) -> Unit,
     onEnableFloatingBottomBarBlur: (Boolean) -> Unit,
     onEnableNavigationBadge: (Boolean) -> Unit,
+    onTabHidden: (String, Boolean) -> Unit,
     onEnablePredictiveBack: (Boolean) -> Unit,
     onPageScale: (Float) -> Unit,
     onColorMode: (ThemeColorMode) -> Unit,
@@ -334,6 +355,24 @@ private fun ThemeSettingsContent(
                         checked = state.enableNavigationBadge,
                         onCheckedChange = onEnableNavigationBadge,
                     )
+                }
+            }
+            item(key = "section-bottom-bar") {
+                SectionTitle(text = stringResource(Res.string.theme_bottom_bar))
+            }
+            BottomBarTab.entries.forEachIndexed { index, tab ->
+                item(key = "bottom-bar-${tab.key}") {
+                    CardSegmentContainer(
+                        isFirst = index == 0,
+                        isLast = index == BottomBarTab.entries.lastIndex,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        SwitchPreference(
+                            title = bottomBarTabTitle(tab),
+                            checked = tab.key !in hiddenTabs,
+                            onCheckedChange = { onTabHidden(tab.key, !it) },
+                        )
+                    }
                 }
             }
             item(key = "section-interaction") {

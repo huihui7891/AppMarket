@@ -11,6 +11,7 @@ import com.app.market.data.remote.xiaomi.platform.DesktopXiaomiDeviceIdentityDat
 import com.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import com.app.market.data.remote.xiaomi.platform.XiaomiDeviceIdentityDataSource
 import com.app.market.data.repository.DesktopDownloadDataSource
+import com.app.market.data.repository.DesktopInstallRepositoryImpl
 import com.app.market.data.repository.DesktopInstalledApkHashRepositoryImpl
 import com.app.market.data.repository.DesktopInstalledPackagesRepositoryImpl
 import com.app.market.data.repository.DesktopInstallerDiscoveryRepositoryImpl
@@ -18,12 +19,15 @@ import com.app.market.data.repository.DesktopInstallerPreferencesRepositoryImpl
 import com.app.market.data.repository.DesktopPackageDownloader
 import com.app.market.data.repository.DesktopPackageRepositoryImpl
 import com.app.market.data.repository.DesktopSavedPackageRepositoryImpl
+import com.app.market.data.repository.DesktopSelfUpdateRepositoryImpl
+import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.InstalledApkHashRepository
 import com.app.market.domain.repository.InstalledPackagesRepository
 import com.app.market.domain.repository.InstallerDiscoveryRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
+import com.app.market.domain.repository.SelfUpdateRepository
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
@@ -41,6 +45,8 @@ internal actual val platformDataModule: Module = module {
     singleOf(::DesktopSavedPackageRepositoryImpl) { bind<SavedPackageRepository>() }
     singleOf(::DesktopInstallerPreferencesRepositoryImpl) { bind<InstallerPreferencesRepository>() }
     singleOf(::DesktopInstallerDiscoveryRepositoryImpl) { bind<InstallerDiscoveryRepository>() }
+    singleOf(::DesktopSelfUpdateRepositoryImpl) { bind<SelfUpdateRepository>() }
+    singleOf(::DesktopInstallRepositoryImpl) { bind<InstallRepository>() }
     single { DesktopPackageDownloader(get()) }
     singleOf(::DesktopDownloadDataSource) { bind<PlatformDownloadDataSource>() }
 }
