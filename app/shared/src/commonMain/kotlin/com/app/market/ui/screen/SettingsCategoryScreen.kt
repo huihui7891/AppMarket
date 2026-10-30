@@ -76,6 +76,7 @@ import com.app.market.resources.today_source_summary
 import com.app.market.resources.update_history
 import com.app.market.resources.update_history_summary
 import com.app.market.resources.update_source
+import com.app.market.resources.update_source_all
 import com.app.market.resources.update_source_summary
 import com.app.market.resources.xiaomi_island_optimization
 import com.app.market.resources.xiaomi_island_optimization_summary
@@ -134,6 +135,9 @@ fun SettingsCategoryScreen(
     val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
     val selectedUpdateSource by updatesViewModel.updateSource.collectAsStateWithLifecycle()
+    // 「全部」= 任一支持更新的来源命中增量能力即展示对应开关
+    val updateSourceSupportsDelta = selectedUpdateSource?.capabilities?.supportsDeltaUpdates
+        ?: AppSource.entries.any { it.capabilities.supportsUpdates && it.capabilities.supportsDeltaUpdates }
     val searchCapabilities = selectedSource.capabilities
 
     val title = when (category) {
@@ -172,12 +176,22 @@ fun SettingsCategoryScreen(
                                 onSelectedIndexChange = { updatesViewModel.setTodaySource(todaySourceOptions[it]) },
                             )
                             if (appManagementSupported) {
+                                val updateSourceItems = listOf(stringResource(Res.string.update_source_all)) +
+                                    updateSourceOptions.map { appSourceLabel(it) }
                                 WindowDropdownPreference(
                                     title = stringResource(Res.string.update_source),
                                     summary = stringResource(Res.string.update_source_summary),
-                                    items = updateSourceOptions.map { appSourceLabel(it) },
-                                    selectedIndex = updateSourceOptions.indexOf(selectedUpdateSource).coerceAtLeast(0),
-                                    onSelectedIndexChange = { updatesViewModel.setUpdateSource(updateSourceOptions[it]) },
+                                    items = updateSourceItems,
+                                    selectedIndex = if (selectedUpdateSource == null) {
+                                        0
+                                    } else {
+                                        updateSourceOptions.indexOf(selectedUpdateSource).coerceAtLeast(0) + 1
+                                    },
+                                    onSelectedIndexChange = { index ->
+                                        updatesViewModel.setUpdateSource(
+                                            if (index == 0) null else updateSourceOptions[index - 1]
+                                        )
+                                    },
                                 )
                             }
                             WindowDropdownPreference(
@@ -202,7 +216,7 @@ fun SettingsCategoryScreen(
                                 checked = updatesState.showSystemUpdates,
                                 onCheckedChange = updatesViewModel::setShowSystemUpdates,
                             )
-                            if (installerState.deltaUpdateSupported && selectedUpdateSource.capabilities.supportsDeltaUpdates) {
+                            if (installerState.deltaUpdateSupported && updateSourceSupportsDelta) {
                                 SwitchPreference(
                                     title = stringResource(Res.string.installer_delta_update),
                                     summary = stringResource(Res.string.installer_delta_update_summary),

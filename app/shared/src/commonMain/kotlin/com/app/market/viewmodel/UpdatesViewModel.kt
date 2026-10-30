@@ -23,6 +23,8 @@ import com.app.market.resources.check_update_failed
 import com.app.market.resources.update_available_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +38,7 @@ import misc.VersionInfo
 import org.jetbrains.compose.resources.getString
 
 /** 当前构建对应的发布 tag；随每次发版同步更新。 */
-private const val CURRENT_RELEASE_TAG = "v2.3.6"
+private const val CURRENT_RELEASE_TAG = "v2.3.7"
 
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
@@ -90,7 +92,7 @@ class UpdatesViewModel(
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
     val todaySource: StateFlow<AppSource> = prefs.todaySource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
-    val updateSource: StateFlow<AppSource> = prefs.updateSource
+    val updateSource: StateFlow<AppSource?> = prefs.updateSource
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
     val showAppComments: StateFlow<Boolean> = prefs.showAppComments
@@ -132,7 +134,7 @@ class UpdatesViewModel(
         viewModelScope.launch {
             val selectedSource = prefs.updateSource.value
             // The legacy cache is Xiaomi-owned. Never show it while a non-Xiaomi update source is selected.
-            val cached = if (selectedSource == AppSource.XIAOMI) {
+            val cached = if (selectedSource == AppSource.XIAOMI || selectedSource == null) {
                 sources.loadReconciledCachedUpdates()
             } else {
                 emptyList()
@@ -181,7 +183,7 @@ class UpdatesViewModel(
     fun setSearchSource(value: AppSource) = persist { prefs.setSearchSources(setOf(value)) }
     fun setCategorySource(value: AppSource) = persist { prefs.setCategorySource(value) }
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
-    fun setUpdateSource(value: AppSource) = persist { prefs.setUpdateSource(value) }
+    fun setUpdateSource(value: AppSource?) = persist { prefs.setUpdateSource(value) }
 
     fun startInitialCheck() {
         if (initialCheckStarted) return
@@ -199,13 +201,48 @@ class UpdatesViewModel(
             try {
                 val selectedSource = prefs.updateSource.value
                 var latestLiveUpdates: List<MarketAppInfo>? = null
-                sources.checkUpdatesFlow(selectedSource).collect { updates ->
-                    latestLiveUpdates = updates
-                    _raw.update { current ->
-                        current.copy(
-                            all = preserveKnownDeltaSizes(current.all, updates),
-                            appListPermissionRequired = false,
-                        )
+                if (selectedSource == null) {
+                    // 全部来源：并发检查，单源失败不拖垮整体，同一应用取最高版本号展示
+                    val perSourceResults = mutableMapOf<AppSource, List<MarketAppInfo>>()
+                    var succeededSources = 0
+                    coroutineScope {
+                        AppSource.entries.filter { it.capabilities.supportsUpdates }.forEach { source ->
+                            launch {
+                                try {
+                                    sources.checkUpdatesFlow(source).collect { updates ->
+                                        perSourceResults[source] = updates
+                                        val merged = mergeHighestVersion(perSourceResults.values.flatten())
+                                        latestLiveUpdates = merged
+                                        _raw.update { current ->
+                                            current.copy(
+                                                all = preserveKnownDeltaSizes(current.all, merged),
+                                                appListPermissionRequired = false,
+                                            )
+                                        }
+                                    }
+                                    succeededSources++
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: InstalledPackagesUnavailableException) {
+                                    throw e
+                                } catch (_: Throwable) {
+                                    // 单个来源检查失败（网络/协议）不阻断其他来源
+                                }
+                            }
+                        }
+                    }
+                    if (succeededSources == 0) {
+                        throw IllegalStateException("All update sources failed")
+                    }
+                } else {
+                    sources.checkUpdatesFlow(selectedSource).collect { updates ->
+                        latestLiveUpdates = updates
+                        _raw.update { current ->
+                            current.copy(
+                                all = preserveKnownDeltaSizes(current.all, updates),
+                                appListPermissionRequired = false,
+                            )
+                        }
                     }
                 }
                 val finalUpdates = latestLiveUpdates ?: _raw.value.all
@@ -217,8 +254,11 @@ class UpdatesViewModel(
                         all = finalUpdates,
                     )
                 }
-                // The persisted cache predates source-aware rows and is Xiaomi-only.
-                if (selectedSource == AppSource.XIAOMI) prefs.saveCachedUpdates(finalUpdates)
+                // 空结果不覆盖缓存：市场接口偶发返回空时保住暖启动列表（已装上的行会在对账时被剔除），
+                // 避免一次静默的空响应把更新列表“洗没”且重启后依然为空
+                if ((selectedSource == AppSource.XIAOMI || selectedSource == null) && finalUpdates.isNotEmpty()) {
+                    prefs.saveCachedUpdates(finalUpdates)
+                }
             } catch (_: InstalledPackagesUnavailableException) {
                 _raw.update { it.copy(loading = false, checkFailed = false, appListPermissionRequired = true) }
             } catch (e: CancellationException) {
@@ -264,6 +304,34 @@ class UpdatesViewModel(
 
     fun downloadAll(apps: List<MarketAppInfo>) {
         apps.forEach(::download)
+    }
+    /** 全部来源合并：同一应用取版本最高的一条（版本名优先，无法比较时回退 versionCode；下载元数据随胜出来源）。 */
+    private fun mergeHighestVersion(apps: List<MarketAppInfo>): List<MarketAppInfo> =
+        apps.groupBy(MarketAppInfo::packageName)
+            .mapNotNull { (_, group) ->
+                group.maxWithOrNull(Comparator { a, b ->
+                    val byName = compareVersionNames(a.versionName, b.versionName)
+                    if (byName != null && byName != 0) byName else a.versionCode.compareTo(b.versionCode)
+                })
+            }
+
+    /** 版本名数字化分段：「2.1.13.5」→ [2,1,13,5]；无法解析返回 null。 */
+    private fun versionNameSegments(name: String): List<Long>? {
+        val runs = Regex("\\d+").findAll(name).toList()
+        if (runs.isEmpty()) return null
+        return runs.map { it.value.toLongOrNull() ?: return null }
+    }
+
+    /** 比较版本名：负=lhs 更旧，0=相当，正=lhs 更新；任一无法解析返回 null（调用方保守放行）。 */
+    private fun compareVersionNames(lhs: String, rhs: String): Int? {
+        val a = versionNameSegments(lhs) ?: return null
+        val b = versionNameSegments(rhs) ?: return null
+        val len = maxOf(a.size, b.size)
+        for (i in 0 until len) {
+            val diff = a.getOrElse(i) { 0L }.compareTo(b.getOrElse(i) { 0L })
+            if (diff != 0) return diff
+        }
+        return 0
     }
 
     /** 关于页「检查更新」/启动自检：检查 AppMarket 自身新版本，命中后作为普通更新行并入更新列表。 */
@@ -347,6 +415,13 @@ class UpdatesViewModel(
     ): UpdatesUiState {
         val visible = (listOfNotNull(raw.selfUpdate) + raw.all)
             .filter { showSystem || !it.isSystemApp }
+            .filterNot { app ->
+                // 市场脏数据防护：版本名低于本机已装的「更新」直接剔除（versionCode 跨源不可比，
+                // 会出现 code 更大但版本名更旧的假更新，如 2.1.13.5 → 2.1.0）
+                val installedName = app.installedVersionName
+                installedName.isNotBlank() &&
+                        (compareVersionNames(app.versionName, installedName) ?: 0) < 0
+            }
             .filterNot { app ->
                 permanent.any { it.packageName == app.packageName } ||
                         once.any { it.packageName == app.packageName && it.versionCode == app.versionCode }

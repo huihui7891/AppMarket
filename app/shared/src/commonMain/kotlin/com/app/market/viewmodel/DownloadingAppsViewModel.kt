@@ -8,6 +8,7 @@ import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.MarketSourceRepository
+import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
@@ -20,10 +21,13 @@ class DownloadingAppsViewModel(
     private val sources: MarketSourceRepository,
     private val prefs: UpdatePreferencesRepository,
     private val downloads: DownloadRepository,
+    private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
 ) : ViewModel() {
-
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
+    /** 本机已装版本（供下载页区分「更新」蓝 / 「安装」绿控件配色）。 */
+    suspend fun installedVersions(packageNames: Collection<String>): Map<String, Long> =
+        packages.installedVersionCodes(packageNames)
     private val pendingResumes = mutableSetOf<String>()
 
     /** 任务记录里的下载地址可能已过期，恢复前重新拉取元数据；同版本任务会复用暂存数据续传。 */

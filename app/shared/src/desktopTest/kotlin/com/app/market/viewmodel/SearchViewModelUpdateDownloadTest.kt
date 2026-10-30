@@ -234,7 +234,7 @@ private class SearchPreferences : UpdatePreferencesRepository {
     override val searchSources = MutableStateFlow(setOf(AppSource.HONOR))
     override val todaySource = MutableStateFlow(AppSource.HONOR)
     override val categorySource = MutableStateFlow(AppSource.XIAOMI)
-    override val updateSource = MutableStateFlow(AppSource.HONOR)
+    override val updateSource = MutableStateFlow<AppSource?>(AppSource.HONOR)
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
     override val onceIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
 
@@ -296,7 +296,7 @@ private class SearchPreferences : UpdatePreferencesRepository {
         todaySource.value = value
     }
 
-    override suspend fun setUpdateSource(value: AppSource) {
+    override suspend fun setUpdateSource(value: AppSource?) {
         updateSource.value = value
     }
 

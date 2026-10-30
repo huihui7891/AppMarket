@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.update.ManualUpdateRequest
 import com.app.market.domain.model.update.ManualUpdateStatus
 import com.app.market.domain.repository.DownloadRepository
@@ -66,7 +67,7 @@ class ManualUpdateViewModel(
         viewModelScope.launch {
             runCatchingCancellable {
                 sources.checkManualUpdate(
-                    source = prefs.updateSource.value, request = ManualUpdateRequest(
+                    source = prefs.updateSource.value ?: AppSource.DefaultUpdateSource, request = ManualUpdateRequest(
                         packageName = packageName,
                         versionCode = versionCode,
                     )

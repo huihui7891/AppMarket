@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,11 @@ fun DownloadingAppsScreen(
 ) {
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
     val entries = remember(states) { states.values.sortedBy(DownloadState::displayName) }
+    // 控件配色语义与更新页一致：已装应用的更高版本任务=更新（蓝），新装=安装（绿）
+    var installedVersions by remember { mutableStateOf(emptyMap<String, Long>()) }
+    LaunchedEffect(states.keys) {
+        installedVersions = viewModel.installedVersions(states.keys)
+    }
     val downloadText = stringResource(Res.string.download)
     var bulkCancelConfirmVisible by remember { mutableStateOf(false) }
     // 列表内容抽共享：路由版（带回退栏）与底栏 Tab 版（无回退）复用同一实现
@@ -144,6 +150,7 @@ fun DownloadingAppsScreen(
                         DownloadingAppRow(
                             state = state,
                             actionText = downloadText,
+                            isUpdate = installedVersions[state.packageName]?.let { state.versionCode > it } == true,
                             onOpenDetail = { onOpenDetail(state) },
                             onResume = { viewModel.resume(state) },
                             onInstallDownloaded = viewModel::installDownloaded,
@@ -207,6 +214,7 @@ fun DownloadingAppsScreen(
 private fun DownloadingAppRow(
     state: DownloadState,
     actionText: String,
+    isUpdate: Boolean,
     onOpenDetail: () -> Unit,
     onResume: () -> Unit,
     onInstallDownloaded: (String) -> Unit,
@@ -244,7 +252,7 @@ private fun DownloadingAppRow(
         AppActionButton(
             packageName = state.packageName,
             actionText = actionText,
-            actionKind = AppActionKind.INSTALL,
+            actionKind = if (isUpdate) AppActionKind.UPDATE else AppActionKind.INSTALL,
             downloadState = state,
             onAction = onResume,
             onResumeDownload = onResume,

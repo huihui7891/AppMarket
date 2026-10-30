@@ -345,9 +345,13 @@ internal class AndroidDownloadDataSource(
 
     override suspend fun onPackageChanged(packageName: String) {
         restored.await()
+        val installedNow = runCatching { packages.freshInstalledVersionCode(packageName) }.getOrNull()
         val completed = tasks.all().filter { record ->
             record.request.packageName == packageName &&
-                    record.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)
+                    (record.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) ||
+                        // 目标版本已装上：清理任意相位的残留任务（含自更新进程被杀留下的 PAUSED）
+                        (record.request.versionCode > 0L &&
+                                installedNow != null && installedNow == record.request.versionCode))
         }
         completed.forEach { record ->
             if (!record.request.saveToDownloads) {
@@ -602,9 +606,14 @@ internal class AndroidDownloadDataSource(
         }.getOrDefault(emptyMap())
         records.forEach { original ->
             val installedVersion = installed[original.request.packageName]
-            if (original.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) &&
-                original.request.versionCode > 0L &&
-                installedVersion != null && installedVersion >= original.request.versionCode
+            // 目标版本已装上就清理残留：自更新安装会杀死进程，任务可能以 PAUSED/DOWNLOADED
+            // 等任意相位持久化，仅清 INSTALLING/AWAITING 会把「已暂停」的僵尸任务留在下载页
+            val goalReached = original.request.versionCode > 0L &&
+                    installedVersion != null && installedVersion == original.request.versionCode
+            if (goalReached ||
+                (original.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) &&
+                    original.request.versionCode > 0L &&
+                    installedVersion != null && installedVersion >= original.request.versionCode)
             ) {
                 if (original.externalInstallerPackage != null && !original.request.saveToDownloads) {
                     original.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }

@@ -170,6 +170,7 @@
     <string name="game_category_flight">飞行空战</string>
     <string name="game_category_runner">跑酷闯关</string>
     <string name="update_source">更新来源</string>
+    <string name="update_source_all">全部</string>
     <string name="update_source_summary">用于检查应用更新</string>
     <string name="today_source">今日来源</string>
     <string name="today_source_summary">用于今日页的内容</string>

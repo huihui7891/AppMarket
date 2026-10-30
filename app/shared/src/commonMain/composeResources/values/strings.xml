@@ -169,6 +169,7 @@
     <string name="game_category_flight">Flight</string>
     <string name="game_category_runner">Runner</string>
     <string name="update_source">Update source</string>
+    <string name="update_source_all">All</string>
     <string name="update_source_summary">Used to check for app updates</string>
     <string name="today_source">Today source</string>
     <string name="today_source_summary">Used for Today page content</string>

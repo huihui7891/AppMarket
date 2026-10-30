@@ -2,6 +2,7 @@ package com.app.market.ui.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.resources.Res
 import com.app.market.resources.collapse_change_log
 import com.app.market.resources.expand_change_log
+import com.app.market.resources.ic_launcher
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
 import com.app.market.resources.no_change_log
@@ -68,6 +70,7 @@ import com.app.market.ui.util.dominantImageColor
 import com.app.market.ui.util.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardColors
@@ -155,14 +158,25 @@ fun AppIcon(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    AppAsyncImage(
-        url = url,
-        contentDescription = contentDescription,
-        modifier = modifier
-            .size(size)
-            .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
-            .squircleClip(size * 0.25f),
-    )
+    val iconModifier = modifier
+        .size(size)
+        .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
+        .squircleClip(size * 0.25f)
+    if (url.isBlank()) {
+        // 无网络图标（如 AppMarket 自更新行）：用本地启动图标兜底，避免空白
+        Image(
+            painter = painterResource(Res.drawable.ic_launcher),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = iconModifier,
+        )
+    } else {
+        AppAsyncImage(
+            url = url,
+            contentDescription = contentDescription,
+            modifier = iconModifier,
+        )
+    }
 }
 
 @Composable
