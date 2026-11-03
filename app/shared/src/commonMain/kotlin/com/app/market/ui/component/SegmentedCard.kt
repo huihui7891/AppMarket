@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -23,21 +24,28 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
  * Uses [squircleSurface] (not `squircleBackground`) so full-row click indication is masked
  * to the rounded corners, matching how content is clipped inside a real Card.
  */
+/**
+ * 一片视觉卡片的分段：第一段带顶角、最后一段带底角，中间段为纯背景，
+ * 连续多项读起来仍像一张 [top.yukonga.miuix.kmp.basic.Card]。
+ * [containerColor] 非空时整面（含圆角）铺该色，品牌化卡片用。
+ */
 @Composable
 fun CardSegmentContainer(
     isFirst: Boolean,
     isLast: Boolean,
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 12.dp,
+    containerColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.defaultColors()
+    val baseColor = containerColor ?: colors.color
     val topCorner = if (isFirst) CardDefaults.CornerRadius else 0.dp
     val bottomCorner = if (isLast) CardDefaults.CornerRadius else 0.dp
     val surfaceModifier = if (topCorner == 0.dp && bottomCorner == 0.dp) {
-        Modifier.background(colors.color)
+        Modifier.background(baseColor)
     } else {
-        Modifier.squircleSurface(colors.color, topCorner, topCorner, bottomCorner, bottomCorner)
+        Modifier.squircleSurface(baseColor, topCorner, topCorner, bottomCorner, bottomCorner)
     }
     CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
         Column(

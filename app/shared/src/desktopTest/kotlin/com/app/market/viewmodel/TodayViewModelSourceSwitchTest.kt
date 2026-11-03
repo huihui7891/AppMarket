@@ -142,8 +142,11 @@ private class FakePreferences(
     override val detectClipboardLinks = MutableStateFlow(false)
     override val homePage = MutableStateFlow(HomePage.TODAY)
     override val searchSources = MutableStateFlow(setOf(AppSource.XIAOMI))
+    override val showUpdateSource = MutableStateFlow(true)
     override val todaySource = MutableStateFlow(today)
     override val categorySource = MutableStateFlow(AppSource.XIAOMI)
+    override val appCategorySource = MutableStateFlow(AppSource.XIAOMI)
+    override val gameCategorySource = MutableStateFlow(AppSource.XIAOMI)
     override val updateSource = MutableStateFlow<AppSource?>(AppSource.XIAOMI)
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
     override val onceIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
@@ -197,9 +200,17 @@ private class FakePreferences(
     override suspend fun setSearchSources(value: Set<AppSource>) {
         searchSources.value = value
     }
-
+    override suspend fun setShowUpdateSource(value: Boolean) {
+        showUpdateSource.value = value
+    }
     override suspend fun setCategorySource(value: AppSource) {
         categorySource.value = value
+    }
+    override suspend fun setAppCategorySource(value: AppSource) {
+        appCategorySource.value = value
+    }
+    override suspend fun setGameCategorySource(value: AppSource) {
+        gameCategorySource.value = value
     }
 
     override suspend fun setTodaySource(value: AppSource) {

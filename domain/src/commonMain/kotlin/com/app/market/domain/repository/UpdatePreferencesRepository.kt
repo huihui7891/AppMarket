@@ -24,8 +24,14 @@ interface UpdatePreferencesRepository {
     val searchSources: StateFlow<Set<AppSource>>
     val todaySource: StateFlow<AppSource>
     val categorySource: StateFlow<AppSource>
+    /** 应用页内容来源；与 [gameCategorySource] 解耦，各页独立设置。 */
+    val appCategorySource: StateFlow<AppSource>
+    /** 游戏页内容来源；与 [appCategorySource] 解耦，各页独立设置。 */
+    val gameCategorySource: StateFlow<AppSource>
     /** 更新来源；null 表示「全部」（并发检查所有支持更新的来源，取最高版本号）。 */
     val updateSource: StateFlow<AppSource?>
+    /** 更新来源为「全部」时在更新卡片上显示应用来源。 */
+    val showUpdateSource: StateFlow<Boolean>
     val permanentIgnores: StateFlow<List<IgnoredUpdate>>
     val onceIgnores: StateFlow<List<IgnoredUpdate>>
     suspend fun setShowSystemUpdates(value: Boolean)
@@ -45,7 +51,10 @@ interface UpdatePreferencesRepository {
     suspend fun setSearchSources(value: Set<AppSource>)
     suspend fun setTodaySource(value: AppSource)
     suspend fun setCategorySource(value: AppSource)
+    suspend fun setAppCategorySource(value: AppSource)
+    suspend fun setGameCategorySource(value: AppSource)
     suspend fun setUpdateSource(value: AppSource?)
+    suspend fun setShowUpdateSource(value: Boolean)
     fun isIgnored(app: MarketAppInfo): Boolean
     suspend fun ignoreOnce(app: MarketAppInfo)
     suspend fun ignorePermanently(app: MarketAppInfo)

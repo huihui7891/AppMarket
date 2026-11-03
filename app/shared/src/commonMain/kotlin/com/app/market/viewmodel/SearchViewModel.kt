@@ -151,6 +151,21 @@ class SearchViewModel(
     }
 
     fun selectHistory(keyword: String?) = _uiState.update { it.copy(selectedHistory = keyword) }
+    /** 多选搜索来源：点一下切换勾选，立即按新来源集重搜。 */
+    fun toggleSearchSource(source: AppSource) {
+        val current = _uiState.value.sources
+        val next = if (source in current) {
+            if (current.size == 1) current else current - source
+        } else {
+            current + source
+        }
+        if (next == current) return
+        viewModelScope.launch { updatePrefs.setSearchSources(next) }
+    }
+    fun setSearchSources(sources: Set<AppSource>) {
+        if (sources.isEmpty()) return
+        viewModelScope.launch { updatePrefs.setSearchSources(sources) }
+    }
 
     fun searchWith(keyword: String, sourcesOverride: Set<AppSource>? = null) {
         sourceOverride = sourcesOverride
@@ -275,9 +290,11 @@ class SearchViewModel(
             }.associate { (source, deferred) -> source to deferred.await() }
         }
 
-    private suspend fun searchSource(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
-        else -> sources.search(source, keyword, page)
-    }
+    /**
+     * 单个来源取一页。
+     */
+    private suspend fun searchSource(source: AppSource, keyword: String, page: Int): SearchPage =
+        sources.search(source, keyword, page)
 
     /** 小米在前，让合并结果保持主源的相关性排序。 */
     private fun orderedApps(fetched: Map<AppSource, Result<SearchPage>>): List<MarketAppInfo> =

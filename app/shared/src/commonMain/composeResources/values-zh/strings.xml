@@ -171,6 +171,12 @@
     <string name="game_category_runner">跑酷闯关</string>
     <string name="update_source">更新来源</string>
     <string name="update_source_all">全部</string>
+    <string name="app_search_source">应用来源</string>
+    <string name="app_search_source_summary">搜索应用时使用的来源</string>
+    <string name="game_search_source">游戏来源</string>
+    <string name="game_search_source_summary">搜索游戏时使用的来源</string>
+    <string name="show_update_source">显示来源</string>
+    <string name="show_update_source_summary">更新来源为「全部」时在卡片上显示应用来源</string>
     <string name="update_source_summary">用于检查应用更新</string>
     <string name="today_source">今日来源</string>
     <string name="today_source_summary">用于今日页的内容</string>
@@ -182,6 +188,12 @@
     <string name="source_honor">荣耀</string>
     <string name="source_huawei">华为</string>
     <string name="source_taptap">TapTap</string>
+    <string name="search_source">搜索来源</string>
+    <string name="search_source_summary">搜索页使用的来源</string>
+    <string name="app_category_source">应用来源</string>
+    <string name="app_category_source_summary">应用页的内容来源</string>
+    <string name="game_category_source">游戏来源</string>
+    <string name="game_category_source_summary">游戏页的内容来源</string>
     <string name="historical_versions">历史版本</string>
     <string name="historical_versions_summary">查看全部版本</string>
     <string name="historical_versions_title">%1$s的历史版本</string>

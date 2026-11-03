@@ -62,7 +62,9 @@ import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
+import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.installActionText
+import com.app.market.ui.widget.MiuixDropdown
 import com.app.market.viewmodel.CategoryViewModel
 import com.app.market.viewmodel.of
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,17 +89,20 @@ fun CategoryTab(
     val sections by viewModel.sectionStates.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
-    val categorySource by viewModel.categorySource.collectAsStateWithLifecycle()
+    val appCategorySource by viewModel.appCategorySource.collectAsStateWithLifecycle()
+    val gameCategorySource by viewModel.gameCategorySource.collectAsStateWithLifecycle()
+    /** 本页使用的来源，下拉的选中项以此为准。 */
+    val pageSource = if (category == AppCategory.GAMES) gameCategorySource else appCategorySource
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
     val state = sections.of(category, selection)
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
-    val dynamicOptions = categorySource == AppSource.OPPO
+    val dynamicOptions = pageSource == AppSource.OPPO
     val waitingForOptions = dynamicOptions && options[category] == null
     val optionList = options[category].orEmpty()
 
-    // 切到本页（或切换子分类 / 榜单）时才发起首屏请求，避免未访问的页签空耗网络
-    LaunchedEffect(category, selection, isCurrentPage) {
+    // 切到本页（或切换子分类 / 榜单 / 来源）时才发起首屏请求，避免未访问的页签空耗网络
+    LaunchedEffect(category, selection, isCurrentPage, pageSource) {
         if (isCurrentPage) viewModel.ensureLoaded(category)
     }
     LaunchedEffect(listState, category, selection) {
@@ -152,8 +157,19 @@ fun CategoryTab(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = contentPadding,
                     ) {
+                        // 来源选择下拉：与搜索页同款（MiuixDropdown），直接切换本页来源
+                        item(key = "source-dropdown") {
+                            val sourceOptions = AppSource.CategorySourceOptions
+                            MiuixDropdown(
+                                items = sourceOptions.map { appSourceLabel(it) },
+                                selectedIndex = sourceOptions.indexOf(pageSource).coerceAtLeast(0),
+                                onSelectedIndexChange = { index ->
+                                    viewModel.setSource(category, sourceOptions[index])
+                                },
+                            )
+                        }
                         // 子分类取自小米分类体系；华为只有单一应用榜
-                        if (category == AppCategory.APPS && !dynamicOptions && categorySource != AppSource.HUAWEI) {
+                        if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
                             item(key = "sub-categories") {
                                 SelectionChips(
                                     items = AppSubCategory.entries,
@@ -175,7 +191,7 @@ fun CategoryTab(
                             )
                         }
                     }
-                        if (category == AppCategory.GAMES && categorySource == AppSource.TAPTAP) {
+                        if (category == AppCategory.GAMES && pageSource == AppSource.TAPTAP) {
                             item(key = "rankings") {
                                 SelectionChips(
                                     items = GameRanking.entries,
@@ -185,7 +201,7 @@ fun CategoryTab(
                                 )
                             }
                         }
-                        if (category == AppCategory.GAMES && categorySource == AppSource.XIAOMI) {
+                        if (category == AppCategory.GAMES && pageSource == AppSource.XIAOMI) {
                             item(key = "game-sub-categories") {
                                 SelectionChips(
                                     items = GameSubCategory.entries,

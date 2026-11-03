@@ -77,6 +77,14 @@ class CategoryViewModel(
     private val uiPlatform: UiPlatform,
 ) : ViewModel() {
     val categorySource: StateFlow<AppSource> = prefs.categorySource
+    /** 应用页来源（与游戏页解耦）。 */
+    val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
+    /** 游戏页来源（与应用页解耦）。 */
+    val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
+
+    /** 取某个分区应当使用的来源。 */
+    fun sourceFor(category: AppCategory): AppSource =
+        if (category == AppCategory.GAMES) prefs.gameCategorySource.value else prefs.appCategorySource.value
 
     private val _selection = MutableStateFlow(CategorySelection())
     val selection: StateFlow<CategorySelection> = _selection.asStateFlow()
@@ -91,6 +99,15 @@ class CategoryViewModel(
     private val nextPage = mutableMapOf<CategoryKey, Int>()
     private val jobs = mutableMapOf<CategoryKey, Job>()
     private var activeSource = prefs.categorySource.value
+    /** 各分区当前生效的来源，用于判断来源是否真的变化。 */
+    private val activeSources = mutableMapOf(
+        AppCategory.APPS to prefs.appCategorySource.value,
+        AppCategory.GAMES to prefs.gameCategorySource.value,
+    )
+
+    /** 该分区当前生效的来源。 */
+    private fun activeSource(category: AppCategory): AppSource =
+        activeSources[category] ?: prefs.appCategorySource.value
     private var generation = 0L
     private val pendingDownloads = mutableSetOf<String>()
 
@@ -98,19 +115,19 @@ class CategoryViewModel(
 
     init {
         viewModelScope.launch {
-            // 来源切换后旧列表全部作废
-            prefs.categorySource.collectLatest { source ->
-                if (source == activeSource) return@collectLatest
-                activeSource = source
-                generation++
-                jobs.values.forEach(Job::cancel)
-                jobs.clear()
-                nextPage.clear()
-                optionJobs.values.forEach(Job::cancel)
-                optionJobs.clear()
-                _options.value = emptyMap()
-                _selection.update { it.copy(appOption = null, gameOption = null) }
-                sections.value = emptyMap()
+            // 应用页来源变化：只作废应用分区，游戏分区不受影响（两页来源已解耦）
+            prefs.appCategorySource.collectLatest { source ->
+                if (source == activeSources[AppCategory.APPS]) return@collectLatest
+                activeSources[AppCategory.APPS] = source
+                invalidate(valueOf = AppCategory.APPS)
+            }
+        }
+        viewModelScope.launch {
+            // 游戏页来源变化：只作废游戏分区
+            prefs.gameCategorySource.collectLatest { source ->
+                if (source == activeSources[AppCategory.GAMES]) return@collectLatest
+                activeSources[AppCategory.GAMES] = source
+                invalidate(valueOf = AppCategory.GAMES)
             }
         }
         viewModelScope.launch {
@@ -134,9 +151,35 @@ class CategoryViewModel(
         }
     }
 
+    /** 某个分区的来源变了：只清掉该分区的任务、分页与缓存，另一分区保持不动。 */
+    private fun invalidate(valueOf: AppCategory) {
+        generation++
+        val keys = sections.value.keys.filter { it.category == valueOf }
+        keys.forEach { key ->
+            jobs[key]?.cancel()
+            jobs.remove(key)
+            nextPage.remove(key)
+        }
+        optionJobs[valueOf]?.cancel()
+        optionJobs.remove(valueOf)
+        _options.update { it - valueOf }
+        _selection.update {
+            if (valueOf == AppCategory.APPS) it.copy(appOption = null) else it.copy(gameOption = null)
+        }
+        sections.update { all -> all - keys.toSet() }
+    }
+
     fun selectGameRanking(value: GameRanking) = _selection.update { it.copy(gameRanking = value) }
     fun selectGameSubCategory(value: GameSubCategory) = _selection.update { it.copy(gameSubCategory = value) }
     fun selectSubCategory(value: AppSubCategory) = _selection.update { it.copy(appSubCategory = value) }
+
+    /** 页面下拉直接切来源：写回偏好，init 里的 collect 会作废该分区缓存并触发重新加载。 */
+    fun setSource(category: AppCategory, source: AppSource) {
+        viewModelScope.launch {
+            if (category == AppCategory.GAMES) prefs.setGameCategorySource(source)
+            else prefs.setAppCategorySource(source)
+        }
+    }
     fun selectOption(category: AppCategory, id: String) = _selection.update {
         if (category == AppCategory.APPS) it.copy(appOption = id) else it.copy(gameOption = id)
     }
@@ -145,12 +188,12 @@ class CategoryViewModel(
 
     /** 该来源提供动态选项（目前仅 OPPO）而本分区还没加载过选项。 */
     private fun needsOptions(category: AppCategory) =
-        activeSource == AppSource.OPPO && _options.value[category] == null
+        activeSource(category) == AppSource.OPPO && _options.value[category] == null
 
     /** 先取选项并默认选第一项；选择变化会让界面重新调用 [ensureLoaded] 继续加载列表。 */
     private fun loadOptions(category: AppCategory) {
         if (optionJobs[category]?.isActive == true) return
-        val source = activeSource
+        val source = activeSource(category)
         val gen = generation
         val failedKey = keyOf(category)
         update(failedKey) { it.copy(errorMessage = "") }
@@ -197,7 +240,7 @@ class CategoryViewModel(
 
     private fun load(key: CategoryKey, replace: Boolean) {
         if (jobs[key]?.isActive == true) return
-        val source = activeSource
+        val source = activeSource(key.category)
         val gen = generation
         if (replace) nextPage[key] = 0
         val page = nextPage[key] ?: 0

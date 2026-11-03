@@ -38,7 +38,7 @@ import misc.VersionInfo
 import org.jetbrains.compose.resources.getString
 
 /** 当前构建对应的发布 tag；随每次发版同步更新。 */
-private const val CURRENT_RELEASE_TAG = "v2.3.7"
+private const val CURRENT_RELEASE_TAG = "v2.3.8"
 
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
@@ -92,6 +92,8 @@ class UpdatesViewModel(
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
     val todaySource: StateFlow<AppSource> = prefs.todaySource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
+    val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
+    val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
     val updateSource: StateFlow<AppSource?> = prefs.updateSource
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
@@ -182,8 +184,13 @@ class UpdatesViewModel(
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
     fun setSearchSource(value: AppSource) = persist { prefs.setSearchSources(setOf(value)) }
     fun setCategorySource(value: AppSource) = persist { prefs.setCategorySource(value) }
+    fun setAppCategorySource(value: AppSource) = persist { prefs.setAppCategorySource(value) }
+    fun setGameCategorySource(value: AppSource) = persist { prefs.setGameCategorySource(value) }
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
     fun setUpdateSource(value: AppSource?) = persist { prefs.setUpdateSource(value) }
+    /** 更新页卡片来源角标（更新来源为「全部」时显示）。 */
+    val showUpdateSource: StateFlow<Boolean> = prefs.showUpdateSource
+    fun setShowUpdateSource(value: Boolean) = persist { prefs.setShowUpdateSource(value) }
 
     fun startInitialCheck() {
         if (initialCheckStarted) return

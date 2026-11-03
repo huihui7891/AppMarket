@@ -53,8 +53,14 @@ import com.app.market.resources.remove_search_ads
 import com.app.market.resources.remove_search_ads_summary
 import com.app.market.resources.saved_packages
 import com.app.market.resources.saved_packages_summary
-import com.app.market.resources.search_sources
-import com.app.market.resources.search_sources_summary
+import com.app.market.resources.search_source
+import com.app.market.resources.search_source_summary
+import com.app.market.resources.app_category_source
+import com.app.market.resources.app_category_source_summary
+import com.app.market.resources.game_category_source
+import com.app.market.resources.game_category_source_summary
+import com.app.market.resources.show_update_source
+import com.app.market.resources.show_update_source_summary
 import com.app.market.resources.category_source
 import com.app.market.resources.category_source_summary
 import com.app.market.resources.settings_section_download_install
@@ -127,6 +133,8 @@ fun SettingsCategoryScreen(
     val homePage by updatesViewModel.homePage.collectAsStateWithLifecycle()
     val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
     val categorySource by updatesViewModel.categorySource.collectAsStateWithLifecycle()
+    val appCategorySource by updatesViewModel.appCategorySource.collectAsStateWithLifecycle()
+    val gameCategorySource by updatesViewModel.gameCategorySource.collectAsStateWithLifecycle()
     val todaySource by updatesViewModel.todaySource.collectAsStateWithLifecycle()
     val showAppComments by updatesViewModel.showAppComments.collectAsStateWithLifecycle()
     val showSameDeveloper by updatesViewModel.showSameDeveloper.collectAsStateWithLifecycle()
@@ -135,6 +143,7 @@ fun SettingsCategoryScreen(
     val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
     val selectedUpdateSource by updatesViewModel.updateSource.collectAsStateWithLifecycle()
+    val showUpdateSource by updatesViewModel.showUpdateSource.collectAsStateWithLifecycle()
     // 「全部」= 任一支持更新的来源命中增量能力即展示对应开关
     val updateSourceSupportsDelta = selectedUpdateSource?.capabilities?.supportsDeltaUpdates
         ?: AppSource.entries.any { it.capabilities.supportsUpdates && it.capabilities.supportsDeltaUpdates }
@@ -167,7 +176,8 @@ fun SettingsCategoryScreen(
                         SettingsCategories.SOURCES -> {
                             val updateSourceOptions = AppSource.entries.filter { it.capabilities.supportsUpdates }
                             val todaySourceOptions = AppSource.entries.filter { it.capabilities.supportsTodayFeed }
-                            val categorySourceOptions = AppSource.CategorySources
+                            val categorySourceOptions = AppSource.CategorySourceOptions
+                            val searchSourceOptions = AppSource.SearchSourceOptions
                             WindowDropdownPreference(
                                 title = stringResource(Res.string.today_source),
                                 summary = stringResource(Res.string.today_source_summary),
@@ -193,20 +203,34 @@ fun SettingsCategoryScreen(
                                         )
                                     },
                                 )
+
                             }
                             WindowDropdownPreference(
-                                title = stringResource(Res.string.search_sources),
-                                summary = stringResource(Res.string.search_sources_summary),
-                                items = AppSource.entries.map { appSourceLabel(it) },
-                                selectedIndex = AppSource.entries.indexOf(selectedSource),
-                                onSelectedIndexChange = { updatesViewModel.setSearchSource(AppSource.entries[it]) },
+                                title = stringResource(Res.string.search_source),
+                                summary = stringResource(Res.string.search_source_summary),
+                                items = searchSourceOptions.map { appSourceLabel(it) },
+                                selectedIndex = searchSourceOptions.indexOf(selectedSource).coerceAtLeast(0),
+                                onSelectedIndexChange = {
+                                    updatesViewModel.setSearchSource(searchSourceOptions[it])
+                                },
                             )
                             WindowDropdownPreference(
-                                title = stringResource(Res.string.category_source),
-                                summary = stringResource(Res.string.category_source_summary),
+                                title = stringResource(Res.string.app_category_source),
+                                summary = stringResource(Res.string.app_category_source_summary),
                                 items = categorySourceOptions.map { appSourceLabel(it) },
-                                selectedIndex = categorySourceOptions.indexOf(categorySource).coerceAtLeast(0),
-                                onSelectedIndexChange = { updatesViewModel.setCategorySource(categorySourceOptions[it]) },
+                                selectedIndex = categorySourceOptions.indexOf(appCategorySource).coerceAtLeast(0),
+                                onSelectedIndexChange = {
+                                    updatesViewModel.setAppCategorySource(categorySourceOptions[it])
+                                },
+                            )
+                            WindowDropdownPreference(
+                                title = stringResource(Res.string.game_category_source),
+                                summary = stringResource(Res.string.game_category_source_summary),
+                                items = categorySourceOptions.map { appSourceLabel(it) },
+                                selectedIndex = categorySourceOptions.indexOf(gameCategorySource).coerceAtLeast(0),
+                                onSelectedIndexChange = {
+                                    updatesViewModel.setGameCategorySource(categorySourceOptions[it])
+                                },
                             )
                         }
                         SettingsCategories.UPDATES -> {

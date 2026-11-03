@@ -284,6 +284,7 @@ fun MainPage(
 
                 MainTab.Search -> SearchTab(
                     viewModel = searchViewModel,
+                    updatesViewModel = updatesViewModel,
                     bottomPadding = bottomPadding,
                     onOpenDetail = openDetail,
                     isCurrentPage = selectedPage == searchPage,

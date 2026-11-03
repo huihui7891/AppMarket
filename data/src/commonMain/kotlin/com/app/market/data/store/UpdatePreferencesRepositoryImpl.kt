@@ -67,8 +67,14 @@ internal class UpdatePreferencesRepositoryImpl(
     override val todaySource: StateFlow<AppSource> = _todaySource.asStateFlow()
     private val _categorySource = MutableStateFlow(AppSource.DefaultCategorySource)
     override val categorySource: StateFlow<AppSource> = _categorySource.asStateFlow()
+    private val _appCategorySource = MutableStateFlow(AppSource.DefaultAppCategorySource)
+    override val appCategorySource: StateFlow<AppSource> = _appCategorySource.asStateFlow()
+    private val _gameCategorySource = MutableStateFlow(AppSource.DefaultGameCategorySource)
+    override val gameCategorySource: StateFlow<AppSource> = _gameCategorySource.asStateFlow()
     private val _updateSource = MutableStateFlow<AppSource?>(AppSource.DefaultUpdateSource)
     override val updateSource: StateFlow<AppSource?> = _updateSource.asStateFlow()
+    private val _showUpdateSource = MutableStateFlow(UpdatePreferenceKeys.ShowUpdateSource.default)
+    override val showUpdateSource: StateFlow<Boolean> = _showUpdateSource.asStateFlow()
     private val _permanentIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = _permanentIgnores.asStateFlow()
     private val _onceIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
@@ -103,8 +109,18 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("categorySource", preferences.observe(UpdatePreferenceKeys.CategorySource)) {
                 _categorySource.value = AppSource.fromToken(it).categoryOrDefault()
             },
+            // 拆分后的两个键：未写入时回落到旧的合并键，保证已有安装升级后不丢原选择。
+            observe("appCategorySource", preferences.observe(UpdatePreferenceKeys.AppCategorySource)) {
+                _appCategorySource.value = AppSource.fromToken(it).categoryOrDefault()
+            },
+            observe("gameCategorySource", preferences.observe(UpdatePreferenceKeys.GameCategorySource)) {
+                _gameCategorySource.value = AppSource.fromToken(it).categoryOrDefault()
+            },
             observe("updateSource", preferences.observe(UpdatePreferenceKeys.UpdateSource)) {
                 _updateSource.value = if (it == "all") null else AppSource.fromToken(it) ?: AppSource.DefaultUpdateSource
+            },
+            observe("showUpdateSource", preferences.observe(UpdatePreferenceKeys.ShowUpdateSource)) {
+                _showUpdateSource.value = it
             },
             observe("permanentIgnores", preferences.observe(UpdatePreferenceKeys.PermanentIgnores)) {
                 _permanentIgnores.value = parseIgnored(it)
@@ -114,9 +130,32 @@ internal class UpdatePreferencesRepositoryImpl(
         scope.launch {
             arrivals.forEach { it.await() }
             _initialized.value = true
+            migrateSplitCategorySources()
         }
         // 旧版的游戏 / 应用分区来源在 1255116 被合并为单一 category_source，这里做一次性迁移。
         scope.launch { migrateLegacyCategorySources() }
+    }
+
+    /**
+     * 把旧的合并键 `category_source` 一次性铺到拆开后的两个键上。
+     * 只在新键尚未写入时执行，因此用户此后分别设置应用/游戏来源不会被覆盖。
+     */
+    private suspend fun migrateSplitCategorySources() {
+        runCatching {
+            val legacy = AppSource.fromToken(preferences.read(UpdatePreferenceKeys.CategorySource))
+                ?: return@runCatching
+            val token = legacy.token
+            val changes = buildMap {
+                if (preferences.read(UpdatePreferenceKeys.AppCategorySource).isNullOrBlank()) put(UpdatePreferenceKeys.AppCategorySource, token)
+                if (preferences.read(UpdatePreferenceKeys.GameCategorySource).isNullOrBlank()) put(UpdatePreferenceKeys.GameCategorySource, token)
+            }
+            if (changes.isNotEmpty()) {
+                preferences.update(
+                    UpdatePreferenceKeys.CategorySource.namespace,
+                    PreferenceChanges(strings = changes),
+                )
+            }
+        }
     }
 
     /**
@@ -217,8 +256,16 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setCategorySource(value: AppSource) =
         preferences.put(UpdatePreferenceKeys.CategorySource, value.categoryOrDefault().token)
 
+    override suspend fun setAppCategorySource(value: AppSource) =
+        preferences.put(UpdatePreferenceKeys.AppCategorySource, value.categoryOrDefault().token)
+
+    override suspend fun setGameCategorySource(value: AppSource) =
+        preferences.put(UpdatePreferenceKeys.GameCategorySource, value.categoryOrDefault().token)
+
     override suspend fun setUpdateSource(value: AppSource?) =
         preferences.put(UpdatePreferenceKeys.UpdateSource, value?.token ?: "all")
+    override suspend fun setShowUpdateSource(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.ShowUpdateSource, value)
 
     override fun isIgnored(app: MarketAppInfo): Boolean {
         if (_permanentIgnores.value.any { it.packageName == app.packageName }) return true

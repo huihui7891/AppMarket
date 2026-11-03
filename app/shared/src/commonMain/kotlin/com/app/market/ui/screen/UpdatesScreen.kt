@@ -1,8 +1,10 @@
 package com.app.market.ui.screen
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,14 +33,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,11 +90,14 @@ import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.appDisplayName
+import com.app.market.ui.util.appSourceBrandColor
+import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.formatSize
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -177,6 +192,7 @@ private fun UpdatesCardList(
     onOpenDetail: (MarketAppInfo) -> Unit,
     modifier: Modifier
 ) {
+    val showUpdateSource by viewModel.showUpdateSource.collectAsStateWithLifecycle()
     val updateActionText = stringResource(Res.string.update)
     val totalUpdateSize = remember(updates) {
         updates.sumOf { app -> app.deltaSize.takeIf { it > 0 } ?: app.apkSize }
@@ -235,6 +251,12 @@ private fun UpdatesCardList(
                 isLast = index == updates.lastIndex,
                 modifier = Modifier.animateItem(placementSpec = null),
                 horizontalPadding = 0.dp,
+                // 品牌色直接铺满卡片整面（含圆角），文字由上层内容自行配色
+                containerColor = if (app.appId == SELF_UPDATE_APP_ID) {
+                    null
+                } else {
+                    lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f)
+                },
             ) {
                 UpdateItemRow(
                     app = app,
@@ -242,6 +264,7 @@ private fun UpdatesCardList(
                     onOpenDetail = { if (app.appId != SELF_UPDATE_APP_ID) onOpenDetail(app) },
                     onAction = { viewModel.download(app) },
                     onInstallDownloaded = viewModel::installDownloaded,
+                    showSource = true,
                     onCancel = viewModel::cancelDownload,
                     onIgnoreOnce = { viewModel.ignoreOnce(app) },
                     onIgnorePermanent = { viewModel.ignorePermanently(app) },
@@ -306,6 +329,7 @@ private fun UpdateItemRow(
     onCancel: (String) -> Unit,
     onIgnoreOnce: () -> Unit,
     onIgnorePermanent: () -> Unit,
+    showSource: Boolean = true,
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
     val changeLog = app.changeLog.ifBlank { stringResource(Res.string.no_change_log) }
@@ -316,6 +340,43 @@ private fun UpdateItemRow(
     // 「展开」除了展开日志还负责露出忽略操作，因此折叠态始终显示，不做溢出检测
     val showMore = !expanded
     val changeLogStyle = MiuixTheme.textStyles.body2
+    // 品牌水印：来源名放大铺在卡片右下角，14% 透明度压在品牌底色上；showSource=false 时隐藏
+    val brandText = if (showSource) appSourceLabel(app.source) else ""
+    val textMeasurer = rememberTextMeasurer()
+    val brandTextLayout = remember(brandText) {
+        if (brandText.isEmpty()) null
+        else textMeasurer.measure(
+            text = AnnotatedString(brandText),
+            style = TextStyle(
+                fontWeight = FontWeight.Black,
+                fontSize = 40.sp,
+                letterSpacing = 2.sp,
+            ),
+        )
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        if (brandTextLayout != null) {
+        // 品牌字放大排在卡片右下，半透明水印感；裁切保证不越出卡片
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(
+                    with(androidx.compose.ui.platform.LocalDensity.current) {
+                        brandTextLayout.size.height.toDp() + 8.dp
+                    }
+                )
+                .clipToBounds(),
+        ) {
+            drawText(
+                textLayoutResult = brandTextLayout,
+                color = appSourceBrandColor(app.source).copy(alpha = 0.14f),
+                topLeft = Offset(
+                    x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
+                    y = size.height - brandTextLayout.size.height - 4.dp.toPx(),
+                ),
+            )
+        }
+        }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -415,13 +476,13 @@ private fun UpdateItemRow(
                         Modifier.width(58.dp).fillMaxHeight().background(
                             Brush.horizontalGradient(
                                 0f to Color.Transparent,
-                                1f to MiuixTheme.colorScheme.surfaceContainer,
+                                1f to lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f),
                             ),
                         ),
                     )
                     Text(
                         text = stringResource(Res.string.expand_change_log),
-                        modifier = Modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.background(lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f)),
                         color = MiuixTheme.colorScheme.primary,
                         style = changeLogStyle,
                     )
@@ -466,8 +527,8 @@ private fun UpdateItemRow(
             }
         }
     }
+    }
 }
-
 internal fun updateSizeText(app: MarketAppInfo) = buildAnnotatedString {
     val fullSize = formatSize(app.apkSize)
     val hasDelta = app.deltaSize > 0L && app.deltaSize < app.apkSize

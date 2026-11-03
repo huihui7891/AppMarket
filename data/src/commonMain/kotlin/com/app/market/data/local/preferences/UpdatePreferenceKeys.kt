@@ -23,8 +23,14 @@ object UpdatePreferenceKeys {
     val LegacyAppSources = StringPreferenceKey(NS, "app_sources")
 
     val TodaySource = StringPreferenceKey(NS, "today_source")
+    /** 应用页来源（旧键 `category_source`，用于兼容已有安装）。 */
     val CategorySource = StringPreferenceKey(NS, "category_source")
+    /** 应用页来源；与游戏页解耦后各存一份。 */
+    val AppCategorySource = StringPreferenceKey(NS, "app_category_source")
+    /** 游戏页来源；与游戏页解耦后各存一份。 */
+    val GameCategorySource = StringPreferenceKey(NS, "game_category_source")
     val UpdateSource = StringPreferenceKey(NS, "update_source")
+    val ShowUpdateSource = BooleanPreferenceKey(NS, "show_update_source", true)
     val PermanentIgnores = StringPreferenceKey(NS, "permanent_ignores")
     val OnceIgnores = StringPreferenceKey(NS, "once_ignores")
     val CachedUpdates = StringPreferenceKey(NS, "cached_updates")

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -56,36 +57,50 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
 import com.app.market.resources.clear_history
+import com.app.market.resources.confirm
 import com.app.market.resources.nav_search
 import com.app.market.resources.no_results
 import com.app.market.resources.open
 import com.app.market.resources.reserve
 import com.app.market.resources.search_hint
 import com.app.market.resources.search_history
+import com.app.market.resources.search_sources
 import com.app.market.resources.update
+import com.app.market.resources.update_source
+import com.app.market.resources.update_source_all
 import com.app.market.ui.component.AdaptiveTopAppBar
 import com.app.market.ui.component.AppRow
+import com.app.market.ui.widget.MiuixDropdown
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.installActionText
+import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.rememberIsWideScreen
 import com.app.market.viewmodel.SearchUiState
 import com.app.market.viewmodel.SearchViewModel
+import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.popup.WindowDropdownDialog
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -99,6 +114,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SearchTab(
     viewModel: SearchViewModel,
+    updatesViewModel: UpdatesViewModel,
     bottomPadding: Dp,
     onOpenDetail: (MarketAppInfo) -> Unit,
     isCurrentPage: Boolean = true,
@@ -254,6 +270,7 @@ fun SearchTab(
                         contentPadding = contentPadding,
                         scrollBehavior = scrollBehavior,
                         viewModel = viewModel,
+                        updatesViewModel = updatesViewModel,
                         onSearchHistory = { item ->
                             viewModel.searchWith(item)
                             dismissSearchInput()
@@ -284,6 +301,7 @@ private fun SearchResultsList(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     viewModel: SearchViewModel,
+    updatesViewModel: UpdatesViewModel,
     onSearchHistory: (String) -> Unit,
     onOpenDetail: (MarketAppInfo) -> Unit,
 ) {
@@ -292,16 +310,36 @@ private fun SearchResultsList(
     val openText = stringResource(Res.string.open)
     val reserveText = stringResource(Res.string.reserve)
     val noResults = stringResource(Res.string.no_results)
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .scrollEndHaptic()
-            .overScrollVertical()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = contentPadding,
-    ) {
+    val searchSourcesText = stringResource(Res.string.search_sources)
+    val okText = stringResource(Res.string.confirm)
+    // 来源选择下拉（arpcut 同款 MiuixDropdown，粗体文字+上下箭头）
+    val sourceOptions = AppSource.SearchSourceOptions
+    val sourceDropdownItems = sourceOptions.map { appSourceLabel(it) }
+    // 多选时按第一个来源显示；没有选中项时回退到默认来源
+    val currentSource = state.sources.firstOrNull() ?: AppSource.DefaultUpdateSource
+    val selectedSourceIndex = sourceOptions.indexOf(currentSource).coerceAtLeast(0)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollEndHaptic()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = contentPadding,
+            ) {
+        // 左上角来源选择下拉（arpcut 同款）
+        item(key = "source-dropdown") {
+            MiuixDropdown(
+                items = sourceDropdownItems,
+                selectedIndex = selectedSourceIndex,
+                onSelectedIndexChange = { index ->
+                    val source = sourceOptions[index]
+                    viewModel.setSearchSources(setOf(source))
+                },
+            )
+        }
         // Compact spinner only for a re-search (results present) — a fresh search uses the centered
         // full-screen one; the gate also prevents a stray spinner mid-Crossfade (loading true, no results).
         if (state.loading && state.results.isNotEmpty()) item(key = "loading") { LoadingBox() }
@@ -427,5 +465,9 @@ private fun SearchResultsList(
         if (state.loadingMore) {
             item(key = "loadmore") { LoadingBox() }
         }
+        }
+
     }
 }
+
+

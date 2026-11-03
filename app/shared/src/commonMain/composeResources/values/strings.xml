@@ -170,6 +170,12 @@
     <string name="game_category_runner">Runner</string>
     <string name="update_source">Update source</string>
     <string name="update_source_all">All</string>
+    <string name="app_search_source">App source</string>
+    <string name="app_search_source_summary">Source used when searching apps</string>
+    <string name="game_search_source">Game source</string>
+    <string name="game_search_source_summary">Source used when searching games</string>
+    <string name="show_update_source">Show source</string>
+    <string name="show_update_source_summary">Show each app\'s source on update cards when the update source is All</string>
     <string name="update_source_summary">Used to check for app updates</string>
     <string name="today_source">Today source</string>
     <string name="today_source_summary">Used for Today page content</string>
@@ -181,6 +187,12 @@
     <string name="source_honor">Honor</string>
     <string name="source_huawei">Huawei</string>
     <string name="source_taptap">TapTap</string>
+    <string name="search_source">Search source</string>
+    <string name="search_source_summary">Source used by the search page</string>
+    <string name="app_category_source">App source</string>
+    <string name="app_category_source_summary">Source used by the Apps page</string>
+    <string name="game_category_source">Game source</string>
+    <string name="game_category_source_summary">Source used by the Games page</string>
     <string name="historical_versions">Historical versions</string>
     <string name="historical_versions_summary">View all versions</string>
     <string name="historical_versions_title">%1$s versions</string>
