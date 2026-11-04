@@ -109,6 +109,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Create
 import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -471,7 +472,8 @@ private val MainTab.icon
     get() = when (this) {
         MainTab.Today -> MiuixIcons.Create
         MainTab.Games -> MiuixIcons.Play
-        MainTab.Apps -> MiuixIcons.Create
+        // 应用列表用宫格图标，与「今日」的 Create 区分开
+        MainTab.Apps -> MiuixIcons.GridView
         MainTab.Updates -> MiuixIcons.Update
         MainTab.Search -> MiuixIcons.Search
         MainTab.Downloads -> MiuixIcons.Download

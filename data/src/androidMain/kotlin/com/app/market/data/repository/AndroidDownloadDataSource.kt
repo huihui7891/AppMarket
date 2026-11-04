@@ -85,7 +85,13 @@ internal class AndroidDownloadDataSource(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val lifecycleMutex = Mutex()
     private val restored = CompletableDeferred<Unit>()
-    private val downloadSlots = Semaphore(MAX_CONCURRENT_DOWNLOADS)
+
+    /**
+     * 下载并发槽，容量可配（设置 → 下载与安装 → 同时下载任务数量）。
+     * kotlinx 的 Semaphore permits 不可变，这里自己实现「可调容量」信号量：
+     * 调小后不再放新任务进入，等在途任务释放完自然收敛到新容量。
+     */
+    private val downloadSlots = MutablePermits(MAX_CONCURRENT_DOWNLOADS)
 
     init {
         scope.launch {
@@ -100,6 +106,16 @@ internal class AndroidDownloadDataSource(
                 restored.complete(Unit)
             }
         }
+        // 并发上限跟随设置项；首次读取失败退回默认值
+        scope.launch { syncDownloadSlotsCapacity() }
+    }
+
+    /** 把设置里的「同时下载任务数量」同步到下载并发槽；改设置后即时生效，无需重启。 */
+    private suspend fun syncDownloadSlotsCapacity() {
+        downloadSlots.setCapacity(
+            runCatching { preferences.concurrentDownloads() }
+                .getOrDefault(MAX_CONCURRENT_DOWNLOADS)
+        )
     }
 
     override fun start(meta: DownloadMeta, installAfterDownload: Boolean) {
@@ -254,7 +270,7 @@ internal class AndroidDownloadDataSource(
             val needsSlot = record.request.artifacts.any { it.source !is InstallSource.Local }
             if (needsSlot) {
                 updateRecord(taskId) { it.copy(phase = DownloadPhase.QUEUED, errorMessage = "") }
-                downloadSlots.acquire()
+                downloadSlots.acquire(refreshCapacity = ::syncDownloadSlotsCapacity)
             }
             try {
                 updateRecord(taskId) {
@@ -785,7 +801,43 @@ internal class AndroidDownloadDataSource(
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
         const val INSTALL_CONFIRM_INTERVAL_MS = 400L
         const val MAX_CONCURRENT_DOWNLOADS = 3
+        /** 同时下载任务数量的可选值；3 为默认（与历史硬编码值一致）。 */
+        val CONCURRENT_DOWNLOAD_OPTIONS = listOf(1, 2, 3, 4, 6, 8)
         const val STALE_INSTALL_AGE_MS = 30 * 60 * 1000L
+    }
+}
+
+/**
+ * 容量可调的信号量：kotlinx 的 [Semaphore] permits 构造后不可变，无法响应设置项修改。
+ * 调小 [capacity] 后新任务不再获取到槽，等在途任务 [release] 完自然收敛到新容量。
+ */
+private class MutablePermits(initial: Int) {
+    private var capacity = initial.coerceAtLeast(1)
+    private var available = capacity
+    private val lock = Mutex()
+    suspend fun acquire(refreshCapacity: suspend () -> Unit = {}) = lock.withLock {
+        var polls = 0
+        while (available <= 0) {
+            lock.unlock()
+            // 排队期间持续吸收设置项修改，避免「改了并发数但排队任务不动」
+            if (polls % 20 == 0) runCatching { refreshCapacity() }
+            polls++
+            delay(50)
+            lock.lock()
+        }
+        available--
+    }
+    suspend fun release() = lock.withLock {
+        if (available < capacity) available++
+    }
+
+    suspend fun setCapacity(value: Int) = lock.withLock {
+        val target = value.coerceAtLeast(1)
+        val delta = target - capacity
+        capacity = target
+        // 扩容必须补发新增槽位：否则 available 停留在旧值，提高设置等于没改
+        if (delta > 0) available += delta
+        if (available > capacity) available = capacity
     }
 }
 

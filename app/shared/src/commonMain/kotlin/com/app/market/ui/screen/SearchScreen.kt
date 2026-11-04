@@ -261,7 +261,21 @@ fun SearchTab(
                 label = "search",
             ) { fullScreenLoading ->
                 if (fullScreenLoading) {
-                    LoadingBox(Modifier.fillMaxSize().padding(contentPadding))
+                    Column(Modifier.fillMaxSize().padding(contentPadding)) {
+                        // 加载中也保留来源切换入口：否则搜索一直加载时按钮永远隐藏，无法换来源
+                        val loadingSourceOptions = AppSource.SearchSourceOptions
+                        val loadingCurrent = state.sources.firstOrNull() ?: AppSource.DefaultUpdateSource
+                        MiuixDropdown(
+                            items = loadingSourceOptions.map { appSourceLabel(it) },
+                            selectedIndex = loadingSourceOptions.indexOf(loadingCurrent).coerceAtLeast(0),
+                            onSelectedIndexChange = { index ->
+                                viewModel.setSearchSources(setOf(loadingSourceOptions[index]))
+                            },
+                        )
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            LoadingBox(Modifier.fillMaxSize())
+                        }
+                    }
                 } else {
                     SearchResultsList(
                         state = state,

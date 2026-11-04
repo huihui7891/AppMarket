@@ -24,6 +24,10 @@ interface InstallerPreferencesRepository {
     suspend fun downloadConnections(): Int
     suspend fun setDownloadConnections(connections: Int)
 
+    /** 同时下载的任务数量上限；超出的任务排队等待。 */
+    suspend fun concurrentDownloads(): Int
+    suspend fun setConcurrentDownloads(count: Int)
+
     /** 增量回退全量时弹提示，用于暴露尚未实现的补丁格式分支。 */
     suspend fun deltaFallbackNoticeEnabled(): Boolean
     suspend fun setDeltaFallbackNoticeEnabled(enabled: Boolean)

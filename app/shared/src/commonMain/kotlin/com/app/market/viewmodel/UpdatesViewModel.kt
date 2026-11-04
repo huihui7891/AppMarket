@@ -37,9 +37,6 @@ import kotlinx.coroutines.launch
 import misc.VersionInfo
 import org.jetbrains.compose.resources.getString
 
-/** 当前构建对应的发布 tag；随每次发版同步更新。 */
-private const val CURRENT_RELEASE_TAG = "v2.3.8"
-
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
 
@@ -386,7 +383,8 @@ class UpdatesViewModel(
 
     private fun isSelfUpdateNewer(tag: String): Boolean {
         val remote = parseSelfUpdateTag(tag) ?: return false
-        val current = parseSelfUpdateTag(CURRENT_RELEASE_TAG) ?: return false
+        // 用本机实际版本做基准，避免发版时漏改常量导致同版本反复推送
+        val current = parseSelfUpdateTag(VersionInfo.VERSION_NAME) ?: return false
         for (index in remote.indices) {
             if (remote[index] != current[index]) return remote[index] > current[index]
         }

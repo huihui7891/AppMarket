@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val DEFAULT_DOWNLOAD_CONNECTIONS = 8
+private const val DEFAULT_CONCURRENT_DOWNLOADS = 3
 
 @Immutable
 data class InstallerSettingsUiState(
@@ -28,6 +29,7 @@ data class InstallerSettingsUiState(
     val multiThreadDownloadSupported: Boolean = false,
     val multiThreadDownloadEnabled: Boolean = false,
     val downloadConnections: Int = DEFAULT_DOWNLOAD_CONNECTIONS,
+    val concurrentDownloads: Int = DEFAULT_CONCURRENT_DOWNLOADS,
     val focusNotificationSupported: Boolean = false,
     val xiaomiIslandSupported: Boolean = false,
     val xiaomiIslandOptimizationEnabled: Boolean = false,
@@ -88,6 +90,7 @@ class InstallerSettingsViewModel(
             multiThreadDownloadSupported = controller.multiThreadDownloadSupported(),
             multiThreadDownloadEnabled = controller.multiThreadDownloadEnabled(),
             downloadConnections = controller.downloadConnections(),
+            concurrentDownloads = controller.concurrentDownloads(),
             focusNotificationSupported = controller.focusNotificationSupported(),
             xiaomiIslandSupported = controller.xiaomiIslandSupported(),
             xiaomiIslandOptimizationEnabled = controller.xiaomiIslandOptimizationEnabled(),
@@ -183,6 +186,11 @@ class InstallerSettingsViewModel(
     fun setDownloadConnections(connections: Int) {
         _uiState.update { it.copy(downloadConnections = connections) }
         viewModelScope.launch { controller.setDownloadConnections(connections) }
+    }
+
+    fun setConcurrentDownloads(count: Int) {
+        _uiState.update { it.copy(concurrentDownloads = count) }
+        viewModelScope.launch { controller.setConcurrentDownloads(count) }
     }
 
     fun setXiaomiIslandOptimizationEnabled(enabled: Boolean) {

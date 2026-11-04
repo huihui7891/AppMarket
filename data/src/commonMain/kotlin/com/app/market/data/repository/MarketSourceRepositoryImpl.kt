@@ -18,6 +18,7 @@ import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.repository.HonorRepository
 import com.app.market.domain.repository.HuaweiRepository
 import com.app.market.domain.repository.MarketRepository
+import com.app.market.domain.repository.CoolapkRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
 import com.app.market.domain.repository.SamsungRepository
@@ -39,6 +40,7 @@ internal class MarketSourceRepositoryImpl(
     private val honor: HonorRepository,
     private val huawei: HuaweiRepository,
     private val tapTap: TapTapRepository,
+    private val coolapk: CoolapkRepository,
 ) : MarketSourceRepository {
     override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
         AppSource.XIAOMI -> market.search(keyword, page)
@@ -49,6 +51,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HONOR -> honor.search(keyword, page)
         AppSource.HUAWEI -> huawei.search(keyword, page)
         AppSource.TAPTAP -> tapTap.search(keyword, page)
+        AppSource.COOLAPK -> coolapk.search(keyword, page)
     }
 
     override suspend fun categoryApps(
@@ -96,6 +99,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HONOR -> honor.appDetail(appId, packageName)
         AppSource.HUAWEI -> huawei.appDetail(appId, packageName)
         AppSource.TAPTAP -> tapTap.appDetail(appId, packageName)
+        AppSource.COOLAPK -> coolapk.appDetail(packageName)
     }
 
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments {
@@ -119,6 +123,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HONOR -> honor.downloadMeta(app)
         AppSource.HUAWEI -> huawei.downloadMeta(app)
         AppSource.TAPTAP -> tapTap.downloadMeta(app)
+        AppSource.COOLAPK -> coolapk.downloadMeta(app)
     }
 
     override suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta = when (source) {
@@ -131,6 +136,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HONOR -> honor.downloadUpdateMeta(app)
         AppSource.HUAWEI -> huawei.downloadUpdateMeta(app)
         AppSource.TAPTAP -> tapTap.downloadUpdateMeta(app)
+        AppSource.COOLAPK -> coolapk.downloadUpdateMeta(app)
     }
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =
@@ -145,6 +151,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HONOR -> flow { emit(honor.checkUpdates()) }
         AppSource.HUAWEI -> flow { emit(huawei.checkUpdates()) }
         AppSource.TAPTAP -> flow { emit(tapTap.checkUpdates()) }
+        AppSource.COOLAPK -> flow { emit(coolapk.checkUpdates()) }
     }
 
     override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult =
@@ -158,6 +165,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.HONOR -> honor.checkManualUpdate(request)
             AppSource.HUAWEI -> huawei.checkManualUpdate(request)
             AppSource.TAPTAP -> tapTap.checkManualUpdate(request)
+            // 酷安无手动单包更新协议，回退小米商店解析
+            AppSource.COOLAPK -> market.checkManualUpdate(request)
         }
 
     override suspend fun goldMiFeed(source: AppSource, page: Int, pageSize: Int): TodayFeedPage =
@@ -169,6 +178,8 @@ internal class MarketSourceRepositoryImpl(
 
             AppSource.VIVO -> vivo.auroraFeed(page, pageSize)
             AppSource.TAPTAP -> tapTap.todayFeed(page, pageSize)
+            // 酷安无独立今日内容，回退小米商店今日
+            AppSource.COOLAPK -> today.goldMiFeed(page, pageSize)
         }
 
     override suspend fun todayArticle(source: AppSource, rId: String): TodayArticle =
@@ -179,6 +190,7 @@ internal class MarketSourceRepositoryImpl(
 
             AppSource.VIVO -> vivo.auroraArticle(rId)
             AppSource.TAPTAP -> tapTap.todayArticle(rId)
+            AppSource.COOLAPK -> today.todayArticle(rId)
         }
 
     private suspend fun MarketAppInfo.onXiaomi(): MarketAppInfo {

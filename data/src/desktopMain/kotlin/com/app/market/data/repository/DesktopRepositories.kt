@@ -54,6 +54,8 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
     override suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {}
     override suspend fun downloadConnections(): Int = 1
     override suspend fun setDownloadConnections(connections: Int) {}
+    override suspend fun concurrentDownloads(): Int = 3
+    override suspend fun setConcurrentDownloads(count: Int) {}
     override suspend fun deltaFallbackNoticeEnabled(): Boolean = false
     override suspend fun setDeltaFallbackNoticeEnabled(enabled: Boolean) {}
     override fun focusNotificationSupported(): Boolean = false

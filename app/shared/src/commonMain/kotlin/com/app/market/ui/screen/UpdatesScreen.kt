@@ -89,7 +89,10 @@ import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
+import com.app.market.ui.util.APP_MARKET_LABEL
+import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
+import com.app.market.ui.util.appMarketBrandBrush
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.formatSize
@@ -251,7 +254,12 @@ private fun UpdatesCardList(
                 isLast = index == updates.lastIndex,
                 modifier = Modifier.animateItem(placementSpec = null),
                 horizontalPadding = 0.dp,
-                // 品牌色直接铺满卡片整面（含圆角），文字由上层内容自行配色
+                // 自更新走 AppMarket 品牌渐变；其余来源铺品牌色
+                containerBrush = if (app.appId == SELF_UPDATE_APP_ID) {
+                    appMarketBrandBrush(CardDefaults.defaultColors().color)
+                } else {
+                    null
+                },
                 containerColor = if (app.appId == SELF_UPDATE_APP_ID) {
                     null
                 } else {
@@ -341,7 +349,18 @@ private fun UpdateItemRow(
     val showMore = !expanded
     val changeLogStyle = MiuixTheme.textStyles.body2
     // 品牌水印：来源名放大铺在卡片右下角，14% 透明度压在品牌底色上；showSource=false 时隐藏
-    val brandText = if (showSource) appSourceLabel(app.source) else ""
+    // 自更新不来自任何市场源，水印直接写品牌名，避免出现「小米」
+    val brandText = when {
+        !showSource -> ""
+        app.appId == SELF_UPDATE_APP_ID -> APP_MARKET_LABEL
+        else -> appSourceLabel(app.source)
+    }
+    // 水印色：自更新用品牌蓝，其余来源用各自品牌色
+    val brandColor = if (app.appId == SELF_UPDATE_APP_ID) {
+        AppMarketBrandColor
+    } else {
+        appSourceBrandColor(app.source)
+    }
     val textMeasurer = rememberTextMeasurer()
     val brandTextLayout = remember(brandText) {
         if (brandText.isEmpty()) null
@@ -369,7 +388,7 @@ private fun UpdateItemRow(
         ) {
             drawText(
                 textLayoutResult = brandTextLayout,
-                color = appSourceBrandColor(app.source).copy(alpha = 0.14f),
+                color = brandColor.copy(alpha = 0.14f),
                 topLeft = Offset(
                     x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
                     y = size.height - brandTextLayout.size.height - 4.dp.toPx(),
@@ -472,17 +491,8 @@ private fun UpdateItemRow(
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier.width(58.dp).fillMaxHeight().background(
-                            Brush.horizontalGradient(
-                                0f to Color.Transparent,
-                                1f to lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f),
-                            ),
-                        ),
-                    )
                     Text(
                         text = stringResource(Res.string.expand_change_log),
-                        modifier = Modifier.background(lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f)),
                         color = MiuixTheme.colorScheme.primary,
                         style = changeLogStyle,
                     )

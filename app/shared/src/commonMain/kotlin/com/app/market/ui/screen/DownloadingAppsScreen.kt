@@ -76,7 +76,8 @@ fun DownloadingAppsScreen(
     bottomPadding: Dp = 0.dp,
 ) {
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
-    val entries = remember(states) { states.values.sortedBy(DownloadState::displayName) }
+    // 按下载顺序展示：进行中在前（下载 → 安装 → 等待确认），其后是排队、暂停、失败、已完成
+    val entries = remember(states) { states.values.sortedWith(DownloadOrder) }
     // 控件配色语义与更新页一致：已装应用的更高版本任务=更新（蓝），新装=安装（绿）
     var installedVersions by remember { mutableStateOf(emptyMap<String, Long>()) }
     LaunchedEffect(states.keys) {
@@ -265,6 +266,16 @@ private fun DownloadingAppRow(
     }
 }
 
+private val PhaseRank = mapOf(
+    DownloadPhase.DOWNLOADING to 0,
+    DownloadPhase.INSTALLING to 1,
+    DownloadPhase.AWAITING_USER_ACTION to 2,
+    DownloadPhase.QUEUED to 3,
+    DownloadPhase.PAUSED to 4,
+    DownloadPhase.FAILED to 5,
+    DownloadPhase.DOWNLOADED to 6,
+)
+
 @Composable
 private fun statusText(state: DownloadState): String = when (state.phase) {
     DownloadPhase.QUEUED -> stringResource(Res.string.downloading_short)
@@ -283,3 +294,6 @@ private fun statusText(state: DownloadState): String = when (state.phase) {
 
     DownloadPhase.FAILED -> state.errorMessage.ifBlank { stringResource(Res.string.download_failed) }
 }
+
+/** 下载顺序：进行中的排前面，已结束的沉底；同相位按提交顺序（列表即插入顺序）保持稳定。 */
+private val DownloadOrder = compareBy<DownloadState> { PhaseRank[it.phase] ?: Int.MAX_VALUE }

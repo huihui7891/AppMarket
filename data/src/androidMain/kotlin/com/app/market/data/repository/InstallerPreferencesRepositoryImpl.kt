@@ -85,6 +85,18 @@ internal class InstallerPreferencesRepositoryImpl(
         )
     }
 
+    override suspend fun concurrentDownloads(): Int =
+        preferences.read(InstallerPreferenceKeys.ConcurrentDownloads)
+            ?.toIntOrNull()?.coerceIn(CONCURRENT_DOWNLOADS_RANGE)
+            ?: DEFAULT_CONCURRENT_DOWNLOADS
+
+    override suspend fun setConcurrentDownloads(count: Int) {
+        preferences.put(
+            InstallerPreferenceKeys.ConcurrentDownloads,
+            count.coerceIn(CONCURRENT_DOWNLOADS_RANGE).toString(),
+        )
+    }
+
     override suspend fun deltaFallbackNoticeEnabled(): Boolean =
         preferences.read(InstallerPreferenceKeys.DeltaFallbackNotice)
 
@@ -124,5 +136,7 @@ internal class InstallerPreferencesRepositoryImpl(
         const val SYSTEM_APP_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
         val DOWNLOAD_CONNECTIONS_RANGE = 1..32
         const val DEFAULT_DOWNLOAD_CONNECTIONS = 8
+        val CONCURRENT_DOWNLOADS_RANGE = 1..8
+        const val DEFAULT_CONCURRENT_DOWNLOADS = 3
 }
 }

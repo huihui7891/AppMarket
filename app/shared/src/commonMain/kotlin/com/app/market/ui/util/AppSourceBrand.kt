@@ -16,4 +16,19 @@ fun appSourceBrandColor(source: AppSource): Color = when (source) {
     AppSource.HONOR -> Color(0xFF0A84FF) // 荣耀蓝
     AppSource.HUAWEI -> Color(0xFFC7000B) // 华为红
     AppSource.TAPTAP -> Color(0xFF28A8FF) // TapTap 蓝
+    AppSource.COOLAPK -> Color(0xFF1AAD19) // 酷安绿
 }
+
+/** AppMarket 自更新卡片的水印名：不带来源，直接写品牌名。 */
+const val APP_MARKET_LABEL = "AppMarket"
+
+/** AppMarket 自更新卡片的主品牌色。 */
+val AppMarketBrandColor = Color(0xFF3B82F6)
+
+/** 自更新卡片底色：卡片底色 → 品牌色的横向渐变。 */
+fun appMarketBrandBrush(
+    base: Color,
+): androidx.compose.ui.graphics.Brush =
+    androidx.compose.ui.graphics.Brush.horizontalGradient(
+        listOf(base, AppMarketBrandColor.copy(alpha = 0.22f)),
+    )

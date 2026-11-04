@@ -258,6 +258,8 @@
     <string name="download_multi_thread_summary">Split large packages into parallel segments for faster downloads</string>
     <string name="download_connections">Parallel connections</string>
     <string name="download_connections_summary">Number of connections used by each download task</string>
+    <string name="concurrent_downloads">Concurrent downloads</string>
+    <string name="concurrent_downloads_summary">Extra download tasks wait in the queue</string>
     <string name="installer_delta_fallback_notice">Notify on delta fallback</string>
     <string name="installer_delta_fallback_notice_summary">Show a toast when a patch cannot be applied and the full package is downloaded instead</string>
     <string name="installer_delta_fallback_toast">Delta update failed for %1$s, downloading full package: %2$s</string>
@@ -367,4 +369,5 @@
     <string name="image_saved">Saved to Pictures/AppMarket</string>
     <string name="image_save_failed">Could not save the image</string>
     <string name="image_save_unsupported">Saving images is only available on Android</string>
+    <string name="source_coolapk">Coolapk</string>
 </resources>

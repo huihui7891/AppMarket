@@ -6,6 +6,10 @@ package com.app.market.ui.widget
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,7 +103,12 @@ fun MiuixDropdown(
             popupPositionProvider = DropdownWithStartMarginProvider,
             onDismissRequest = { isDropdownExpanded.value = false },
         ) {
-            ListPopupColumn {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 200.dp, max = 288.dp)
+                    .heightIn(max = 640.dp)
+                    .background(color = MiuixTheme.colorScheme.surfaceContainer),
+            ) {
                 items.forEachIndexed { index, text ->
                     DropdownImpl(
                         text = text,
@@ -119,7 +128,7 @@ fun MiuixDropdown(
 }
 
 /** 弹出定位：与 miuix 默认 Dropdown 一致，额外加 12dp 水平边距 */
-private val DropdownWithStartMarginProvider = object : PopupPositionProvider {
+internal val DropdownWithStartMarginProvider = object : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowBounds: IntRect,

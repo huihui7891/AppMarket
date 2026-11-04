@@ -28,6 +28,8 @@ import com.app.market.data.repository.MarketSourceRepositoryImpl
 import com.app.market.data.repository.OppoRepositoryImpl
 import com.app.market.data.repository.ProfileRepositoryImpl
 import com.app.market.data.repository.SamsungRepositoryImpl
+import com.app.market.data.remote.coolapk.CoolapkApi
+import com.app.market.data.repository.CoolapkRepositoryImpl
 import com.app.market.data.repository.TapTapRepositoryImpl
 import com.app.market.data.repository.TodayRepositoryImpl
 import com.app.market.data.repository.VivoRepositoryImpl
@@ -46,6 +48,7 @@ import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
 import com.app.market.domain.repository.ProfileRepository
 import com.app.market.domain.repository.SamsungRepository
+import com.app.market.domain.repository.CoolapkRepository
 import com.app.market.domain.repository.TapTapRepository
 import com.app.market.domain.repository.SearchHistoryRepository
 import com.app.market.domain.repository.ThemePreferencesRepository
@@ -108,6 +111,8 @@ private val commonDataModule = module {
     single { TapTapApiConfig() }
     singleOf(::TapTapApi)
     singleOf(::TapTapRepositoryImpl) { bind<TapTapRepository>() }
+    singleOf(::CoolapkApi)
+    singleOf(::CoolapkRepositoryImpl) { bind<CoolapkRepository>() }
     singleOf(::MarketSourceRepositoryImpl) { bind<MarketSourceRepository>() }
 
     singleOf(::RecordingDownloadRepositoryImpl) { bind<DownloadRepository>() }

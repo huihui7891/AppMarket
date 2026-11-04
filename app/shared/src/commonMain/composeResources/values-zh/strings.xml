@@ -259,6 +259,8 @@
     <string name="download_multi_thread_summary">大体积安装包分片并发下载，提升下载速度</string>
     <string name="download_connections">并行连接数</string>
     <string name="download_connections_summary">每个下载任务同时使用的连接数量</string>
+    <string name="concurrent_downloads">同时下载任务数量</string>
+    <string name="concurrent_downloads_summary">超出数量的下载任务会排队等待</string>
     <string name="installer_delta_fallback_notice">增量回退提示</string>
     <string name="installer_delta_fallback_notice_summary">补丁无法合成、改下整包时弹出提示</string>
     <string name="installer_delta_fallback_toast">%1$s 增量更新失败，回退全量下载：%2$s</string>
@@ -368,4 +370,5 @@
     <string name="image_saved">已保存到 Pictures/AppMarket</string>
     <string name="image_save_failed">保存图片失败</string>
     <string name="image_save_unsupported">保存图片仅在 Android 上可用</string>
+    <string name="source_coolapk">酷安</string>
 </resources>

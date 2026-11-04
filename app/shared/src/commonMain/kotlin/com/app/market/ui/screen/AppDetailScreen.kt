@@ -9,6 +9,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +53,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -147,6 +150,7 @@ import com.app.market.resources.update
 import com.app.market.resources.video_play
 import com.app.market.resources.view_more
 import com.app.market.resources.view_offer
+import com.app.market.ui.widget.DropdownWithStartMarginProvider
 import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
@@ -1496,10 +1500,24 @@ private fun DetailMoreMenu(
         }
         OverlayListPopup(
             show = showMenu,
+            popupPositionProvider = DropdownWithStartMarginProvider,
             alignment = PopupPositionProvider.Align.End,
             onDismissRequest = { showMenu = false },
         ) {
-            ListPopupColumn {
+            Column(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(max = 288.dp)
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val cut = 10.dp.roundToPx()
+                        layout((placeable.width - cut * 2).coerceAtLeast(0), placeable.height) {
+                            placeable.place(-cut, 0)
+                        }
+                    }
+                    .background(MiuixTheme.colorScheme.surfaceContainer),
+            ) {
                 val optionSize =
                     1 +
                             (if (canOpenOtherAppStore) 1 else 0) +
@@ -1641,10 +1659,24 @@ private fun SaveableImageBox(
         content()
         OverlayListPopup(
             show = showMenu,
+            popupPositionProvider = DropdownWithStartMarginProvider,
             alignment = PopupPositionProvider.Align.End,
             onDismissRequest = { showMenu = false },
         ) {
-            ListPopupColumn {
+            Column(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(max = 288.dp)
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val cut = 10.dp.roundToPx()
+                        layout((placeable.width - cut * 2).coerceAtLeast(0), placeable.height) {
+                            placeable.place(-cut, 0)
+                        }
+                    }
+                    .background(MiuixTheme.colorScheme.surfaceContainer),
+            ) {
                 DropdownImpl(
                     text = stringResource(Res.string.save_image),
                     optionSize = 1,

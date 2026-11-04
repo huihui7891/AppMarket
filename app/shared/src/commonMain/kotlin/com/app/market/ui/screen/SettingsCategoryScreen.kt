@@ -24,6 +24,8 @@ import com.app.market.resources.device_profile
 import com.app.market.resources.device_profile_summary
 import com.app.market.resources.download_connections
 import com.app.market.resources.download_connections_summary
+import com.app.market.resources.concurrent_downloads
+import com.app.market.resources.concurrent_downloads_summary
 import com.app.market.resources.download_multi_thread
 import com.app.market.resources.download_multi_thread_summary
 import com.app.market.resources.downloading_apps
@@ -325,6 +327,20 @@ fun SettingsCategoryScreen(
                             }
                         }
                         SettingsCategories.DOWNLOAD_INSTALL -> {
+                            val concurrentDownloadOptions = listOf(1, 2, 3, 4, 6, 8)
+                            WindowDropdownPreference(
+                                title = stringResource(Res.string.concurrent_downloads),
+                                summary = stringResource(Res.string.concurrent_downloads_summary),
+                                items = concurrentDownloadOptions.map { it.toString() },
+                                selectedIndex = concurrentDownloadOptions
+                                    .indexOf(installerState.concurrentDownloads)
+                                    .coerceAtLeast(0),
+                                onSelectedIndexChange = {
+                                    installerSettingsViewModel.setConcurrentDownloads(
+                                        concurrentDownloadOptions[it]
+                                    )
+                                },
+                            )
                             if (installerState.multiThreadDownloadSupported) {
                                 val downloadConnectionOptions = listOf(2, 4, 8, 16)
                                 SwitchPreference(
