@@ -6,6 +6,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import com.app.market.resources.update_source_skipped
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -59,7 +74,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
@@ -78,6 +95,7 @@ import com.app.market.resources.num_updates_pending
 import com.app.market.resources.update
 import com.app.market.resources.update_all
 import com.app.market.resources.update_check_failed
+import com.app.market.resources.update_check_progress
 import com.app.market.resources.updates_title
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
@@ -90,6 +108,7 @@ import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.APP_MARKET_LABEL
+import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.appMarketBrandBrush
@@ -104,6 +123,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
@@ -120,6 +140,17 @@ fun UpdatesTab(
     val uiPlatform = koinInject<UiPlatform>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
+    val skippedSources by viewModel.skippedSources.collectAsStateWithLifecycle()
+    // 有来源超时被跳过：弹一次提示后立即复位，避免重组时重复弹
+    val skippedTemplate = stringResource(Res.string.update_source_skipped)
+    val skippedNames = skippedSources.map { appSourceLabel(it) }.joinToString("、")
+    LaunchedEffect(skippedSources) {
+        if (skippedSources.isEmpty()) return@LaunchedEffect
+        // 占位符 %1$s 里的 $ 在 Kotlin 字符串中是模板起点，用常量拼接规避
+        val placeholder = "%1" + "$" + "s"
+        uiPlatform.showToast(skippedTemplate.replace(placeholder, skippedNames))
+        viewModel.clearSkippedSources()
+    }
     val listState = rememberLazyListState()
 
     MainTabScaffold(
@@ -128,7 +159,7 @@ fun UpdatesTab(
         val listPadding = PaddingValues(
             start = 12.dp,
             end = 12.dp,
-            top = topPadding + PageVerticalPadding,
+            top = PageVerticalPadding,
             bottom = bottomPadding + PageVerticalPadding,
         )
         val content = when {
@@ -138,17 +169,24 @@ fun UpdatesTab(
             state.checkFailed -> UpdatesContent.Error
             else -> UpdatesContent.Empty
         }
-        // Fade between the full-screen states and the card list; keyed on the state shape so a data
-        // refresh doesn't re-fade the whole tree (cards animate individually via animateItem).
-        Crossfade(
-            targetState = content,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface)
-                .then(backdropModifier), label = "updates"
-        ) { target ->
+        Column(Modifier.fillMaxSize().padding(top = topPadding)) {
+            // Fade between the full-screen states and the card list; keyed on the state shape so a data
+            // refresh doesn't re-fade the whole tree (cards animate individually via animateItem).
+            Crossfade(
+                targetState = content,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(MiuixTheme.colorScheme.surface)
+                    .then(backdropModifier), label = "updates"
+            ) { target ->
             when (target) {
-                UpdatesContent.Loading -> LoadingBox(Modifier.fillMaxSize().padding(listPadding))
+                // 检测中显示原本的全屏进度条
+                UpdatesContent.Loading -> UpdatesCheckingProgress(
+                    done = state.checkDone,
+                    total = state.checkTotal,
+                    modifier = Modifier.fillMaxSize().padding(listPadding),
+                )
                 UpdatesContent.PermissionRequired -> AppListPermissionRequiredState(
                     modifier = Modifier.fillMaxSize().padding(listPadding),
                     uiPlatform = uiPlatform,
@@ -164,31 +202,37 @@ fun UpdatesTab(
                     listPadding
                 )
 
-                UpdatesContent.Cards -> UpdatesCardList(
-                    updates = state.updates,
-                    downloadStates = downloadStates,
-                    listState = listState,
-                    listPadding = listPadding,
-                    viewModel = viewModel,
-                    onOpenDetail = onOpenDetail,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .scrollEndHaptic()
-                        .overScrollVertical()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection)
-                )
+                UpdatesContent.Cards -> Column(Modifier.fillMaxSize()) {
+                    UpdatesCardList(
+                        updates = state.updates,
+                        downloadStates = downloadStates,
+                        checkDone = state.checkDone,
+                        checkTotal = state.checkTotal,
+                        listState = listState,
+                        listPadding = listPadding,
+                        viewModel = viewModel,
+                        onOpenDetail = onOpenDetail,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .scrollEndHaptic()
+                            .overScrollVertical()
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    )
+                }
             }
+        }
         }
     }
 }
 
 private enum class UpdatesContent { Loading, PermissionRequired, Error, Empty, Cards }
 
-
 @Composable
 private fun UpdatesCardList(
     updates: List<MarketAppInfo>,
     downloadStates: State<Map<String, DownloadState>>,
+    checkDone: Int,
+    checkTotal: Int,
     listState: LazyListState,
     listPadding: PaddingValues,
     viewModel: UpdatesViewModel,
@@ -207,40 +251,67 @@ private fun UpdatesCardList(
         contentPadding = listPadding,
     ) {
         item(key = "summary") {
+            // 与刚进更新页弹出的检测进度条同一口径：已拉取到的更新来源 / 更新来源总数
+            val batchProgress = if (checkTotal > 0) checkDone.toFloat() / checkTotal else 0f
+            // 进度色块：检测期间蓝色铺底，满了回到白卡
+            val filling = batchProgress > 0f && batchProgress < 1f
             Card(
                 modifier = Modifier
                     .padding(bottom = 20.dp)
                     .fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            stringResource(Res.string.num_updates_pending, updates.size),
-                            color = MiuixTheme.colorScheme.onSurface,
-                            style = MiuixTheme.textStyles.headline1.copy(
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 22.sp,
-                            ),
-                        )
-                        Text(
-                            formatSize(totalUpdateSize),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                Box(Modifier.fillMaxWidth()) {
+                    if (filling) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0f to AppMarketBrandColor,
+                                        batchProgress to AppMarketBrandColor,
+                                        batchProgress to Color.Transparent,
+                                        1f to Color.Transparent,
+                                    )
+                                ),
                         )
                     }
-                    AppButton(
-                        text = stringResource(Res.string.update_all),
-                        onClick = { viewModel.downloadAll(updates) },
-                        cornerRadius = 100.dp,
-                        minHeight = 34.dp,
-                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                stringResource(Res.string.num_updates_pending, updates.size),
+                                color = if (filling) Color.White else MiuixTheme.colorScheme.onSurface,
+                                style = MiuixTheme.textStyles.headline1.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 22.sp,
+                                ),
+                            )
+                            Text(
+                                formatSize(totalUpdateSize),
+                                color = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                            )
+                            if (checkTotal > 0 && checkDone < checkTotal) {
+                                // 检测提示并入汇总卡，与应用更新卡片的副标题同一套排版
+                                Text(
+                                    text = stringResource(Res.string.update_check_progress, checkDone, checkTotal),
+                                    color = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                                )
+                            }
+                        }
+                        AppButton(
+                            text = stringResource(Res.string.update_all),
+                            onClick = { viewModel.downloadAll(updates) },
+                            cornerRadius = 100.dp,
+                            minHeight = 34.dp,
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        )
+                    }
                 }
             }
         }
@@ -556,6 +627,35 @@ internal fun updateSizeText(app: MarketAppInfo) = buildAnnotatedString {
         fullSizeStart,
         length,
     )
+}
+
+/** 更新检查进度条：确定态进度 + 「检查更新中 x/y」。total<=0 时无进度可报，不显示。 */
+@Composable
+private fun UpdateCheckProgressBar(done: Int, total: Int, modifier: Modifier = Modifier) {
+    val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LinearProgressIndicator(
+            progress = progress,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = stringResource(Res.string.update_check_progress, done, total),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = MiuixTheme.textStyles.body2,
+        )
+    }
+}
+
+/** 还没有任何结果时的全屏检查中状态。 */
+@Composable
+private fun UpdatesCheckingProgress(done: Int, total: Int, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        UpdateCheckProgressBar(done = done, total = total, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable

@@ -22,6 +22,7 @@ import com.app.market.resources.check_update_current
 import com.app.market.resources.check_update_failed
 import com.app.market.resources.update_available_title
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -40,11 +41,15 @@ import org.jetbrains.compose.resources.getString
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
 
+
 @Immutable
 data class UpdatesUiState(
     val loading: Boolean = false,
     val checkFailed: Boolean = false,
     val appListPermissionRequired: Boolean = false,
+    /** 更新检查进度：已完成来源数 / 需检查来源数。total 为 0 表示无进度可报。 */
+    val checkDone: Int = 0,
+    val checkTotal: Int = 0,
     val showSystemUpdates: Boolean = true,
     val removeSearchAds: Boolean = false,
     val filterQuickGames: Boolean = false,
@@ -57,6 +62,10 @@ private data class RawUpdates(
     val loading: Boolean = false,
     val checkFailed: Boolean = false,
     val appListPermissionRequired: Boolean = false,
+    /** 已完成来源数（含失败的来源：跑完就算一个）。 */
+    val checkDone: Int = 0,
+    /** 待检查来源总数；单源检查时为 1，「全部」时为支持更新的来源数。 */
+    val checkTotal: Int = 0,
     val all: List<MarketAppInfo> = emptyList(),
     /** 自身新版本（AppMarket 自更新），作为普通更新行并入列表。 */
     val selfUpdate: MarketAppInfo? = null,
@@ -88,6 +97,7 @@ class UpdatesViewModel(
     val homePage: StateFlow<HomePage> = prefs.homePage
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
     val todaySource: StateFlow<AppSource> = prefs.todaySource
+    val commentSource: StateFlow<AppSource?> = prefs.commentSource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
     val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
     val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
@@ -121,6 +131,12 @@ class UpdatesViewModel(
     private val pendingDownloads = mutableSetOf<String>()
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
+    /** 检查更新过程中收到安装完成事件的「包名 → 已装版本号」，用于剔除被来源结果重新带回来的条目。 */
+    private val installedDuringCheck = mutableMapOf<String, Long>()
+    /** 本轮检查因超时被跳过的来源；UI 消费后调 [clearSkippedSources] 复位。 */
+    private val _skippedSources = MutableStateFlow<List<AppSource>>(emptyList())
+    val skippedSources: StateFlow<List<AppSource>> = _skippedSources.asStateFlow()
+    fun clearSkippedSources() { _skippedSources.value = emptyList() }
 
     /** 自更新检查状态（AppMarket 新版本行 / 关于页开关）。 */
     private val _selfUpdateState = MutableStateFlow(SelfUpdateUiState())
@@ -145,6 +161,12 @@ class UpdatesViewModel(
         viewModelScope.launch {
             packages.changes.collect { change ->
                 val installedVersion = change.installedVersionCode ?: return@collect
+                // 检查更新进行中时，来源结果会整体覆盖 all，把刚装好的项又带回来；
+                // 登记已装版本，写入时统一剔除。
+                installedDuringCheck[change.packageName] = installedVersion
+                // 检查更新进行中时，来源结果会整体覆盖 all，把刚装好的项带回来；
+                // 登记已装版本，写入时统一剔除。
+                installedDuringCheck[change.packageName] = installedVersion
                 _raw.update {
                     it.copy(
                         all = it.all.filterNot { app ->
@@ -179,11 +201,25 @@ class UpdatesViewModel(
     fun setDetectClipboardLinks(value: Boolean) = persist { prefs.setDetectClipboardLinks(value) }
     fun setStripAppNameSubtitle(value: Boolean) = persist { prefs.setStripAppNameSubtitle(value) }
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
+
+    /** 设置项「更新检查超时时间」（秒）。 */
+    val checkTimeoutSeconds: StateFlow<Int> = prefs.checkTimeoutSeconds
+    fun setCheckTimeoutSeconds(value: Int) = persist { prefs.setCheckTimeoutSeconds(value) }
+    /** 单来源检查超时毫秒数；卡死的源超过该时长即跳过。 */
+    private fun checkTimeoutMillis(): Long = prefs.checkTimeoutSeconds.value.coerceAtLeast(1) * 1000L
+
+    /** 剔除已装版本已追平/超过目标版本的条目（检查更新进行中安装完成时，来源结果会把它重新带回来）。 */
+    private fun dropAlreadyInstalled(apps: List<MarketAppInfo>): List<MarketAppInfo> =
+        apps.filterNot { app ->
+            val installed = installedDuringCheck[app.packageName] ?: return@filterNot false
+            installed >= app.versionCode
+        }
     fun setSearchSource(value: AppSource) = persist { prefs.setSearchSources(setOf(value)) }
     fun setCategorySource(value: AppSource) = persist { prefs.setCategorySource(value) }
     fun setAppCategorySource(value: AppSource) = persist { prefs.setAppCategorySource(value) }
     fun setGameCategorySource(value: AppSource) = persist { prefs.setGameCategorySource(value) }
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
+    fun setCommentSource(value: AppSource?) = persist { prefs.setCommentSource(value) }
     fun setUpdateSource(value: AppSource?) = persist { prefs.setUpdateSource(value) }
     /** 更新页卡片来源角标（更新来源为「全部」时显示）。 */
     val showUpdateSource: StateFlow<Boolean> = prefs.showUpdateSource
@@ -199,38 +235,60 @@ class UpdatesViewModel(
     private fun runCheck() {
         checkJob?.cancel()
         _raw.update {
-            it.copy(loading = true, checkFailed = false, appListPermissionRequired = false)
+            it.copy(
+                loading = true,
+                checkFailed = false,
+                appListPermissionRequired = false,
+                checkDone = 0,
+                checkTotal = 0,
+            )
         }
         checkJob = viewModelScope.launch {
+            // 本轮检查因超时被跳过的来源，检查结束后统一提示
+            val timedOut = mutableListOf<AppSource>()
             try {
                 val selectedSource = prefs.updateSource.value
                 var latestLiveUpdates: List<MarketAppInfo>? = null
                 if (selectedSource == null) {
                     // 全部来源：并发检查，单源失败不拖垮整体，同一应用取最高版本号展示
+                    val pendingSources = AppSource.UpdateSourceOptions
+                    _raw.update { it.copy(checkTotal = pendingSources.size, checkDone = 0) }
                     val perSourceResults = mutableMapOf<AppSource, List<MarketAppInfo>>()
                     var succeededSources = 0
                     coroutineScope {
-                        AppSource.entries.filter { it.capabilities.supportsUpdates }.forEach { source ->
+                        pendingSources.forEach { source ->
                             launch {
                                 try {
+                                    // 卡住的来源（lsposed / GitHub / GitLab 等自建源常见）不能拖住整体：
+                                    // 超时即视为该源失败，进度条推进，最后统一提示哪几个源跳过了。
+                                    withTimeoutOrNull(checkTimeoutMillis()) {
                                     sources.checkUpdatesFlow(source).collect { updates ->
                                         perSourceResults[source] = updates
                                         val merged = mergeHighestVersion(perSourceResults.values.flatten())
                                         latestLiveUpdates = merged
                                         _raw.update { current ->
                                             current.copy(
-                                                all = preserveKnownDeltaSizes(current.all, merged),
+                                                all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, merged)),
                                                 appListPermissionRequired = false,
                                             )
                                         }
                                     }
                                     succeededSources++
+                                    }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: InstalledPackagesUnavailableException) {
                                     throw e
                                 } catch (_: Throwable) {
                                     // 单个来源检查失败（网络/协议）不阻断其他来源
+                                } finally {
+                                    // 该来源跑完（成功或失败/超时）即推进进度条
+                                    if (perSourceResults[source] == null) {
+                                        synchronized(timedOut) { timedOut.add(source) }
+                                    }
+                                    _raw.update { current ->
+                                        current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
+                                    }
                                 }
                             }
                         }
@@ -239,13 +297,25 @@ class UpdatesViewModel(
                         throw IllegalStateException("All update sources failed")
                     }
                 } else {
-                    sources.checkUpdatesFlow(selectedSource).collect { updates ->
-                        latestLiveUpdates = updates
+                    _raw.update { it.copy(checkTotal = 1, checkDone = 0) }
+                    try {
+                        withTimeoutOrNull(checkTimeoutMillis()) {
+                        sources.checkUpdatesFlow(selectedSource).collect { updates ->
+                            latestLiveUpdates = updates
+                            _raw.update { current ->
+                                current.copy(
+                                    all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, updates)),
+                                    appListPermissionRequired = false,
+                                )
+                            }
+                        }
+                        }
+                    } finally {
+                        if (latestLiveUpdates == null) {
+                            synchronized(timedOut) { timedOut.add(selectedSource) }
+                        }
                         _raw.update { current ->
-                            current.copy(
-                                all = preserveKnownDeltaSizes(current.all, updates),
-                                appListPermissionRequired = false,
-                            )
+                            current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
                         }
                     }
                 }
@@ -262,6 +332,10 @@ class UpdatesViewModel(
                 // 避免一次静默的空响应把更新列表“洗没”且重启后依然为空
                 if ((selectedSource == AppSource.XIAOMI || selectedSource == null) && finalUpdates.isNotEmpty()) {
                     prefs.saveCachedUpdates(finalUpdates)
+                }
+                // 有来源因超时被跳过：提示用户（不阻断其他来源的检查结果）
+                if (timedOut.isNotEmpty()) {
+                    _skippedSources.value = timedOut.distinct()
                 }
             } catch (_: InstalledPackagesUnavailableException) {
                 _raw.update { it.copy(loading = false, checkFailed = false, appListPermissionRequired = true) }
@@ -435,6 +509,8 @@ class UpdatesViewModel(
             loading = raw.loading,
             checkFailed = raw.checkFailed,
             appListPermissionRequired = raw.appListPermissionRequired,
+            checkDone = raw.checkDone,
+            checkTotal = raw.checkTotal,
             showSystemUpdates = showSystem,
             removeSearchAds = removeAds,
             filterQuickGames = filterGames,

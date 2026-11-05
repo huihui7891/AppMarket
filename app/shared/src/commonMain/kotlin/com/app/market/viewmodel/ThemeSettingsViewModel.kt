@@ -32,7 +32,13 @@ data class ThemeSettingsUiState(
 
 class ThemeSettingsViewModel(
     private val preferences: ThemePreferencesRepository,
+    private val updatePreferences: com.app.market.domain.repository.UpdatePreferencesRepository,
 ) : ViewModel() {
+    /** 启动页 = 应用启动后打开的第一个页面；与通用设置同一份存储。 */
+    val homePage: StateFlow<com.app.market.domain.model.preference.HomePage> = updatePreferences.homePage
+    fun setHomePage(value: com.app.market.domain.model.preference.HomePage) {
+        viewModelScope.launch { updatePreferences.setHomePage(value) }
+    }
     private val appearance = combine(preferences.enableBlur, preferences.enableFloatingBottomBar) { blur, floating ->
         blur to floating
     }

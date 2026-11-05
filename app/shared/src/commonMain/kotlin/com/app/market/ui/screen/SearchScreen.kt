@@ -65,6 +65,7 @@ import com.app.market.resources.clear_history
 import com.app.market.resources.confirm
 import com.app.market.resources.nav_search
 import com.app.market.resources.no_results
+import com.app.market.resources.source_unreachable
 import com.app.market.resources.open
 import com.app.market.resources.reserve
 import com.app.market.resources.search_hint
@@ -359,11 +360,27 @@ private fun SearchResultsList(
         if (state.loading && state.results.isNotEmpty()) item(key = "loading") { LoadingBox() }
         if (state.errorMessage.isNotEmpty()) {
             item(key = "error") {
-                Text(
-                    state.errorMessage,
-                    color = MiuixTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+                // 网络类异常（超时/域名解析失败/连接被拒等）给友好文案，原始信息保留在下方小字
+                val raw = state.errorMessage
+                val networkIssue = listOf(
+                    "timeout", "timed out", "connect", "unable to resolve", "unknownhost",
+                    "ssl", "connection", "refused", "unreachable", "network",
+                ).any { raw.contains(it, ignoreCase = true) }
+                Column {
+                    Text(
+                        if (networkIssue) stringResource(Res.string.source_unreachable) else raw,
+                        color = MiuixTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    if (networkIssue) {
+                        Text(
+                            raw,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.footnote1,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
         } else if (state.showNoResults) {
             item(key = "empty") {

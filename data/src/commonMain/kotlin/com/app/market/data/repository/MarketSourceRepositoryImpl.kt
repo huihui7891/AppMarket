@@ -18,6 +18,14 @@ import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.repository.HonorRepository
 import com.app.market.domain.repository.HuaweiRepository
 import com.app.market.domain.repository.MarketRepository
+import com.app.market.domain.repository.AppchinaRepository
+import com.app.market.domain.repository.Box7723Repository
+import com.app.market.domain.repository.FdroidRepository
+import com.app.market.domain.repository.HaisRepository
+import com.app.market.domain.repository.KuaibaoRepository
+import com.app.market.domain.repository.ShoudjiRepository
+import com.app.market.domain.repository.TencentRepository
+import com.app.market.domain.repository.X360Repository
 import com.app.market.domain.repository.CoolapkRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
@@ -41,6 +49,18 @@ internal class MarketSourceRepositoryImpl(
     private val huawei: HuaweiRepository,
     private val tapTap: TapTapRepository,
     private val coolapk: CoolapkRepository,
+    private val kuaibao: KuaibaoRepository,
+    private val appchina: AppchinaRepository,
+    private val tencent: TencentRepository,
+    private val box7723: Box7723Repository,
+    private val fdroid: FdroidRepository,
+    private val fdroidIzzy: FdroidRepository,
+    private val fdroidTuna: FdroidRepository,
+    private val hais: HaisRepository,
+    private val shoudji: ShoudjiRepository,
+    private val x360: X360Repository,
+    private val releaseSource: ReleaseSourceRepository,
+    private val lsposed: LsposedRepository,
 ) : MarketSourceRepository {
     override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
         AppSource.XIAOMI -> market.search(keyword, page)
@@ -52,6 +72,18 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.search(keyword, page)
         AppSource.TAPTAP -> tapTap.search(keyword, page)
         AppSource.COOLAPK -> coolapk.search(keyword, page)
+        AppSource.KUAIBAO -> kuaibao.search(keyword, page)
+        AppSource.APPCHINA -> appchina.search(keyword, page)
+        AppSource.TENCENT -> tencent.search(keyword, page)
+        AppSource.BOX7723 -> box7723.search(keyword, page)
+        AppSource.FDROID -> fdroid.search(keyword, page)
+        AppSource.IZZYONDROID -> fdroidIzzy.search(keyword, page)
+        AppSource.FDROID_TUNA -> fdroidTuna.search(keyword, page)
+        AppSource.HAIS -> hais.search(keyword, page)
+        AppSource.SHOUDJI -> shoudji.search(keyword, page)
+        AppSource.X360 -> x360.search(keyword, page)
+        AppSource.GITHUB, AppSource.GITLAB -> releaseSource.search(source, keyword, page)
+        AppSource.LSPOSED -> lsposed.search(keyword, page)
     }
 
     override suspend fun categoryApps(
@@ -100,10 +132,29 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.appDetail(appId, packageName)
         AppSource.TAPTAP -> tapTap.appDetail(appId, packageName)
         AppSource.COOLAPK -> coolapk.appDetail(packageName)
+        AppSource.KUAIBAO -> kuaibao.appDetail(resolveStoreAppId(source, packageName, appId) { kuaibao.search(it, 0) })
+        AppSource.APPCHINA -> appchina.appDetail(resolveStoreAppId(source, packageName, appId) { appchina.search(it, 0) }, packageName)
+        AppSource.TENCENT -> tencent.appDetail(packageName)
+        AppSource.BOX7723 -> box7723.appDetail(resolveStoreAppId(source, packageName, appId) { box7723.search(it, 0) })
+        AppSource.FDROID -> fdroid.appDetail(packageName)
+        AppSource.IZZYONDROID -> fdroidIzzy.appDetail(packageName)
+        AppSource.FDROID_TUNA -> fdroidTuna.appDetail(packageName)
+        AppSource.HAIS -> hais.appDetail(packageName)
+        AppSource.SHOUDJI -> shoudji.appDetail(resolveStoreAppId(source, packageName, appId) { shoudji.search(it, 0) }, packageName)
+        AppSource.X360 -> x360.appDetail(resolveStoreAppId(source, packageName, appId) { x360.search(it, 0) }, packageName)
+        AppSource.GITHUB, AppSource.GITLAB -> releaseSource.appDetail(source, appId, packageName)
+        AppSource.LSPOSED -> lsposed.appDetail(packageName)
     }
 
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments {
         if (!source.capabilities.supportsComments) return AppComments(emptyList(), 0L)
+        when (source) {
+            AppSource.KUAIBAO -> return kuaibao.appComments(app)
+            AppSource.APPCHINA -> return appchina.appComments(app)
+            AppSource.TENCENT -> return tencent.appComments(app)
+            AppSource.X360 -> return x360.appComments(app)
+            else -> Unit
+        }
         val xiaomi = app.onXiaomi()
         return market.appComments(xiaomi.appId, xiaomi.versionCode)
     }
@@ -124,6 +175,18 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.downloadMeta(app)
         AppSource.TAPTAP -> tapTap.downloadMeta(app)
         AppSource.COOLAPK -> coolapk.downloadMeta(app)
+        AppSource.KUAIBAO -> kuaibao.downloadMeta(app)
+        AppSource.APPCHINA -> appchina.downloadMeta(app)
+        AppSource.TENCENT -> tencent.downloadMeta(app)
+        AppSource.BOX7723 -> box7723.downloadMeta(app)
+        AppSource.FDROID -> fdroid.downloadMeta(app)
+        AppSource.IZZYONDROID -> fdroidIzzy.downloadMeta(app)
+        AppSource.FDROID_TUNA -> fdroidTuna.downloadMeta(app)
+        AppSource.HAIS -> hais.downloadMeta(app)
+        AppSource.SHOUDJI -> shoudji.downloadMeta(app)
+        AppSource.X360 -> x360.downloadMeta(app)
+        AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
+        AppSource.LSPOSED -> lsposed.downloadMeta(app)
     }
 
     override suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta = when (source) {
@@ -137,6 +200,18 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.downloadUpdateMeta(app)
         AppSource.TAPTAP -> tapTap.downloadUpdateMeta(app)
         AppSource.COOLAPK -> coolapk.downloadUpdateMeta(app)
+        AppSource.KUAIBAO -> kuaibao.downloadMeta(app)
+        AppSource.APPCHINA -> appchina.downloadMeta(app)
+        AppSource.TENCENT -> tencent.downloadMeta(app)
+        AppSource.BOX7723 -> box7723.downloadMeta(app)
+        AppSource.FDROID -> fdroid.downloadMeta(app)
+        AppSource.IZZYONDROID -> fdroidIzzy.downloadMeta(app)
+        AppSource.FDROID_TUNA -> fdroidTuna.downloadMeta(app)
+        AppSource.HAIS -> hais.downloadMeta(app)
+        AppSource.SHOUDJI -> shoudji.downloadMeta(app)
+        AppSource.X360 -> x360.downloadMeta(app)
+        AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
+        AppSource.LSPOSED -> lsposed.downloadMeta(app)
     }
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =
@@ -152,6 +227,18 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> flow { emit(huawei.checkUpdates()) }
         AppSource.TAPTAP -> flow { emit(tapTap.checkUpdates()) }
         AppSource.COOLAPK -> flow { emit(coolapk.checkUpdates()) }
+        AppSource.KUAIBAO -> flow { emit(emptyList()) }
+        AppSource.APPCHINA -> flow { emit(appchina.checkUpdates()) }
+        AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
+        AppSource.BOX7723 -> flow { emit(emptyList()) }
+        AppSource.FDROID -> flow { emit(fdroid.checkUpdates()) }
+        AppSource.IZZYONDROID -> flow { emit(fdroidIzzy.checkUpdates()) }
+        AppSource.FDROID_TUNA -> flow { emit(fdroidTuna.checkUpdates()) }
+        AppSource.HAIS -> flow { emit(emptyList()) }
+        AppSource.SHOUDJI -> flow { emit(emptyList()) }
+        AppSource.X360 -> flow { emit(emptyList()) }
+        AppSource.GITHUB, AppSource.GITLAB -> flow { emit(releaseSource.checkUpdates(source)) }
+        AppSource.LSPOSED -> flow { emit(lsposed.checkUpdates()) }
     }
 
     override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult =
@@ -167,6 +254,18 @@ internal class MarketSourceRepositoryImpl(
             AppSource.TAPTAP -> tapTap.checkManualUpdate(request)
             // 酷安无手动单包更新协议，回退小米商店解析
             AppSource.COOLAPK -> market.checkManualUpdate(request)
+            AppSource.KUAIBAO -> market.checkManualUpdate(request)
+            AppSource.APPCHINA -> appchina.checkManualUpdate(request)
+            AppSource.TENCENT -> tencent.checkManualUpdate(request)
+            AppSource.BOX7723 -> market.checkManualUpdate(request)
+            AppSource.FDROID -> fdroid.checkManualUpdate(request)
+            AppSource.IZZYONDROID -> fdroidIzzy.checkManualUpdate(request)
+            AppSource.FDROID_TUNA -> fdroidTuna.checkManualUpdate(request)
+            AppSource.HAIS -> market.checkManualUpdate(request)
+            AppSource.SHOUDJI -> market.checkManualUpdate(request)
+            AppSource.X360 -> market.checkManualUpdate(request)
+            AppSource.GITHUB, AppSource.GITLAB -> releaseSource.checkManualUpdate(source, request)
+            AppSource.LSPOSED -> lsposed.checkManualUpdate(request)
         }
 
     override suspend fun goldMiFeed(source: AppSource, page: Int, pageSize: Int): TodayFeedPage =
@@ -180,6 +279,12 @@ internal class MarketSourceRepositoryImpl(
             AppSource.TAPTAP -> tapTap.todayFeed(page, pageSize)
             // 酷安无独立今日内容，回退小米商店今日
             AppSource.COOLAPK -> today.goldMiFeed(page, pageSize)
+            // 好游快爆提供推荐流（KuaibaoApi.recommendations）；其余来源走小米今日
+            AppSource.KUAIBAO -> kuaibao.recommendations(page)
+            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
+            AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA,
+            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360,
+            AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.goldMiFeed(page, pageSize)
         }
 
     override suspend fun todayArticle(source: AppSource, rId: String): TodayArticle =
@@ -191,6 +296,10 @@ internal class MarketSourceRepositoryImpl(
             AppSource.VIVO -> vivo.auroraArticle(rId)
             AppSource.TAPTAP -> tapTap.todayArticle(rId)
             AppSource.COOLAPK -> today.todayArticle(rId)
+            AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
+            AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA,
+            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360,
+            AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)
         }
 
     private suspend fun MarketAppInfo.onXiaomi(): MarketAppInfo {

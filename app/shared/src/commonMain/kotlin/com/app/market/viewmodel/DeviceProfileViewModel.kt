@@ -330,7 +330,7 @@ class DeviceProfileViewModel(
             AppSource.SAMSUNG -> SAMSUNG_FIELDS
             AppSource.HONOR -> HONOR_FIELDS
             AppSource.HUAWEI -> HUAWEI_FIELDS
-            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK -> FIELDS
+            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> FIELDS
         }
 
         fun hasCustomSamsungRequestContext(

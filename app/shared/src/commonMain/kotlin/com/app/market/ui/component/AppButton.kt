@@ -308,8 +308,9 @@ fun AppActionButton(
             var progressButtonWidthPx by remember { mutableIntStateOf(0) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                // 紧凑：取消入口与进度条贴近
-                horizontalArrangement = Arrangement.spacedBy(ActionCancelGap),
+                // 下载态：× 在左、进度条在右；安装态没有 ×，占位空着、进度条与下载态进度条同位同宽
+                horizontalArrangement = Arrangement.spacedBy(ActionCancelGap, Alignment.End),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、图标小而灰，靠拢进度条
                 if (!installing && downloadState.phase in CancelableDownloadPhases) {
@@ -334,7 +335,10 @@ fun AppActionButton(
                         else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
                     },
                     // 百分比逐位变化会让按钮宽度抖动；仅百分比文案定宽，其余文案保持随内容自适应
-                    fixedLabelWidth = if (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) {
+                    // 安装/等待确认也要定宽：否则「安装中」等长文案会把按钮撑得比下载进度条宽一截
+                    fixedLabelWidth = if (
+                        (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) || installing
+                    ) {
                         ProgressLabelFixedWidth
                     } else {
                         null
@@ -352,6 +356,7 @@ fun AppActionButton(
                     },
                     // 配色随操作类型：安装绿、更新蓝，不串色
                     progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
+                    // 安装态与下载态共用同一宽度槽位（104dp）；不填满，× 位置留空
                     modifier = Modifier.onSizeChanged { progressButtonWidthPx = it.width },
                     minHeight = minHeight,
                     insideMargin = insideMargin,

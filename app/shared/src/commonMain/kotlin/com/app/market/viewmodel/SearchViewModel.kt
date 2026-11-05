@@ -160,11 +160,19 @@ class SearchViewModel(
             current + source
         }
         if (next == current) return
-        viewModelScope.launch { updatePrefs.setSearchSources(next) }
+        setSearchSources(next)
     }
     fun setSearchSources(sources: Set<AppSource>) {
         if (sources.isEmpty()) return
-        viewModelScope.launch { updatePrefs.setSearchSources(sources) }
+        viewModelScope.launch {
+            updatePrefs.setSearchSources(sources)
+            // 切换来源后清掉上一次的错误/空结果，并用当前关键词立即重搜，
+            // 否则上一个来源的超时提示会一直挂着不刷新
+            _uiState.update {
+                it.copy(sources = sources, errorMessage = "", showNoResults = false)
+            }
+            if (_uiState.value.keyword.isNotBlank()) runSearch()
+        }
     }
 
     fun searchWith(keyword: String, sourcesOverride: Set<AppSource>? = null) {

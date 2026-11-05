@@ -7,14 +7,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
-import com.app.market.domain.model.preference.HomePage
+import com.app.market.domain.repository.ReleaseTokenRepository
+import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
+import com.app.market.resources.check_timeout
+import com.app.market.resources.check_timeout_summary
+import com.app.market.resources.check_timeout_value
 import com.app.market.resources.about
 import com.app.market.resources.about_summary
 import com.app.market.resources.app_detail
@@ -25,10 +32,16 @@ import com.app.market.resources.device_profile_summary
 import com.app.market.resources.download_connections
 import com.app.market.resources.download_connections_summary
 import com.app.market.resources.concurrent_downloads
+import com.app.market.resources.github_login
+import com.app.market.resources.github_login_signed_in
+import com.app.market.resources.github_token_hint
 import com.app.market.resources.concurrent_downloads_summary
 import com.app.market.resources.download_multi_thread
 import com.app.market.resources.download_multi_thread_summary
 import com.app.market.resources.downloading_apps
+import com.app.market.resources.comment_source
+import com.app.market.resources.comment_source_follow_app
+import com.app.market.resources.comment_source_summary
 import com.app.market.resources.downloading_apps_summary
 import com.app.market.resources.filter_quick_games
 import com.app.market.resources.filter_quick_games_summary
@@ -36,8 +49,6 @@ import com.app.market.resources.filter_reservation_apps
 import com.app.market.resources.filter_reservation_apps_summary
 import com.app.market.resources.focus_notification_optimization
 import com.app.market.resources.general
-import com.app.market.resources.home_page
-import com.app.market.resources.home_page_summary
 import com.app.market.resources.ignored_apps
 import com.app.market.resources.ignored_apps_summary
 import com.app.market.resources.installer_delta_fallback_notice
@@ -88,6 +99,7 @@ import com.app.market.resources.update_source_all
 import com.app.market.resources.update_source_summary
 import com.app.market.resources.xiaomi_island_optimization
 import com.app.market.resources.xiaomi_island_optimization_summary
+import com.app.market.ui.component.GitHubLoginDialog
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.util.appSourceLabel
@@ -129,6 +141,11 @@ fun SettingsCategoryScreen(
     onNavigateAbout: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
+    val releaseToken = koinInject<ReleaseTokenRepository>()
+    val releaseTokenState by releaseToken.state.collectAsStateWithLifecycle()
+    var githubLogin by remember { mutableStateOf(false) }
+    val themePreferences = koinInject<ThemePreferencesRepository>()
+    val hiddenTabs by themePreferences.hiddenTabs.collectAsStateWithLifecycle()
     val appManagementSupported = uiPlatform.packageInstallationSupported
     val updatesState by updatesViewModel.uiState.collectAsStateWithLifecycle()
     val installerState by installerSettingsViewModel.uiState.collectAsStateWithLifecycle()
@@ -176,7 +193,33 @@ fun SettingsCategoryScreen(
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     when (category) {
                         SettingsCategories.SOURCES -> {
-                            val updateSourceOptions = AppSource.entries.filter { it.capabilities.supportsUpdates }
+                            // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
+                            ArrowPreference(
+                                title = stringResource(Res.string.github_login),
+                                summary = if (releaseTokenState.loggedIn) {
+                                    stringResource(Res.string.github_login_signed_in, releaseTokenState.login.ifBlank { "-" })
+                                } else {
+                                    stringResource(Res.string.github_token_hint)
+                                },
+                                onClick = {
+                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry clicked")
+                                    githubLogin = true
+                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry -> githubLogin=true")
+                                },
+                            )
+                            val updateSourceOptions = AppSource.UpdateSourceOptions
+                            // 评论来源：提供评论接口的来源，可选「跟随应用来源」（null）
+                            val commentSourceOptions = AppSource.CommentSources
+                            // 下拉首项固定为「跟随应用来源」；索引用可变状态，点选即时反馈
+                            val commentSourceItems = listOf(stringResource(Res.string.comment_source_follow_app)) +
+                                commentSourceOptions.map { appSourceLabel(it) }
+                            val currentCommentSource by updatesViewModel.commentSource.collectAsStateWithLifecycle()
+                            var commentSourceIndex by remember(currentCommentSource) {
+                                mutableStateOf(
+                                    if (currentCommentSource == null) 0
+                                    else (commentSourceOptions.indexOf(currentCommentSource) + 1).coerceAtLeast(0)
+                                )
+                            }
                             val todaySourceOptions = AppSource.entries.filter { it.capabilities.supportsTodayFeed }
                             val categorySourceOptions = AppSource.CategorySourceOptions
                             val searchSourceOptions = AppSource.SearchSourceOptions
@@ -217,6 +260,18 @@ fun SettingsCategoryScreen(
                                 },
                             )
                             WindowDropdownPreference(
+                                title = stringResource(Res.string.comment_source),
+                                summary = stringResource(Res.string.comment_source_summary),
+                                items = commentSourceItems,
+                                selectedIndex = commentSourceIndex,
+                                onSelectedIndexChange = { index ->
+                                    commentSourceIndex = index
+                                    updatesViewModel.setCommentSource(
+                                        if (index == 0) null else commentSourceOptions[index - 1]
+                                    )
+                                },
+                            )
+                            WindowDropdownPreference(
                                 title = stringResource(Res.string.app_category_source),
                                 summary = stringResource(Res.string.app_category_source_summary),
                                 items = categorySourceOptions.map { appSourceLabel(it) },
@@ -236,6 +291,22 @@ fun SettingsCategoryScreen(
                             )
                         }
                         SettingsCategories.UPDATES -> {
+                            // 更新检查超时：卡死的来源超过该时长即跳过并提示
+                            val timeoutOptions = listOf(5, 10, 15, 20, 30, 45, 60)
+                            val currentTimeout by updatesViewModel.checkTimeoutSeconds.collectAsStateWithLifecycle()
+                            WindowDropdownPreference(
+                                title = stringResource(Res.string.check_timeout),
+                                summary = stringResource(Res.string.check_timeout_summary),
+                                items = timeoutOptions.map {
+                                    stringResource(Res.string.check_timeout_value, it)
+                                },
+                                selectedIndex = timeoutOptions.indexOf(currentTimeout).coerceAtLeast(
+                                    timeoutOptions.indexOfFirst { it >= currentTimeout }.coerceAtLeast(0)
+                                ),
+                                onSelectedIndexChange = { index ->
+                                    updatesViewModel.setCheckTimeoutSeconds(timeoutOptions[index])
+                                },
+                            )
                             SwitchPreference(
                                 title = stringResource(Res.string.show_system_apps),
                                 summary = stringResource(Res.string.show_system_apps_summary),
@@ -397,19 +468,8 @@ fun SettingsCategoryScreen(
                             }
                         }
                         else -> {
-                            // 通用：首页/名称精简/剪贴板识别/设备信息/主题/关于
-                            val homePageOptions = if (appManagementSupported) {
-                                listOf(HomePage.TODAY, HomePage.UPDATES, HomePage.SEARCH)
-                            } else {
-                                listOf(HomePage.TODAY, HomePage.SEARCH)
-                            }
-                            WindowDropdownPreference(
-                                title = stringResource(Res.string.home_page),
-                                summary = stringResource(Res.string.home_page_summary),
-                                items = homePageOptions.map { stringResource(it.labelRes) },
-                                selectedIndex = homePageOptions.indexOf(homePage).coerceAtLeast(0),
-                                onSelectedIndexChange = { updatesViewModel.setHomePage(homePageOptions[it]) },
-                            )
+                            // 通用：名称精简/剪贴板识别/设备信息/主题/关于
+                            // 首页 = 启动第一个页面；已被挪到「主题」页里（启动页）
                             SwitchPreference(
                                 title = stringResource(Res.string.strip_name_subtitle),
                                 summary = stringResource(Res.string.strip_name_subtitle_summary),
@@ -443,11 +503,14 @@ fun SettingsCategoryScreen(
             }
         }
     }
+    // miuix 的 OverlayDialog 需常驻挂载、由 show 控制显隐，条件式挂载会导致弹不出来
+    GitHubLoginDialog(
+        show = githubLogin,
+        repository = releaseToken,
+        onDismissRequest = { githubLogin = false },
+    )
 }
 
-private val HomePage.labelRes
-    get() = when (this) {
-        HomePage.TODAY -> Res.string.nav_today
-        HomePage.UPDATES -> Res.string.nav_updates
-        HomePage.SEARCH -> Res.string.nav_search
-    }
+/**
+ * 首页候选项与底栏页签的对应关系已挪到 [ThemeSettingsScreen.kt]（同包同文件级共享）。
+ */

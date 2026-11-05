@@ -70,6 +70,10 @@ class TodayViewModel(
         }
     }
 
+    /** 切换今日来源：写入偏好后由 [prefs.todaySource] 流驱动 [switchSource] 重载。 */
+    fun switchTodaySource(value: AppSource) {
+        viewModelScope.launch { prefs.setTodaySource(value) }
+    }
     fun retryFeed() {
         val snapshot = _uiState.value
         if (snapshot.feedLoading || snapshot.feedLoadingMore) return

@@ -100,7 +100,15 @@ class AppDetailViewModel(
             prefs.initialized.first { it }
             supervisorScope {
                 if (prefs.showAppComments.value) launch {
-                    runCatchingCancellable { sources.appComments(source, detail.app) }
+                    runCatchingCancellable {
+                        sources.appComments(
+                            com.app.market.domain.model.market.AppSource.effectiveCommentSource(
+                                prefs.commentSource.value,
+                                source,
+                            ),
+                            detail.app,
+                        )
+                    }
                         .onSuccess { comments ->
                             updateCurrentDetail(detail) {
                                 it.copy(

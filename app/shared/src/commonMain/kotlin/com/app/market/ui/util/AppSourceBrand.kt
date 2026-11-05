@@ -17,6 +17,19 @@ fun appSourceBrandColor(source: AppSource): Color = when (source) {
     AppSource.HUAWEI -> Color(0xFFC7000B) // 华为红
     AppSource.TAPTAP -> Color(0xFF28A8FF) // TapTap 蓝
     AppSource.COOLAPK -> Color(0xFF1AAD19) // 酷安绿
+    AppSource.KUAIBAO -> Color(0xFFFF6A00) // 好游快爆橙
+    AppSource.APPCHINA -> Color(0xFF00A0E9) // 应用汇蓝
+    AppSource.TENCENT -> Color(0xFF00A4FF) // 应用宝蓝
+    AppSource.BOX7723 -> Color(0xFF3EB575) // 7723 绿
+    AppSource.FDROID -> Color(0xFF1976D2) // F-Droid 蓝
+    AppSource.IZZYONDROID -> Color(0xFF00897B) // Izzy 青绿
+    AppSource.FDROID_TUNA -> Color(0xFF64B5F6) // 清华镜像浅蓝
+    AppSource.X360 -> Color(0xFF2BA24C) // 360 绿
+    AppSource.SHOUDJI -> Color(0xFFE64A19) // 手机乐园橙红
+    AppSource.HAIS -> Color(0xFF0097A7) // 海狮青
+    AppSource.GITHUB -> Color(0xFF24292F) // GitHub 墨黑
+    AppSource.LSPOSED -> Color(0xFFD32F2F) // LSPosed 红
+    AppSource.GITLAB -> Color(0xFFFC6D26) // GitLab 橙
 }
 
 /** AppMarket 自更新卡片的水印名：不带来源，直接写品牌名。 */

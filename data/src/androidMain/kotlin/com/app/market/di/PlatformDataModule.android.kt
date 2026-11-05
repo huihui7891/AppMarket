@@ -1,5 +1,14 @@
 package com.app.market.di
 
+import android.content.Context
+import com.app.market.data.remote.fdroid.FdroidIndexCache
+import com.app.market.data.remote.releases.JvmReleaseApkInspector
+import com.app.market.data.remote.releases.ReleaseApkInspector
+import com.app.market.data.remote.fdroid.IzzyApiConfig
+import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
+import com.app.market.data.remote.fdroid.TunaApiConfig
+import java.io.File
+import org.koin.core.qualifier.named
 import com.app.market.data.download.PlatformDownloadDataSource
 import com.app.market.data.install.AndroidInstallRepositoryImpl
 import com.app.market.data.install.DeltaFallbackBus
@@ -54,6 +63,13 @@ import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 
 internal actual val platformDataModule: Module = module {
+    // F-Droid 三个镜像各自的索引缓存；缺失会导致 Koin 启动时解析不到 FdroidIndexCache 而闪退
+    single<FdroidIndexCache>(named("tuna")) { JvmFdroidIndexCache(File(get<Context>().cacheDir, "fdroid-tuna"), get(), TunaApiConfig) }
+    // ReleaseApkInspector：Release 附件检查，由平台实现提供
+    single<ReleaseApkInspector> { JvmReleaseApkInspector(get()) }
+    single<FdroidIndexCache>(named("izzy")) { JvmFdroidIndexCache(File(get<Context>().cacheDir, "izzyondroid"), get(), IzzyApiConfig) }
+    single<FdroidIndexCache> { JvmFdroidIndexCache(File(get<Context>().cacheDir, "fdroid"), get(), get()) }
+
     single { createAndroidHttpClient() }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::AndroidThemePlatformPreferences) { bind<ThemePlatformPreferences>() }

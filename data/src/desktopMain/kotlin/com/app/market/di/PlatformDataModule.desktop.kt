@@ -28,12 +28,26 @@ import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.SelfUpdateRepository
+import com.app.market.data.remote.fdroid.FdroidIndexCache
+import com.app.market.data.remote.releases.JvmReleaseApkInspector
+import com.app.market.data.remote.releases.ReleaseApkInspector
+import com.app.market.data.remote.fdroid.IzzyApiConfig
+import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
+import com.app.market.data.remote.fdroid.TunaApiConfig
+import java.io.File
+import org.koin.core.qualifier.named
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 
 internal actual val platformDataModule: Module = module {
+    single<FdroidIndexCache>(named("tuna")) { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid-tuna"), get(), TunaApiConfig) }
+    // ReleaseApkInspector：Release 附件检查，由平台实现提供
+    single<ReleaseApkInspector> { JvmReleaseApkInspector(get()) }
+    single<FdroidIndexCache>(named("izzy")) { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/izzyondroid"), get(), IzzyApiConfig) }
+    single<FdroidIndexCache> { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid"), get(), get()) }
+
     single { createHttpClient() }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::DesktopThemePlatformPreferences) { bind<ThemePlatformPreferences>() }

@@ -5,6 +5,8 @@ package com.app.market.ui.widget
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
@@ -106,7 +108,8 @@ fun MiuixDropdown(
             Column(
                 modifier = Modifier
                     .widthIn(min = 200.dp, max = 288.dp)
-                    .heightIn(max = 640.dp)
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
                     .background(color = MiuixTheme.colorScheme.surfaceContainer),
             ) {
                 items.forEachIndexed { index, text ->

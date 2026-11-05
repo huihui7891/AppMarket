@@ -314,6 +314,7 @@ fun MainPage(
                     bottomPadding = bottomPadding,
                     appManagementSupported = appManagementSupported,
                     onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
+                    onNavigateTheme = { navigator.push(Route.ThemeSettings) },
                 )
             }
         }
@@ -464,8 +465,12 @@ fun MainPage(
 
 private fun HomePage.toTab(): MainTab = when (this) {
     HomePage.TODAY -> MainTab.Today
+    HomePage.GAMES -> MainTab.Games
+    HomePage.APPS -> MainTab.Apps
     HomePage.UPDATES -> MainTab.Updates
     HomePage.SEARCH -> MainTab.Search
+    HomePage.DOWNLOADS -> MainTab.Downloads
+    HomePage.SETTINGS -> MainTab.Settings
 }
 
 private val MainTab.icon

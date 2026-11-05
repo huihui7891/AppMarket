@@ -15,6 +15,7 @@ import com.app.market.domain.repository.DownloadRepository
 import com.app.market.install.InstallNotificationCoordinator
 import com.app.market.install.InstallPackageChangedReceiver
 import com.app.market.install.androidInstallPlatformModule
+import com.app.market.platform.CrashLogger
 import com.app.market.platform.setupImageLoader
 import io.ktor.client.HttpClient
 import org.koin.core.component.KoinComponent
@@ -44,6 +45,8 @@ class MarketApplication : Application(), KoinComponent {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogger.init(this)
+        CrashLogger.log("Application.onCreate begin")
         DebugLogging.enabled = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             HiddenApiBypass.addHiddenApiExemptions("")
@@ -58,6 +61,7 @@ class MarketApplication : Application(), KoinComponent {
         val applicationModule = module {
             single<Context> { this@MarketApplication.applicationContext }
         }
+        CrashLogger.log("before startKoin")
         startKoin {
             modules(
                 applicationModule,
@@ -67,14 +71,21 @@ class MarketApplication : Application(), KoinComponent {
                 viewModelModule,
             )
         }
+        CrashLogger.log("after startKoin")
+        CrashLogger.log("before setupImageLoader")
         setupImageLoader(httpClient)
+        CrashLogger.log("after setupImageLoader")
         registerPackageChangedReceiver()
         // Eagerly construct the download graph so persisted task and update-history
         // reconciliation also run when the user has not opened a download screen.
+        CrashLogger.log("before eager downloads graph")
         downloads
+        CrashLogger.log("after eager downloads graph")
         // Eagerly start the notification coordinator so it observes install progress
         // from process start, independent of any UI or the foreground service.
+        CrashLogger.log("before eager notifications")
         notifications
+        CrashLogger.log("Application.onCreate done")
     }
 
     private fun registerPackageChangedReceiver() {

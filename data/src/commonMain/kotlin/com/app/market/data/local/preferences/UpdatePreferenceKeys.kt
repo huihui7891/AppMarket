@@ -23,6 +23,7 @@ object UpdatePreferenceKeys {
     val LegacyAppSources = StringPreferenceKey(NS, "app_sources")
 
     val TodaySource = StringPreferenceKey(NS, "today_source")
+    val CommentSource = StringPreferenceKey(NS, "comment_source")
     /** 应用页来源（旧键 `category_source`，用于兼容已有安装）。 */
     val CategorySource = StringPreferenceKey(NS, "category_source")
     /** 应用页来源；与游戏页解耦后各存一份。 */
@@ -34,4 +35,6 @@ object UpdatePreferenceKeys {
     val PermanentIgnores = StringPreferenceKey(NS, "permanent_ignores")
     val OnceIgnores = StringPreferenceKey(NS, "once_ignores")
     val CachedUpdates = StringPreferenceKey(NS, "cached_updates")
+    /** 单来源检查更新超时（秒），空/非法值回退默认值。 */
+    val CheckTimeoutSeconds = StringPreferenceKey(NS, "check_timeout_seconds")
 }

@@ -436,16 +436,27 @@ internal class AndroidDownloadDataSource(
                 val speed = speedMeters.getOrPut(original.taskKey) { SpeedMeter() }
                     .onProgress(event.completed, System.nanoTime())
                 val current = mutableTaskStates.value[original.taskKey] ?: original.toDownloadState()
-                if (current.progress != percent ||
-                    current.phase != DownloadPhase.DOWNLOADING ||
+                // 安装器在解压/校验阶段仍会抛 Progress 事件，此时 percent 从 100 掉回小值，
+                // 造成「进度满后回退再增长」的观感。一旦到过 100% 就锁住，不再回退。
+                val reachedFull = (current.progress ?: 0) >= 100
+                val nextPercent = if (reachedFull) 100 else percent
+                val keepPhase = reachedFull && current.phase != DownloadPhase.DOWNLOADING
+                val nextPhase = if (keepPhase) current.phase else DownloadPhase.DOWNLOADING
+                if (current.progress != nextPercent ||
+                    current.phase != nextPhase ||
                     current.speedBps != speed
                 ) {
                     publishTransientState(
-                        current.copy(
-                            progress = percent,
-                            phase = DownloadPhase.DOWNLOADING,
-                            speedBps = speed,
-                        )
+                        if (keepPhase) {
+                            // 已满 100%：只刷新速度，phase/progress 保持不变
+                            current.copy(speedBps = speed)
+                        } else {
+                            current.copy(
+                                progress = nextPercent,
+                                phase = DownloadPhase.DOWNLOADING,
+                                speedBps = speed,
+                            )
+                        }
                     )
                 }
             }

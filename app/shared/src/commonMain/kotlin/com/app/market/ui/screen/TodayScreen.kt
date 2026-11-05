@@ -69,6 +69,8 @@ import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.HidingMainTabScaffold
 import com.app.market.ui.component.LoadingBox
+import com.app.market.ui.util.appSourceLabel
+import com.app.market.ui.widget.MiuixDropdown
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.util.appDisplayName
@@ -140,39 +142,37 @@ fun TodayTab(
         },
     ) { topPadding, backdropModifier, scrollBehavior ->
         val initialLoading = state.feedLoading && state.feed.items.isEmpty()
-        Crossfade(
-            targetState = initialLoading,
+        // 今日来源快捷切换：与搜索页同款下拉，切换后立即重载今日内容
+        val todaySourceOptions = com.app.market.domain.model.market.AppSource.entries
+            .filter { it.capabilities.supportsTodayFeed }
+        val todaySourceIndex = todaySourceOptions.indexOf(state.source).coerceAtLeast(0)
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(TodayGridMinCellWidth),
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface)
-                .then(backdropModifier),
-            label = "today",
-        ) { loading ->
-            if (loading) {
-                LoadingBox(
-                    Modifier.fillMaxSize().padding(
-                        top = topPadding + PageVerticalPadding,
-                        bottom = bottomPadding + PageVerticalPadding,
-                    ),
-                )
-                return@Crossfade
+                .scrollEndHaptic()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = topPadding + PageVerticalPadding,
+                bottom = bottomPadding + PageVerticalPadding,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    MiuixDropdown(
+                        items = todaySourceOptions.map { appSourceLabel(it) },
+                        selectedIndex = todaySourceIndex,
+                        onSelectedIndexChange = { index ->
+                            viewModel.switchTodaySource(todaySourceOptions[index])
+                        },
+                    )
+                }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(TodayGridMinCellWidth),
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollEndHaptic()
-                    .overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = topPadding + PageVerticalPadding,
-                    bottom = bottomPadding + PageVerticalPadding,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
                 if (showUpdatesCard) {
                     item(
                         key = "updates",
@@ -234,7 +234,6 @@ fun TodayTab(
                         )
                     }
                 }
-            }
         }
     }
 }

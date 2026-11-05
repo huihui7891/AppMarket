@@ -25,4 +25,17 @@ fun appSourceLabel(source: AppSource): String = when (source) {
     AppSource.TAPTAP -> stringResource(Res.string.source_taptap)
     // TODO: source_coolapk 资源访问器未生成，先用字面量，后续补 i18n
     AppSource.COOLAPK -> "酷安"
+    AppSource.KUAIBAO -> "好游快爆"
+    AppSource.APPCHINA -> "应用汇"
+    AppSource.TENCENT -> "应用宝"
+    AppSource.BOX7723 -> "7723游戏盒"
+    AppSource.FDROID -> "F-Droid"
+    AppSource.IZZYONDROID -> "IzzyOnDroid"
+    AppSource.FDROID_TUNA -> "F-Droid 清华镜像"
+    AppSource.X360 -> "360手机助手"
+    AppSource.SHOUDJI -> "手机乐园"
+    AppSource.HAIS -> "海狮应用"
+    AppSource.GITHUB -> "GitHub"
+    AppSource.LSPOSED -> "LSPosed"
+    AppSource.GITLAB -> "GitLab"
 }

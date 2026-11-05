@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
 import com.app.market.resources.Res
+import com.app.market.resources.theme
+import com.app.market.resources.theme_summary
 import com.app.market.resources.app_detail
 import com.app.market.resources.general
 import com.app.market.resources.nav_search
@@ -45,6 +47,7 @@ fun SettingsTab(
     bottomPadding: Dp,
     appManagementSupported: Boolean = true,
     onNavigateCategory: (String) -> Unit,
+    onNavigateTheme: () -> Unit = {},
 ) {
     val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
@@ -99,10 +102,15 @@ fun SettingsTab(
                         onClick = { onNavigateCategory(SettingsCategories.DOWNLOAD_INSTALL) },
                     )
                     ArrowPreference(
+                        title = stringResource(Res.string.theme),
+                        summary = stringResource(Res.string.theme_summary),
+                        onClick = onNavigateTheme,
+                    )
+                    ArrowPreference(
                         title = stringResource(Res.string.general),
                         summary = stringResource(Res.string.settings_section_general_summary),
                         onClick = { onNavigateCategory(SettingsCategories.GENERAL) },
-                    )
+)
                 }
             }
         }

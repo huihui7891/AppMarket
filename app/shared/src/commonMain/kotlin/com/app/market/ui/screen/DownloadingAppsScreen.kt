@@ -42,6 +42,7 @@ import com.app.market.resources.download_finished
 import com.app.market.resources.download_paused
 import com.app.market.resources.download_ready
 import com.app.market.resources.downloading_apps
+import com.app.market.resources.download_queue_title
 import com.app.market.resources.downloading_apps_empty
 import com.app.market.resources.downloading_short
 import com.app.market.resources.installing_short
@@ -102,7 +103,7 @@ fun DownloadingAppsScreen(
             if (entries.isEmpty()) {
                 item(key = "empty") {
                     Box(
-                        modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
+                        modifier = Modifier.fillParentMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -164,7 +165,7 @@ fun DownloadingAppsScreen(
     }
     if (onBack != null) {
         MarketScaffold(
-            title = stringResource(Res.string.downloading_apps),
+            title = stringResource(Res.string.download_queue_title),
             onBack = onBack,
         ) { innerPadding, backdropModifier, scrollBehavior ->
             listContent(
@@ -176,7 +177,7 @@ fun DownloadingAppsScreen(
         }
     } else {
         MainTabScaffold(
-            title = stringResource(Res.string.downloading_apps),
+            title = stringResource(Res.string.download_queue_title),
         ) { topPadding, backdropModifier, scrollBehavior ->
             listContent(topPadding, bottomPadding, backdropModifier, scrollBehavior)
         }

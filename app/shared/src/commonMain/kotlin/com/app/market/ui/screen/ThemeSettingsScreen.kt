@@ -29,6 +29,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.domain.model.preference.HomePage
+import com.app.market.resources.home_page
+import com.app.market.resources.home_page_apps
+import com.app.market.resources.home_page_downloads
+import com.app.market.resources.home_page_games
+import com.app.market.resources.home_page_settings
+import com.app.market.resources.home_page_summary
+import com.app.market.resources.theme_section_startup
 import com.app.market.domain.model.theme.BottomBarTab
 import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.model.theme.ThemeColorSource
@@ -97,6 +105,7 @@ import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -112,10 +121,13 @@ fun ThemeSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val hiddenTabs by viewModel.hiddenTabs.collectAsStateWithLifecycle()
+    val homePage by viewModel.homePage.collectAsStateWithLifecycle()
     ThemeSettingsContent(
         state = state,
         onBack = onBack,
         hiddenTabs = hiddenTabs,
+        homePage = homePage,
+        onHomePageChange = viewModel::setHomePage,
         onEnableBlur = viewModel::setEnableBlur,
         onEnableFloatingBottomBar = viewModel::setEnableFloatingBottomBar,
         onEnableFloatingBottomBarBlur = viewModel::setEnableFloatingBottomBarBlur,
@@ -150,6 +162,8 @@ private fun ThemeSettingsContent(
     state: ThemeSettingsUiState,
     onBack: () -> Unit,
     hiddenTabs: Set<String>,
+    homePage: HomePage,
+    onHomePageChange: (HomePage) -> Unit,
     onEnableBlur: (Boolean) -> Unit,
     onEnableFloatingBottomBar: (Boolean) -> Unit,
     onEnableFloatingBottomBarBlur: (Boolean) -> Unit,
@@ -191,10 +205,31 @@ private fun ThemeSettingsContent(
                 bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
             ),
         ) {
+            item(key = "section-startup") {
+                SectionTitle(
+                    text = stringResource(Res.string.theme_section_startup),
+                    topPadding = 0.dp,
+                )
+            }
+            item(key = "home-page") {
+                val homePageOptions = HomePage.entries
+                    .filterNot { it.barTabKey() in hiddenTabs }
+                CardSegmentContainer(isFirst = true, isLast = true, horizontalPadding = 0.dp) {
+                    WindowDropdownPreference(
+                        items = homePageOptions.map { stringResource(it.labelRes) },
+                        selectedIndex = homePageOptions.indexOf(homePage).coerceAtLeast(0),
+                        title = stringResource(Res.string.home_page),
+                        summary = stringResource(Res.string.home_page_summary),
+                        onSelectedIndexChange = { index ->
+                            onHomePageChange(homePageOptions[index])
+                        },
+                    )
+                }
+            }
             item(key = "section-appearance") {
                 SectionTitle(
                     text = stringResource(Res.string.theme_section_appearance),
-                    topPadding = 0.dp,
+                    topPadding = 20.dp,
                 )
             }
             val monetEnabled = state.colorSource != ThemeColorSource.DEFAULT
@@ -489,3 +524,26 @@ private fun PaletteDots(modifier: Modifier = Modifier) {
         }
     }
 }
+
+
+/** 首页候选项与底栏页签的对应关系；null 表示该页签不可被隐藏（如设置）。 */
+internal fun HomePage.barTabKey(): String? = when (this) {
+    HomePage.TODAY -> BottomBarTab.TODAY.key
+    HomePage.GAMES -> BottomBarTab.GAMES.key
+    HomePage.APPS -> BottomBarTab.APPS.key
+    HomePage.UPDATES -> BottomBarTab.UPDATES.key
+    HomePage.SEARCH -> BottomBarTab.SEARCH.key
+    HomePage.DOWNLOADS -> BottomBarTab.DOWNLOADS.key
+    HomePage.SETTINGS -> null
+}
+
+internal val HomePage.labelRes
+    get() = when (this) {
+        HomePage.TODAY -> Res.string.nav_today
+        HomePage.GAMES -> Res.string.home_page_games
+        HomePage.APPS -> Res.string.home_page_apps
+        HomePage.UPDATES -> Res.string.nav_updates
+        HomePage.SEARCH -> Res.string.nav_search
+        HomePage.DOWNLOADS -> Res.string.home_page_downloads
+        HomePage.SETTINGS -> Res.string.home_page_settings
+    }
