@@ -386,6 +386,11 @@ private fun AboutContent(
                             summary = "github.com/YXBwbWFya2V0/AppMarket",
                             onClick = { onOpenUrl("https://github.com/YXBwbWFya2V0/AppMarket") },
                         )
+                        ArrowPreference(
+                            title = "Clash Meta (mihomo)",
+                            summary = "内置 Clash 内核\ngithub.com/MetaCubeX/mihomo",
+                            onClick = { onOpenUrl("https://github.com/MetaCubeX/mihomo") },
+                        )
                     }
                     SectionTitle(text = stringResource(Res.string.about_open_source_licenses))
                     Card(

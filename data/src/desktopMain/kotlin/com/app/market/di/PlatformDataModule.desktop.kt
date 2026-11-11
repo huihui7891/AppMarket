@@ -49,6 +49,9 @@ internal actual val platformDataModule: Module = module {
     single<FdroidIndexCache> { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid"), get(), get()) }
 
     single { createHttpClient() }
+    single<com.app.market.domain.repository.ClashCoreController> {
+        com.app.market.data.clash.DesktopClashCoreController()
+    }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::DesktopThemePlatformPreferences) { bind<ThemePlatformPreferences>() }
     singleOf(::DesktopDeviceDefaultsDataSource) { bind<DeviceDefaultsDataSource>() }

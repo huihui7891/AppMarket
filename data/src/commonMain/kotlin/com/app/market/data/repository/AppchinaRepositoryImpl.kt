@@ -1,5 +1,8 @@
 package com.app.market.data.repository
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Semaphore
 import com.app.market.data.remote.appchina.AppchinaApi
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.market.AppComments
@@ -13,7 +16,6 @@ import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.model.update.ManualUpdateStatus
 import com.app.market.domain.repository.AppchinaRepository
 import com.app.market.domain.repository.InstalledPackagesRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -51,19 +53,45 @@ internal class AppchinaRepositoryImpl(
         val installed = installedPackages.installed()
             .filter { it.packageName.isNotBlank() && it.versionCode > 0L }
         if (installed.isEmpty()) return@withContext emptyList()
-        val results = parallel(installed) { local ->
-            val found = latestFor(local.packageName) ?: return@parallel null
-            if (found.versionCode > local.versionCode) {
-                val latest = enrich(found)
-                latest.takeIf { it.versionCode > local.versionCode }?.copy(
-                    installedVersionCode = local.versionCode,
-                    installedVersionName = local.versionName,
-                    installedSplits = local.splits,
-                    isSystemApp = local.isSystemApp,
-                )
-            } else {
-                null
-            }
+        // 应用汇没有批量更新接口，只能按包名逐个请求。已装应用常有三四百个，
+        // 按批（chunked）跑等于把总耗时摊成 N/并发 倍，必然顶超时 —— 表现就是「永远超时、一个都不出」。
+        // 改成：全部并发（信号量限流 24）+ 8 秒软预算。超预算的条目按「无更新」跳过，
+        // 保住已查到的结果，而不是整轮失败。
+        val deadline = kotlin.time.Clock.System.now().toEpochMilliseconds() + CheckBudgetMillis
+        val gate = Semaphore(CheckConcurrency)
+        val results: List<Result<MarketAppInfo?>> = coroutineScope {
+            installed.map { local ->
+                async {
+                    if (kotlin.time.Clock.System.now().toEpochMilliseconds() > deadline) {
+                        return@async Result.success(null)
+                    }
+                    gate.withPermit {
+                        try {
+                            if (kotlin.time.Clock.System.now().toEpochMilliseconds() > deadline) {
+                                return@withPermit Result.success(null)
+                            }
+                            val found = latestFor(local.packageName)
+                            if (found == null || found.versionCode <= local.versionCode) {
+                                Result.success(null)
+                            } else {
+                                val latest = enrich(found)
+                                Result.success(
+                                    latest.takeIf { it.versionCode > local.versionCode }?.copy(
+                                        installedVersionCode = local.versionCode,
+                                        installedVersionName = local.versionName,
+                                        installedSplits = local.splits,
+                                        isSystemApp = local.isSystemApp,
+                                    ),
+                                )
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Result.failure(error)
+                        }
+                    }
+                }
+            }.map { it.await() }
         }
         if (results.isNotEmpty() && results.none { it.isSuccess }) results.first().getOrThrow()
         results.mapNotNull { it.getOrNull() }
@@ -104,7 +132,7 @@ internal class AppchinaRepositoryImpl(
         }
 
     private suspend fun <T, R> parallel(items: List<T>, block: suspend (T) -> R): List<Result<R>> = coroutineScope {
-        items.chunked(4).flatMap { batch ->
+        items.chunked(8).flatMap { batch ->
             batch.map { item ->
                 async {
                     try {
@@ -119,3 +147,9 @@ internal class AppchinaRepositoryImpl(
         }
     }
 }
+
+/** 一轮更新检查的软预算：超出后剩余条目按「无更新」跳过，避免整轮超时。 */
+private const val CheckBudgetMillis = 8_000L
+
+/** 并发请求数：应用汇是单包名查询，靠并发把总量压进预算。 */
+private const val CheckConcurrency = 24

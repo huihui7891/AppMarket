@@ -57,6 +57,12 @@ internal class UpdatePreferencesRepositoryImpl(
     override val showPromotions: StateFlow<Boolean> = _showPromotions.asStateFlow()
     private val _detectClipboardLinks = MutableStateFlow(UpdatePreferenceKeys.DetectClipboardLinks.default)
     override val detectClipboardLinks: StateFlow<Boolean> = _detectClipboardLinks.asStateFlow()
+    private val _exactSearch = MutableStateFlow(UpdatePreferenceKeys.ExactSearch.default)
+    override val exactSearch: StateFlow<Boolean> = _exactSearch.asStateFlow()
+    private val _logEnabled = MutableStateFlow(UpdatePreferenceKeys.LogEnabled.default)
+    override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
+    private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
+    override val autoDeletePackage: StateFlow<Boolean> = _autoDeletePackage.asStateFlow()
     private val _stripAppNameSubtitle = MutableStateFlow(false)
     override val stripAppNameSubtitle: StateFlow<Boolean> = _stripAppNameSubtitle.asStateFlow()
 
@@ -80,6 +86,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val showUpdateSource: StateFlow<Boolean> = _showUpdateSource.asStateFlow()
     private val _checkTimeoutSeconds = MutableStateFlow(DEFAULT_CHECK_TIMEOUT_SECONDS)
     override val checkTimeoutSeconds: StateFlow<Int> = _checkTimeoutSeconds.asStateFlow()
+    private val _updateSourcePriority = MutableStateFlow(emptyList<AppSource>())
+    override val updateSourcePriority: StateFlow<List<AppSource>> = _updateSourcePriority.asStateFlow()
     private val _permanentIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = _permanentIgnores.asStateFlow()
     private val _onceIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
@@ -100,6 +108,15 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("showPromotions", preferences.observe(UpdatePreferenceKeys.ShowPromotions)) { _showPromotions.value = it },
             observe("detectClipboardLinks", preferences.observe(UpdatePreferenceKeys.DetectClipboardLinks)) {
                 _detectClipboardLinks.value = it
+            },
+            observe("exactSearch", preferences.observe(UpdatePreferenceKeys.ExactSearch)) {
+                _exactSearch.value = it
+            },
+            observe("logEnabled", preferences.observe(UpdatePreferenceKeys.LogEnabled)) {
+                _logEnabled.value = it
+            },
+            observe("autoDeletePackage", preferences.observe(UpdatePreferenceKeys.AutoDeletePackage)) {
+                _autoDeletePackage.value = it
             },
             observe("stripAppNameSubtitle", preferences.observe(UpdatePreferenceKeys.StripAppNameSubtitle)) {
                 _stripAppNameSubtitle.value = it
@@ -131,6 +148,13 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("updateSource", preferences.observe(UpdatePreferenceKeys.UpdateSource)) {
                 _updateSource.value = if (it == "all") null else AppSource.fromToken(it) ?: AppSource.DefaultUpdateSource
+            },
+            observe("updateSourcePriority", preferences.observe(UpdatePreferenceKeys.UpdateSourcePriority)) {
+                // 优先级是有序列表：按逗号顺序逐 token 解析。AppSource.parse 是
+                // 「多选取第一个」语义且返回 Set，会丢顺序，不能用在这里。
+                _updateSourcePriority.value = it?.split(',')
+                    ?.mapNotNull { token -> AppSource.fromToken(token.trim()) }
+                    ?: emptyList()
             },
             observe("showUpdateSource", preferences.observe(UpdatePreferenceKeys.ShowUpdateSource)) {
                 _showUpdateSource.value = it
@@ -252,6 +276,15 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setDetectClipboardLinks(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.DetectClipboardLinks, value)
 
+    override suspend fun setExactSearch(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.ExactSearch, value)
+
+    override suspend fun setLogEnabled(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.LogEnabled, value)
+
+    override suspend fun setAutoDeletePackage(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.AutoDeletePackage, value)
+
     override suspend fun lastClipboardLink(): String =
         preferences.read(UpdatePreferenceKeys.LastClipboardLink).orEmpty()
 
@@ -286,6 +319,9 @@ internal class UpdatePreferencesRepositoryImpl(
         preferences.put(UpdatePreferenceKeys.UpdateSource, value?.token ?: "all")
     override suspend fun setShowUpdateSource(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.ShowUpdateSource, value)
+    override suspend fun setUpdateSourcePriority(value: List<AppSource>) =
+        // 保序写入：优先级次序即列表顺序，不能经 Set（AppSource.serialize）中转
+        preferences.put(UpdatePreferenceKeys.UpdateSourcePriority, value.joinToString(",") { it.token })
 
     override suspend fun setCheckTimeoutSeconds(value: Int) =
         preferences.put(

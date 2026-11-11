@@ -61,6 +61,7 @@ import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
+import org.koin.core.qualifier.named
 
 internal actual val platformDataModule: Module = module {
     // F-Droid 三个镜像各自的索引缓存；缺失会导致 Koin 启动时解析不到 FdroidIndexCache 而闪退
@@ -70,7 +71,11 @@ internal actual val platformDataModule: Module = module {
     single<FdroidIndexCache>(named("izzy")) { JvmFdroidIndexCache(File(get<Context>().cacheDir, "izzyondroid"), get(), IzzyApiConfig) }
     single<FdroidIndexCache> { JvmFdroidIndexCache(File(get<Context>().cacheDir, "fdroid"), get(), get()) }
 
-    single { createAndroidHttpClient() }
+    single { createAndroidHttpClient(get()) }
+    // 内置 Clash 内核：延迟取 client，避免与全局 client 形成依赖环
+    single<com.app.market.domain.repository.ClashCoreController> {
+        com.app.market.data.clash.AndroidClashCoreController(get(), { get() })
+    }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::AndroidThemePlatformPreferences) { bind<ThemePlatformPreferences>() }
     singleOf(::AndroidDeviceDefaultsDataSource) { bind<DeviceDefaultsDataSource>() }

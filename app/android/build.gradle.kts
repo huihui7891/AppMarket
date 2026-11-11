@@ -100,6 +100,8 @@ android {
     packaging {
         jniLibs {
             excludes += "lib/*/libandroidx.graphics.path.so"
+            // 内置 Clash 内核（libmihomo.so）需要被解压到 nativeLibraryDir 才能执行
+            useLegacyPackaging = true
         }
         resources {
             excludes += arrayOf(

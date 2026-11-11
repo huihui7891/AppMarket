@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.exception.InstalledPackagesUnavailableException
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
@@ -102,6 +103,7 @@ class UpdatesViewModel(
     val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
     val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
     val updateSource: StateFlow<AppSource?> = prefs.updateSource
+    val updateSourcePriority: StateFlow<List<AppSource>> = prefs.updateSourcePriority
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
     val showAppComments: StateFlow<Boolean> = prefs.showAppComments
@@ -110,6 +112,12 @@ class UpdatesViewModel(
 
     /** 进入应用时识别剪贴板中的商店链接。 */
     val detectClipboardLinks: StateFlow<Boolean> = prefs.detectClipboardLinks
+    /** 精确搜索：只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
+    val exactSearch: StateFlow<Boolean> = prefs.exactSearch
+    /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
+    val logEnabled: StateFlow<Boolean> = prefs.logEnabled
+    /** 安装成功后自动删除已保存的安装包。 */
+    val autoDeletePackage: StateFlow<Boolean> = prefs.autoDeletePackage
 
     // 全局应用名精简开关；App 根部经 CompositionLocal 下发，这里仅供设置页读写。
     val stripAppNameSubtitle: StateFlow<Boolean> = prefs.stripAppNameSubtitle
@@ -131,6 +139,8 @@ class UpdatesViewModel(
     private val pendingDownloads = mutableSetOf<String>()
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
+    /** 「全部」模式下最近一次分源检查结果；优先级变更时据此重合并，无需重新联网。 */
+    private var latestPerSourceResults: Map<AppSource, List<MarketAppInfo>> = emptyMap()
     /** 检查更新过程中收到安装完成事件的「包名 → 已装版本号」，用于剔除被来源结果重新带回来的条目。 */
     private val installedDuringCheck = mutableMapOf<String, Long>()
     /** 本轮检查因超时被跳过的来源；UI 消费后调 [clearSkippedSources] 复位。 */
@@ -161,10 +171,8 @@ class UpdatesViewModel(
         viewModelScope.launch {
             packages.changes.collect { change ->
                 val installedVersion = change.installedVersionCode ?: return@collect
+                AppLog.log("PackageChange: ${change.packageName} installedVersionCode=$installedVersion")
                 // 检查更新进行中时，来源结果会整体覆盖 all，把刚装好的项又带回来；
-                // 登记已装版本，写入时统一剔除。
-                installedDuringCheck[change.packageName] = installedVersion
-                // 检查更新进行中时，来源结果会整体覆盖 all，把刚装好的项带回来；
                 // 登记已装版本，写入时统一剔除。
                 installedDuringCheck[change.packageName] = installedVersion
                 _raw.update {
@@ -189,6 +197,22 @@ class UpdatesViewModel(
                 if (initialCheckStarted) runCheck()
             }
         }
+        viewModelScope.launch {
+            var activePriority = prefs.updateSourcePriority.value
+            prefs.updateSourcePriority.collect { nextPriority ->
+                if (nextPriority == activePriority) return@collect
+                activePriority = nextPriority
+                // 优先级只决定「同一应用多来源都有更新」时的展示归属：
+                // 对最近一次分源结果直接重合并，不用重新联网
+                val perSource = latestPerSourceResults
+                if (perSource.isNotEmpty()) {
+                    val merged = mergeByPriority(perSource.values.flatten(), nextPriority)
+                    _raw.update {
+                        it.copy(all = dropAlreadyInstalled(preserveKnownDeltaSizes(it.all, orderByPriority(merged))))
+                    }
+                }
+            }
+        }
     }
 
     fun setShowSystemUpdates(value: Boolean) = persist { prefs.setShowSystemUpdates(value) }
@@ -199,6 +223,9 @@ class UpdatesViewModel(
     fun setShowSameDeveloper(value: Boolean) = persist { prefs.setShowSameDeveloper(value) }
     fun setShowPromotions(value: Boolean) = persist { prefs.setShowPromotions(value) }
     fun setDetectClipboardLinks(value: Boolean) = persist { prefs.setDetectClipboardLinks(value) }
+    fun setExactSearch(value: Boolean) = persist { prefs.setExactSearch(value) }
+    fun setLogEnabled(value: Boolean) = persist { prefs.setLogEnabled(value) }
+    fun setAutoDeletePackage(value: Boolean) = persist { prefs.setAutoDeletePackage(value) }
     fun setStripAppNameSubtitle(value: Boolean) = persist { prefs.setStripAppNameSubtitle(value) }
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
 
@@ -221,6 +248,7 @@ class UpdatesViewModel(
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
     fun setCommentSource(value: AppSource?) = persist { prefs.setCommentSource(value) }
     fun setUpdateSource(value: AppSource?) = persist { prefs.setUpdateSource(value) }
+    fun setUpdateSourcePriority(value: List<AppSource>) = persist { prefs.setUpdateSourcePriority(value) }
     /** 更新页卡片来源角标（更新来源为「全部」时显示）。 */
     val showUpdateSource: StateFlow<Boolean> = prefs.showUpdateSource
     fun setShowUpdateSource(value: Boolean) = persist { prefs.setShowUpdateSource(value) }
@@ -258,32 +286,43 @@ class UpdatesViewModel(
                     coroutineScope {
                         pendingSources.forEach { source ->
                             launch {
+                                // 「完成」和「超时」必须分开记：collect 正常结束但结果为空，
+                                // 或者来源自己抛异常，都不该显示成「检查超时」。
+                                var completed = false
                                 try {
                                     // 卡住的来源（lsposed / GitHub / GitLab 等自建源常见）不能拖住整体：
                                     // 超时即视为该源失败，进度条推进，最后统一提示哪几个源跳过了。
                                     withTimeoutOrNull(checkTimeoutMillis()) {
                                     sources.checkUpdatesFlow(source).collect { updates ->
                                         perSourceResults[source] = updates
-                                        val merged = mergeHighestVersion(perSourceResults.values.flatten())
+                                        latestPerSourceResults = perSourceResults.toMap()
+                                        val merged = mergeByPriority(
+                                            perSourceResults.values.flatten(),
+                                            prefs.updateSourcePriority.value,
+                                        )
                                         latestLiveUpdates = merged
                                         _raw.update { current ->
                                             current.copy(
-                                                all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, merged)),
+                                                all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(merged))),
                                                 appListPermissionRequired = false,
                                             )
                                         }
                                     }
+                                    completed = true
                                     succeededSources++
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: InstalledPackagesUnavailableException) {
                                     throw e
-                                } catch (_: Throwable) {
+                                } catch (e: Throwable) {
                                     // 单个来源检查失败（网络/协议）不阻断其他来源
+                                    com.app.market.domain.diagnostic.AppLog.log(
+                                        "UpdateCheck[$source] failed: ${e::class.simpleName}: ${e.message}",
+                                    )
                                 } finally {
-                                    // 该来源跑完（成功或失败/超时）即推进进度条
-                                    if (perSourceResults[source] == null) {
+                                    // 只有真正没跑完（超时）才计入「跳过」，空结果不算
+                                    if (!completed && perSourceResults[source] == null) {
                                         synchronized(timedOut) { timedOut.add(source) }
                                     }
                                     _raw.update { current ->
@@ -298,20 +337,22 @@ class UpdatesViewModel(
                     }
                 } else {
                     _raw.update { it.copy(checkTotal = 1, checkDone = 0) }
+                    var completed = false
                     try {
                         withTimeoutOrNull(checkTimeoutMillis()) {
                         sources.checkUpdatesFlow(selectedSource).collect { updates ->
                             latestLiveUpdates = updates
                             _raw.update { current ->
                                 current.copy(
-                                    all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, updates)),
+                                    all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(updates))),
                                     appListPermissionRequired = false,
                                 )
                             }
                         }
+                        completed = true
                         }
                     } finally {
-                        if (latestLiveUpdates == null) {
+                        if (!completed && latestLiveUpdates == null) {
                             synchronized(timedOut) { timedOut.add(selectedSource) }
                         }
                         _raw.update { current ->
@@ -320,18 +361,22 @@ class UpdatesViewModel(
                     }
                 }
                 val finalUpdates = latestLiveUpdates ?: _raw.value.all
+                // 列表顺序按「更新来源优先级」排：优先级高的来源排前面，同来源内按显示名。
+                // mergeByPriority 只负责同包名去重（保留优先级最高那条），不负责排序，
+                // 之前列表顺序完全取决于各来源检查完成的先后，看起来是乱的。
+                val orderedUpdates = orderByPriority(finalUpdates)
                 _raw.update {
                     it.copy(
                         loading = false,
                         checkFailed = false,
                         appListPermissionRequired = false,
-                        all = finalUpdates,
+                        all = orderedUpdates,
                     )
                 }
                 // 空结果不覆盖缓存：市场接口偶发返回空时保住暖启动列表（已装上的行会在对账时被剔除），
                 // 避免一次静默的空响应把更新列表“洗没”且重启后依然为空
                 if ((selectedSource == AppSource.XIAOMI || selectedSource == null) && finalUpdates.isNotEmpty()) {
-                    prefs.saveCachedUpdates(finalUpdates)
+                    prefs.saveCachedUpdates(orderedUpdates)
                 }
                 // 有来源因超时被跳过：提示用户（不阻断其他来源的检查结果）
                 if (timedOut.isNotEmpty()) {
@@ -383,15 +428,48 @@ class UpdatesViewModel(
     fun downloadAll(apps: List<MarketAppInfo>) {
         apps.forEach(::download)
     }
-    /** 全部来源合并：同一应用取版本最高的一条（版本名优先，无法比较时回退 versionCode；下载元数据随胜出来源）。 */
-    private fun mergeHighestVersion(apps: List<MarketAppInfo>): List<MarketAppInfo> =
-        apps.groupBy(MarketAppInfo::packageName)
+    /** 全部来源合并：同一应用多个来源都有更新时，优先级列表里排更前的来源胜出展示；
+     *  未列入优先级的来源排在已列入的之后（保持 [AppSource.UpdateSourceOptions] 默认顺序），
+     *  同来源/同序时才回退版本比较。 */
+    private fun mergeByPriority(apps: List<MarketAppInfo>, priority: List<AppSource>): List<MarketAppInfo> {
+        fun rank(source: AppSource): Int {
+            val index = priority.indexOf(source)
+            if (index >= 0) return index
+            val default = AppSource.UpdateSourceOptions.indexOf(source)
+            return priority.size + if (default >= 0) default else AppSource.UpdateSourceOptions.size
+        }
+        return apps.groupBy(MarketAppInfo::packageName)
             .mapNotNull { (_, group) ->
-                group.maxWithOrNull(Comparator { a, b ->
+                group.minWithOrNull(Comparator { a, b ->
+                    val byRank = rank(a.source).compareTo(rank(b.source))
+                    if (byRank != 0) return@Comparator byRank
                     val byName = compareVersionNames(a.versionName, b.versionName)
-                    if (byName != null && byName != 0) byName else a.versionCode.compareTo(b.versionCode)
+                    if (byName != null && byName != 0) -byName else b.versionCode.compareTo(a.versionCode)
                 })
             }
+    }
+
+    /** 来源在「更新来源优先级」里的名次：越小越靠前；不在自定义优先级里的排在后面。 */
+    private fun sourceRank(source: AppSource): Int {
+        val priority = prefs.updateSourcePriority.value
+        val index = priority.indexOf(source)
+        if (index >= 0) return index
+        val default = AppSource.UpdateSourceOptions.indexOf(source)
+        return priority.size + if (default >= 0) default else AppSource.UpdateSourceOptions.size
+    }
+
+    /**
+     * 按「更新来源优先级」实时排序。
+     *
+     * 每个来源的检查结果一到就对整张表重排，而不是等所有来源跑完再排一次 ——
+     * 后者会让列表在检查过程中一直是乱的，最后又整体跳一下。
+     */
+    private fun orderByPriority(apps: List<MarketAppInfo>): List<MarketAppInfo> =
+        apps.sortedWith(
+            compareBy<MarketAppInfo> { sourceRank(it.source) }
+                .thenBy { it.displayName.lowercase() }
+                .thenBy { it.packageName },
+        )
 
     /** 版本名数字化分段：「2.1.13.5」→ [2,1,13,5]；无法解析返回 null。 */
     private fun versionNameSegments(name: String): List<Long>? {
@@ -498,8 +576,13 @@ class UpdatesViewModel(
                 // 市场脏数据防护：版本名低于本机已装的「更新」直接剔除（versionCode 跨源不可比，
                 // 会出现 code 更大但版本名更旧的假更新，如 2.1.13.5 → 2.1.0）
                 val installedName = app.installedVersionName
-                installedName.isNotBlank() &&
+                val nameOlder = installedName.isNotBlank() &&
                         (compareVersionNames(app.versionName, installedName) ?: 0) < 0
+                // 同版本名但已装版本号 ≥ 目标版本号：同样剔除（如智能助理 25.41.85.00-1015，已装 ≥ 商店版）
+                val codeNotNewer = app.installedVersionCode > 0L &&
+                        app.versionCode > 0L &&
+                        app.installedVersionCode >= app.versionCode
+                nameOlder || codeNotNewer
             }
             .filterNot { app ->
                 permanent.any { it.packageName == app.packageName } ||

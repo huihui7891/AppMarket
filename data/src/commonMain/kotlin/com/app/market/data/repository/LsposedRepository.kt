@@ -105,7 +105,17 @@ internal class LsposedRepository(
         val modules = packages.filter { it.packageName in repositoryPackages }
         if (modules.isEmpty()) return emptyList()
         val results = parallel(modules) { local ->
-            val app = resolve(local.packageName, refresh = true)?.detail?.app ?: return@parallel null
+            // 不要强制 refresh：resolve() 会下载整个模块 APK 才能读出 versionCode，
+            // 强制刷新等于每次更新检查都把所有已装模块的 APK 重下一遍 —— 必然超时。
+            // 走缓存（TTL 内）后，第二次起几乎瞬时完成。
+            //
+            // 更进一步：先用仓库 JSON 里的 release tag 做廉价预筛。
+            // tag 里能解析出版本号且明显不比已装版本新时，直接判定「无更新」，
+            // 这一次 APK 下载就省掉了 —— 这是把 LSPosed 检查从「几分钟」拉回「几秒」的关键。
+            val module = api.module(local.packageName) ?: return@parallel null
+            val release = module.latestStableRelease() ?: return@parallel null
+            if (!releaseTagMayBeNewer(release.tagName, local.versionName)) return@parallel null
+            val app = resolve(local.packageName)?.detail?.app ?: return@parallel null
             app.takeIf { it.versionCode > local.versionCode }?.copy(
                 installedVersionCode = local.versionCode,
                 installedVersionName = local.versionName,
@@ -246,9 +256,35 @@ internal class LsposedRepository(
             "https://github.com/LSPosed.png?size=200"
         }
     }
+    /**
+     * 仓库 release 的 tag 是否可能比已安装版本新。
+     *
+     * 取模块详情要下载整个 APK 才能读出 versionCode，代价极高；而 release tag 通常就带版本号。
+     * 能解析出数字且不比本地新 → 直接判定无更新，省掉一次 APK 下载。
+     * 解析不出数字时保守放行（走完整校验），宁可慢也不漏报。
+     */
+    private fun releaseTagMayBeNewer(tagName: String, installedVersionName: String): Boolean {
+        val remote = versionSegments(tagName) ?: return true
+        val local = versionSegments(installedVersionName) ?: return true
+        for (index in 0 until maxOf(remote.size, local.size)) {
+            val a = remote.getOrElse(index) { 0L }
+            val b = local.getOrElse(index) { 0L }
+            if (a != b) return a > b
+        }
+        return false
+    }
+
+    /** 「v2.1.13-beta」→ [2, 1, 13]；没有数字或含超大数字返回 null。 */
+    private fun versionSegments(name: String): List<Long>? {
+        val runs = Regex("\\d+").findAll(name).map { it.value.toLongOrNull() }.toList()
+        if (runs.isEmpty() || runs.any { it == null }) return null
+        return runs.filterNotNull()
+    }
 
     private suspend fun <T, R> parallel(items: List<T>, block: suspend (T) -> R): List<Result<R>> = coroutineScope {
-        items.chunked(4).flatMap { batch ->
+        // 并发度 6：模块数量本来就不多，而每个任务可能要先下载 APK，
+        // 4 路串行分批会把总耗时拖成 N/4 倍，是 LSPosed 更新检查超时的另一半原因。
+        items.chunked(6).flatMap { batch ->
             batch.map { item ->
                 async {
                     try {
@@ -266,7 +302,15 @@ internal class LsposedRepository(
     private companion object {
         const val SITE = "https://modules.lsposed.org"
         const val PAGE_SIZE = 20
-        const val CACHE_TTL_MILLIS = 5 * 60_000L
+
+        /**
+         * 模块详情缓存时长。
+         *
+         * 取一次详情要下载整个 APK 才能读出 versionCode，代价很高；
+         * 原来的 5 分钟等于「每次更新检查都全部重下」。放宽到 30 分钟后，
+         * 同一会话内的重复检查（切页面、手动刷新）直接命中缓存。
+         */
+        const val CACHE_TTL_MILLIS = 30 * 60_000L
         val GITHUB_OWNER = Regex("^https://github\\.com/([A-Za-z0-9_.-]+)(?:/|$)")
     }
 }

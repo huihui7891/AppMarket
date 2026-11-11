@@ -1,5 +1,9 @@
 package com.app.market.ui.screen
 
+import com.app.market.ui.util.appSourceLetterColors
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.withStyle
+import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -108,6 +112,7 @@ import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.APP_MARKET_LABEL
+import com.app.market.ui.util.appSourceBrandBrush
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
@@ -317,24 +322,35 @@ private fun UpdatesCardList(
         }
         itemsIndexed(updates, key = { _, app -> app.packageName }) { index, app ->
             val packageName = app.packageName
-            val downloadState by remember(packageName) {
-                derivedStateOf { downloadStates.value[packageName] }
+            val downloadState by remember(packageName, app.versionCode) {
+                derivedStateOf {
+                    // 换源后旧来源的 DownloadState 仍按 packageName 留在 map 里，
+                    // 新来源同 packageName 但不同 versionCode 的条目不能 join 到旧进度，
+                    // 否则会误显示 100%（旧任务已完成的状态）。
+                    downloadStates.value[packageName]?.takeIf { it.versionCode == app.versionCode }
+                }
             }
             CardSegmentContainer(
                 isFirst = index == 0,
                 isLast = index == updates.lastIndex,
                 modifier = Modifier.animateItem(placementSpec = null),
                 horizontalPadding = 0.dp,
-                // 自更新走 AppMarket 品牌渐变；其余来源铺品牌色
-                containerBrush = if (app.appId == SELF_UPDATE_APP_ID) {
-                    appMarketBrandBrush(CardDefaults.defaultColors().color)
-                } else {
-                    null
+                // 自更新走 AppMarket 品牌渐变；Google Play 用图标四色渐变；其余来源铺单色品牌底
+                containerBrush = run {
+                    val base = CardDefaults.defaultColors().color
+                    if (app.appId == SELF_UPDATE_APP_ID) {
+                        appMarketBrandBrush(base)
+                    } else {
+                        appSourceBrandBrush(app.source, base)
+                    }
                 },
-                containerColor = if (app.appId == SELF_UPDATE_APP_ID) {
-                    null
-                } else {
-                    lerp(CardDefaults.defaultColors().color, appSourceBrandColor(app.source), 0.22f)
+                containerColor = run {
+                    val base = CardDefaults.defaultColors().color
+                    if (app.appId == SELF_UPDATE_APP_ID || appSourceBrandBrush(app.source, base) != null) {
+                        null
+                    } else {
+                        lerp(base, appSourceBrandColor(app.source), 0.22f)
+                    }
                 },
             ) {
                 UpdateItemRow(
@@ -411,7 +427,7 @@ private fun UpdateItemRow(
     showSource: Boolean = true,
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
-    val changeLog = app.changeLog.ifBlank { stringResource(Res.string.no_change_log) }
+    val changeLog = app.changeLog.toPlainStoreText().ifBlank { stringResource(Res.string.no_change_log) }
     // 折叠态把换行等空白压平成单行连续文字，避免首行只是「新增」之类的小标题
     val collapsedChangeLog = remember(changeLog) {
         changeLog.replace(WhitespaceRegex, " ").trim()
@@ -433,10 +449,47 @@ private fun UpdateItemRow(
         appSourceBrandColor(app.source)
     }
     val textMeasurer = rememberTextMeasurer()
-    val brandTextLayout = remember(brandText) {
+    // Google Play 的水印用 Play 图标那种四色连续渐变（蓝→绿→黄→红）的混色，
+    // 不是单色 —— 单色铺上去就是一团蓝，跟品牌识别对不上。
+    val dark = MiuixTheme.colorScheme.onBackground.luminance() > 0.5f
+    val letterColors = appSourceLetterColors(app.source, dark)
+    val isGooglePlay = app.appId != SELF_UPDATE_APP_ID && app.source == AppSource.GOOGLE
+    // 彩色（渐变/逐字母）比单色更容易被底色吃掉，透明度给得更高一档
+    val brandAlpha = if (isGooglePlay || letterColors != null) 0.30f else 0.14f
+    // Play 图标顶点色：蓝 → 绿 → 黄 → 红，横向连续过渡就是「混色」效果
+    val playGradient = if (isGooglePlay) {
+        Brush.horizontalGradient(
+            listOf(
+                Color(0xFF00C3FF),
+                Color(0xFF00E376),
+                Color(0xFFFFC900),
+                Color(0xFFFF3A44),
+            ).map { it.copy(alpha = brandAlpha) },
+        )
+    } else {
+        null
+    }
+    val brandTextLayout = remember(brandText, letterColors, playGradient) {
         if (brandText.isEmpty()) null
         else textMeasurer.measure(
-            text = AnnotatedString(brandText),
+            text = buildAnnotatedString {
+                when {
+                    playGradient != null -> withStyle(SpanStyle(brush = playGradient)) {
+                        append(brandText)
+                    }
+                    letterColors != null -> brandText.forEachIndexed { index, ch ->
+                        withStyle(
+                            SpanStyle(
+                                color = letterColors.getOrElse(index) { letterColors[0] }
+                                    .copy(alpha = brandAlpha),
+                            ),
+                        ) {
+                            append(ch)
+                        }
+                    }
+                    else -> append(brandText)
+                }
+            },
             style = TextStyle(
                 fontWeight = FontWeight.Black,
                 fontSize = 40.sp,
@@ -459,7 +512,12 @@ private fun UpdateItemRow(
         ) {
             drawText(
                 textLayoutResult = brandTextLayout,
-                color = brandColor.copy(alpha = 0.14f),
+                // 渐变/逐字母配色时颜色已经写进 AnnotatedString，这里让 drawText 用文字自带的颜色
+                color = if (playGradient != null || letterColors != null) {
+                    androidx.compose.ui.graphics.Color.Unspecified
+                } else {
+                    brandColor.copy(alpha = 0.14f)
+                },
                 topLeft = Offset(
                     x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
                     y = size.height - brandTextLayout.size.height - 4.dp.toPx(),

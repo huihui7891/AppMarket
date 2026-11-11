@@ -141,14 +141,22 @@ fun App(
             ThemeColorSpec.SPEC_2025 -> MiuixColorSpec.Spec2025
         }
         when (themeColorSource) {
+            // 只有显式选了「取色（Monet）」才跟随壁纸。
+            // 之前 CUSTOM 也走 monetMode，结果一打开就在用壁纸取色 —— 品牌色被系统调色板盖掉了。
+            ThemeColorSource.MONET -> ThemeController(
+                colorSchemeMode = monetMode,
+                paletteStyle = paletteStyle,
+                colorSpec = colorSpec,
+            )
+
             ThemeColorSource.DEFAULT -> ThemeController(
                 colorSchemeMode = darkMode,
                 paletteStyle = paletteStyle,
                 colorSpec = colorSpec,
             )
 
-            else -> ThemeController(
-                colorSchemeMode = monetMode,
+            ThemeColorSource.CUSTOM -> ThemeController(
+                colorSchemeMode = darkMode,
                 keyColor = Color(themeSeedColor ?: DEFAULT_SEED_COLOR),
                 paletteStyle = paletteStyle,
                 colorSpec = colorSpec,
@@ -163,8 +171,33 @@ fun App(
         ColorSchemeMode.System, ColorSchemeMode.MonetSystem -> systemDark
     }
     val baseColors = controller.currentColors()
+    // 品牌色：直接取自 Google Play 图标的四色（蓝 #4285F4 / 绿 #34A853 / 黄 #FBBC05 / 红 #EA4335）。
+    // 只在这里钉死主色与次色，其余明暗层级仍由色彩算法推导，保证可读性。
+    val brandColors = if (themeColorSource == ThemeColorSource.CUSTOM) {
+        if (themeIsDark) {
+            baseColors.copy(
+                primary = Color(BrandBlueDark),
+                onPrimary = Color(BrandBlueOnDark),
+                primaryVariant = Color(BrandBlueDarkVariant),
+                onPrimaryVariant = Color(BrandBlueOnDark),
+                secondary = Color(BrandGreenDark),
+                onSecondary = Color(BrandGreenOnDark),
+            )
+        } else {
+            baseColors.copy(
+                primary = Color(BrandBlue),
+                onPrimary = Color.White,
+                primaryVariant = Color(BrandBlueDeep),
+                onPrimaryVariant = Color.White,
+                secondary = Color(BrandGreen),
+                onSecondary = Color.White,
+            )
+        }
+    } else {
+        baseColors
+    }
     val themeColors = if (amoledDark && themeIsDark) {
-        baseColors.copy(
+        brandColors.copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainer = Color.Black,
@@ -285,4 +318,17 @@ private fun UnknownSourcesPermissionDialog(
     }
 }
 
-private const val DEFAULT_SEED_COLOR = 0xFF5B7CFFL
+private const val DEFAULT_SEED_COLOR = 0xFF4285F4L
+
+// ---- Google Play 品牌四色（从图标像素直接取样） ----
+// 蓝 #4285F4 / 绿 #34A853 / 黄 #FBBC05 / 红 #EA4335
+private const val BrandBlue = 0xFF4285F4L
+private const val BrandBlueDeep = 0xFF3367D6L
+private const val BrandGreen = 0xFF34A853L
+
+// 暗色模式下用品牌色的高亮变体 + 深色前景区，避免亮蓝配白字对比度不足
+private const val BrandBlueDark = 0xFF8AB4F8L
+private const val BrandBlueDarkVariant = 0xFFAECBFAL
+private const val BrandBlueOnDark = 0xFF062E6FL
+private const val BrandGreenDark = 0xFF81C995L
+private const val BrandGreenOnDark = 0xFF0B3D1EL

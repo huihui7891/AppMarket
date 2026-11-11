@@ -111,7 +111,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private const val DEFAULT_SEED_COLOR = 0xFF5B7CFFL
+private const val DEFAULT_SEED_COLOR = 0xFF4285F4L
 
 @Composable
 fun ThemeSettingsScreen(

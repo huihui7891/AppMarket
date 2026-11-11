@@ -1,9 +1,13 @@
 package com.app.market.ui.screen
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,7 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
@@ -96,21 +102,30 @@ import com.app.market.resources.update_history
 import com.app.market.resources.update_history_summary
 import com.app.market.resources.update_source
 import com.app.market.resources.update_source_all
+import com.app.market.resources.update_source_priority
+import com.app.market.resources.update_source_priority_summary
 import com.app.market.resources.update_source_summary
 import com.app.market.resources.xiaomi_island_optimization
 import com.app.market.resources.xiaomi_island_optimization_summary
+import com.app.market.resources.proxy_setting
+import com.app.market.resources.proxy_setting_summary
 import com.app.market.ui.component.GitHubLoginDialog
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
+import com.app.market.ui.component.UpdateSourcePriorityPicker
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.viewmodel.InstallerSettingsViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -139,6 +154,7 @@ fun SettingsCategoryScreen(
     onNavigateDeviceProfile: () -> Unit,
     onNavigateTheme: () -> Unit,
     onNavigateAbout: () -> Unit,
+    onNavigateProxy: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val releaseToken = koinInject<ReleaseTokenRepository>()
@@ -160,6 +176,8 @@ fun SettingsCategoryScreen(
     val showPromotions by updatesViewModel.showPromotions.collectAsStateWithLifecycle()
     val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
     val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
+    val exactSearch by updatesViewModel.exactSearch.collectAsStateWithLifecycle()
+    val logEnabled by updatesViewModel.logEnabled.collectAsStateWithLifecycle()
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
     val selectedUpdateSource by updatesViewModel.updateSource.collectAsStateWithLifecycle()
     val showUpdateSource by updatesViewModel.showUpdateSource.collectAsStateWithLifecycle()
@@ -193,20 +211,6 @@ fun SettingsCategoryScreen(
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     when (category) {
                         SettingsCategories.SOURCES -> {
-                            // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
-                            ArrowPreference(
-                                title = stringResource(Res.string.github_login),
-                                summary = if (releaseTokenState.loggedIn) {
-                                    stringResource(Res.string.github_login_signed_in, releaseTokenState.login.ifBlank { "-" })
-                                } else {
-                                    stringResource(Res.string.github_token_hint)
-                                },
-                                onClick = {
-                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry clicked")
-                                    githubLogin = true
-                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry -> githubLogin=true")
-                                },
-                            )
                             val updateSourceOptions = AppSource.UpdateSourceOptions
                             // 评论来源：提供评论接口的来源，可选「跟随应用来源」（null）
                             val commentSourceOptions = AppSource.CommentSources
@@ -248,7 +252,52 @@ fun SettingsCategoryScreen(
                                         )
                                     },
                                 )
-
+                                // 更新来源为「全部」时可设置来源优先级：
+                                // 同一应用有多个来源提供更新时，排更前的来源胜出展示
+                                if (selectedUpdateSource == null) {
+                                    val updateSourcePriority by updatesViewModel.updateSourcePriority
+                                        .collectAsStateWithLifecycle()
+                                    val priorityOrder = updateSourcePriority.filter { it in updateSourceOptions } +
+                                        updateSourceOptions.filterNot { it in updateSourcePriority }
+                                    var priorityPickerVisible by remember { mutableStateOf(false) }
+                                    // 与「更新来源」下拉逐像素对齐：miuix 把弹窗锚定在行「内容盒」
+                                    // （16dp insideMargin 内收后的区域），故外层留白 + 行 insideMargin 清零，
+                                    // 保证锚点与原生下拉一致
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                        Box {
+                                            // 用 BasicComponent 而不是 ArrowPreference：ArrowPreference 的右箭头
+                                            // 写死在组件里，与本页其它下拉行的「↕ 上下双箭头」不一致。
+                                            // 值/箭头的字号、颜色、内缩逐字段照抄 WindowDropdownPreference
+                                            BasicComponent(
+                                                insideMargin = PaddingValues(0.dp),
+                                                title = stringResource(Res.string.update_source_priority),
+                                                summary = stringResource(Res.string.update_source_priority_summary),
+                                                endActions = {
+                                                    Text(
+                                                        text = priorityOrder.firstOrNull()?.let { appSourceLabel(it) }.orEmpty(),
+                                                        modifier = Modifier
+                                                            .padding(end = 8.dp)
+                                                            .align(Alignment.CenterVertically)
+                                                            .weight(1f, fill = false),
+                                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                        textAlign = TextAlign.End,
+                                                    )
+                                                    DropdownArrowEndAction(
+                                                        actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                    )
+                                                },
+                                                onClick = { priorityPickerVisible = true },
+                                            )
+                                            UpdateSourcePriorityPicker(
+                                                show = priorityPickerVisible,
+                                                order = priorityOrder,
+                                                onCommit = updatesViewModel::setUpdateSourcePriority,
+                                                onDismissRequest = { priorityPickerVisible = false },
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             WindowDropdownPreference(
                                 title = stringResource(Res.string.search_source),
@@ -333,11 +382,6 @@ fun SettingsCategoryScreen(
                                 title = stringResource(Res.string.ignored_apps),
                                 summary = stringResource(Res.string.ignored_apps_summary),
                                 onClick = onNavigateIgnored,
-                            )
-                            ArrowPreference(
-                                title = stringResource(Res.string.manual_update),
-                                summary = stringResource(Res.string.manual_update_summary),
-                                onClick = onNavigateManualUpdate,
                             )
                             ArrowPreference(
                                 title = stringResource(Res.string.update_history),
@@ -434,17 +478,7 @@ fun SettingsCategoryScreen(
                                     )
                                 }
                             }
-                            ArrowPreference(
-                                title = stringResource(Res.string.downloading_apps),
-                                summary = stringResource(Res.string.downloading_apps_summary),
-                                onClick = onNavigateDownloadingApps,
-                            )
                             if (installerState.installationSupported) {
-                                ArrowPreference(
-                                    title = stringResource(Res.string.saved_packages),
-                                    summary = stringResource(Res.string.saved_packages_summary),
-                                    onClick = onNavigateSavedPackages,
-                                )
                                 ArrowPreference(
                                     title = stringResource(Res.string.installer_section),
                                     summary = stringResource(Res.string.installer_section_summary),
@@ -470,6 +504,25 @@ fun SettingsCategoryScreen(
                         else -> {
                             // 通用：名称精简/剪贴板识别/设备信息/主题/关于
                             // 首页 = 启动第一个页面；已被挪到「主题」页里（启动页）
+                            // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
+                            ArrowPreference(
+                                title = stringResource(Res.string.github_login),
+                                summary = if (releaseTokenState.loggedIn) {
+                                    stringResource(Res.string.github_login_signed_in, releaseTokenState.login.ifBlank { "-" })
+                                } else {
+                                    stringResource(Res.string.github_token_hint)
+                                },
+                                onClick = {
+                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry clicked")
+                                    githubLogin = true
+                                },
+                            )
+                            // 代理：为需要走代理的来源（如 Google Play）配置出口
+                            ArrowPreference(
+                                title = stringResource(Res.string.proxy_setting),
+                                summary = stringResource(Res.string.proxy_setting_summary),
+                                onClick = onNavigateProxy,
+                            )
                             SwitchPreference(
                                 title = stringResource(Res.string.strip_name_subtitle),
                                 summary = stringResource(Res.string.strip_name_subtitle_summary),
@@ -481,6 +534,18 @@ fun SettingsCategoryScreen(
                                 summary = stringResource(Res.string.clipboard_link_detect_summary),
                                 checked = detectClipboardLinks,
                                 onCheckedChange = updatesViewModel::setDetectClipboardLinks,
+                            )
+                            SwitchPreference(
+                                title = "精确搜索",
+                                summary = "只保留标题或包名命中的结果，去掉商店推荐的无关项",
+                                checked = exactSearch,
+                                onCheckedChange = updatesViewModel::setExactSearch,
+                            )
+                            SwitchPreference(
+                                title = "日志",
+                                summary = "关闭后不再生成日志，也不在 Download 目录创建文件",
+                                checked = logEnabled,
+                                onCheckedChange = updatesViewModel::setLogEnabled,
                             )
                             ArrowPreference(
                                 title = stringResource(Res.string.device_profile),

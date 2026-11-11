@@ -1,5 +1,6 @@
 package com.app.market.ui.screen
 
+import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -245,19 +246,20 @@ private fun HistoryRow(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        if (entry.changeLog.isNotBlank()) {
+        val entryLog = entry.changeLog.toPlainStoreText()
+    if (entryLog.isNotBlank()) {
             var expanded by rememberSaveable(entry.packageName, entry.installedAt) { mutableStateOf(false) }
             // 三态：null 表示尚未完成首次文本测量，避免「展开」在测量前闪现
             var hasVisualOverflow by remember(entry.packageName, entry.installedAt) {
                 mutableStateOf<Boolean?>(null)
             }
             val collapsedChangeLog = remember(entry.changeLog) {
-                entry.changeLog.replace(WhitespaceRegex, " ").trim()
+                entryLog.replace(WhitespaceRegex, " ").trim()
             }
             val changeLogStyle = MiuixTheme.textStyles.body2
             Box(Modifier.fillMaxWidth()) {
                 Text(
-                    text = if (expanded) entry.changeLog else collapsedChangeLog,
+                    text = if (expanded) entryLog else collapsedChangeLog,
                     style = changeLogStyle,
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,
                     maxLines = if (expanded) Int.MAX_VALUE else 1,

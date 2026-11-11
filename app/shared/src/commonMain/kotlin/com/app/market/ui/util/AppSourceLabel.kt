@@ -24,6 +24,7 @@ fun appSourceLabel(source: AppSource): String = when (source) {
     AppSource.HUAWEI -> stringResource(Res.string.source_huawei)
     AppSource.TAPTAP -> stringResource(Res.string.source_taptap)
     // TODO: source_coolapk 资源访问器未生成，先用字面量，后续补 i18n
+    AppSource.GOOGLE -> "Google Play"
     AppSource.COOLAPK -> "酷安"
     AppSource.KUAIBAO -> "好游快爆"
     AppSource.APPCHINA -> "应用汇"

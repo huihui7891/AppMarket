@@ -19,6 +19,12 @@ interface UpdatePreferencesRepository {
 
     /** 进入应用时识别剪贴板中的商店链接并询问是否打开。 */
     val detectClipboardLinks: StateFlow<Boolean>
+    /** 精确搜索：只保留标题/包名命中的条目，丢掉商店返回的无关推荐。 */
+    val exactSearch: StateFlow<Boolean>
+    /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
+    val logEnabled: StateFlow<Boolean>
+    /** 安装成功后自动删除已保存的安装包。 */
+    val autoDeletePackage: StateFlow<Boolean>
     val stripAppNameSubtitle: StateFlow<Boolean>
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
@@ -36,6 +42,8 @@ interface UpdatePreferencesRepository {
     val showUpdateSource: StateFlow<Boolean>
     /** 单来源检查更新超时（秒）；卡死的源超过该时长即跳过。 */
     val checkTimeoutSeconds: StateFlow<Int>
+    /** 更新来源优先级列表（为「全部」来源自定义检查顺序，空列表回退默认顺序）。 */
+    val updateSourcePriority: StateFlow<List<AppSource>>
     val permanentIgnores: StateFlow<List<IgnoredUpdate>>
     val onceIgnores: StateFlow<List<IgnoredUpdate>>
     suspend fun setShowSystemUpdates(value: Boolean)
@@ -46,6 +54,9 @@ interface UpdatePreferencesRepository {
     suspend fun setShowSameDeveloper(value: Boolean)
     suspend fun setShowPromotions(value: Boolean)
     suspend fun setDetectClipboardLinks(value: Boolean)
+    suspend fun setExactSearch(value: Boolean)
+    suspend fun setLogEnabled(value: Boolean)
+    suspend fun setAutoDeletePackage(value: Boolean)
 
     /** 上次已询问过的剪贴板链接（统一格式），同一链接只询问一次。 */
     suspend fun lastClipboardLink(): String
@@ -61,6 +72,7 @@ interface UpdatePreferencesRepository {
     suspend fun setUpdateSource(value: AppSource?)
     suspend fun setShowUpdateSource(value: Boolean)
     suspend fun setCheckTimeoutSeconds(value: Int)
+    suspend fun setUpdateSourcePriority(value: List<AppSource>)
     fun isIgnored(app: MarketAppInfo): Boolean
     suspend fun ignoreOnce(app: MarketAppInfo)
     suspend fun ignorePermanently(app: MarketAppInfo)

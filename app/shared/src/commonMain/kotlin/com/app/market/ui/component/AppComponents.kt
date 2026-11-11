@@ -1,5 +1,12 @@
 package com.app.market.ui.component
 
+import com.app.market.ui.util.appSourceLetterColors
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.luminance
+import com.app.market.domain.model.market.AppSource
+import com.app.market.ui.util.appSourceLabelBackground
+import com.app.market.ui.util.appSourceLabelBrush
+import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -56,6 +63,7 @@ import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.resources.Res
 import com.app.market.resources.collapse_change_log
 import com.app.market.resources.expand_change_log
+import com.app.market.resources.ic_coolapk
 import com.app.market.resources.ic_launcher
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
@@ -138,7 +146,13 @@ fun AppAsyncImage(
                 currentOnLoaded?.invoke(state.result.image)
                 loading = false
             },
-            onError = { loading = false },
+            onError = { state ->
+                loading = false
+                // 图标/图片加载失败必须留痕（酷安图床 567 等问题靠这条日志定位）
+                com.app.market.domain.diagnostic.AppLog.log(
+                    "ImageLoad failed: $url -> ${state.result.throwable}",
+                )
+            },
         )
     }
     if (showLoadingIndicator) {
@@ -170,6 +184,15 @@ fun AppIcon(
             contentScale = ContentScale.Crop,
             modifier = iconModifier,
         )
+    } else if (url.contains(CoolapkSelfIconMarker)) {
+        // 酷安自身的网络图标在部分设备无法解码（图床按 Accept 下发的扩展 WebP），
+        // 直接用打包进应用的本地酷安图标，不走网络
+        Image(
+            painter = painterResource(Res.drawable.ic_coolapk),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = iconModifier,
+        )
     } else {
         AppAsyncImage(
             url = url,
@@ -178,6 +201,9 @@ fun AppIcon(
         )
     }
 }
+
+/** 酷安（com.coolapk.market）自身图标的图床资源标识，命中即用本地内置图标。 */
+private const val CoolapkSelfIconMarker = "icon_10401327_1611306222"
 
 @Composable
 fun RelatedAppsList(
@@ -353,17 +379,14 @@ fun AppRow(
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (grouped) 8.dp else 16.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppIcon(
                     url = app.icon,
                     contentDescription = appDisplayName(app.displayName, app.source),
                     size = if (grouped) 48.dp else 52 * spSize,
                     modifier = Modifier
-                        .padding(
-                            start = if (grouped) 0.dp else 3 * spSize,
-                            top = if (grouped) 0.dp else 3 * spSize
-                        ),
+                        .padding(start = if (grouped) 0.dp else 3 * spSize),
                 )
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,6 +402,7 @@ fun AppRow(
                             SearchTag(
                                 text = appSourceLabel(app.source),
                                 modifier = Modifier.padding(start = 6.dp),
+                                source = app.source,
                             )
                         }
                         if (showSearchTags && app.isAd) {
@@ -403,7 +427,7 @@ fun AppRow(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         UpdateChangeLogText(
-                            text = app.changeLog.ifBlank { noChangeLogText },
+                            text = app.changeLog.toPlainStoreText().ifBlank { noChangeLogText },
                             expanded = changeLogExpanded,
                             onExpandedChange = { changeLogExpanded = it },
                             onOpenDetail = onOpenDetail,
@@ -438,7 +462,6 @@ fun AppRow(
                     onCancel = onCancel,
                     minHeight = 34.dp,
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.padding(top = (29 * spSize - 17.dp)),
                 )
             }
         }
@@ -471,20 +494,55 @@ fun AppRow(
 
 /** Small muted tag shown after the app name for search-result markers (promoted / quick app). */
 @Composable
-private fun SearchTag(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        style = MiuixTheme.textStyles.footnote2,
-        maxLines = 1,
-        softWrap = false,
-        modifier = modifier
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f),
-                cornerRadius = 5.dp,
-            )
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-    )
+private fun SearchTag(
+    text: String,
+    modifier: Modifier = Modifier,
+    source: AppSource? = null,
+) {
+    // Google Play 的标签逐字母上色（Google logo 的配色：G蓝 / o红 / o黄 / g蓝 / l绿 / e红），
+    // 配同色系加实的底；其余来源保持原有灰底样式。
+    // 深浅主题各用一套颜色：原色的黄/绿压在浅底上会糊成一团，必须换深色版才看得清。
+    val dark = MiuixTheme.colorScheme.onBackground.luminance() > 0.5f
+    val letterColors = source?.let { appSourceLetterColors(it, dark) }
+    val labelBackground = source?.let { appSourceLabelBackground(it, dark) }
+    val background = labelBackground
+        ?: MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)
+    if (letterColors != null) {
+        val annotated = remember(text, letterColors) {
+            buildAnnotatedString {
+                text.forEachIndexed { index, ch ->
+                    withStyle(
+                        SpanStyle(
+                            color = letterColors.getOrElse(index) { letterColors[0] },
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    ) {
+                        append(ch)
+                    }
+                }
+            }
+        }
+        Text(
+            text = annotated,
+            style = MiuixTheme.textStyles.footnote2,
+            maxLines = 1,
+            softWrap = false,
+            modifier = modifier
+                .squircleSurface(color = background, cornerRadius = 5.dp)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+    } else {
+        Text(
+            text = text,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = MiuixTheme.textStyles.footnote2,
+            maxLines = 1,
+            softWrap = false,
+            modifier = modifier
+                .squircleSurface(color = background, cornerRadius = 5.dp)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+    }
 }
 
 @Composable

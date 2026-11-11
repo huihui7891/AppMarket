@@ -5,6 +5,7 @@ import com.app.market.data.install.InstallPipelineException
 import com.app.market.data.install.patch.DeltaPatchEngine
 import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.platform.debugLog
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.install.InstallArtifact
 import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallSource
@@ -238,9 +239,11 @@ internal class ArtifactSourceReader(
                 error
             }
             debugLog("DeltaPatch") { "Falling back to full download for ${artifact.name}: ${failure.message}" }
+            AppLog.log("DeltaFallback: ${artifact.name} -> full download, reason=${failure.message}")
             deltaFallbacks.emit(artifact.name, failure.message.orEmpty())
         } else {
             debugLog("DeltaPatch") { "Base APK unreadable for ${artifact.name}, downloading full package" }
+            AppLog.log("DeltaFallback: ${artifact.name} -> full download, reason=base APK unreadable")
             deltaFallbacks.emit(artifact.name, "base APK unreadable")
         }
         // 只丢补丁：target 装的是上次降级留下的整包续传进度（合成走 .delta.tmp，不会是半成品）

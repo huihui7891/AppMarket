@@ -70,13 +70,16 @@ import com.app.market.data.repository.ReleaseSourceRepository
 import com.app.market.data.store.ReleaseTokenRepositoryImpl
 import com.app.market.domain.repository.ReleaseTokenRepository
 import com.app.market.data.remote.coolapk.CoolapkApi
+import com.app.market.data.remote.google.GooglePlayApi
 import com.app.market.data.repository.CoolapkRepositoryImpl
+import com.app.market.data.repository.GooglePlayRepositoryImpl
 import com.app.market.data.repository.TapTapRepositoryImpl
 import com.app.market.data.repository.TodayRepositoryImpl
 import com.app.market.data.repository.VivoRepositoryImpl
 import com.app.market.data.repository.WandoujiaRepositoryImpl
 import com.app.market.data.store.SearchHistoryRepositoryImpl
 import com.app.market.data.store.ThemePreferencesRepositoryImpl
+import com.app.market.data.store.ProxySettingsRepositoryImpl
 import com.app.market.data.store.UpdateHistoryRepositoryImpl
 import com.app.market.data.store.UpdatePreferencesRepositoryImpl
 import com.app.market.domain.repository.AccountRepository
@@ -88,8 +91,10 @@ import com.app.market.domain.repository.MarketRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
 import com.app.market.domain.repository.ProfileRepository
+import com.app.market.domain.repository.ProxySettingsRepository
 import com.app.market.domain.repository.SamsungRepository
 import com.app.market.domain.repository.CoolapkRepository
+import com.app.market.domain.repository.GooglePlayRepository
 import com.app.market.domain.repository.TapTapRepository
 import com.app.market.domain.repository.SearchHistoryRepository
 import com.app.market.domain.repository.ThemePreferencesRepository
@@ -121,6 +126,10 @@ private val commonDataModule = module {
 
     singleOf(::UpdatePreferencesRepositoryImpl) { bind<UpdatePreferencesRepository>() }
     singleOf(::ThemePreferencesRepositoryImpl) { bind<ThemePreferencesRepository>() }
+    // 第三个参数延迟取 HttpClient，避免与全局 client（构造需读代理设置）形成依赖环
+    single<ProxySettingsRepository> {
+        ProxySettingsRepositoryImpl(get(), get()) { get() }
+    }
     singleOf(::SearchHistoryRepositoryImpl) { bind<SearchHistoryRepository>() }
     singleOf(::UpdateHistoryRepositoryImpl) { bind<UpdateHistoryRepository>() }
 
@@ -154,6 +163,7 @@ private val commonDataModule = module {
     singleOf(::TapTapApi)
     singleOf(::TapTapRepositoryImpl) { bind<TapTapRepository>() }
     singleOf(::CoolapkApi)
+    singleOf(::GooglePlayApi)
     single { GithubTokenHolder() }
     single { ReleaseApi(get(), get()) }
     singleOf(::ReleaseTokenRepositoryImpl) { bind<ReleaseTokenRepository>() }
@@ -191,7 +201,16 @@ private val commonDataModule = module {
     single(named("tuna")) { FdroidApi(get(), TunaApiConfig, get()) }
     single<FdroidRepository>(named("tuna")) { FdroidRepositoryImpl(get(named("tuna")), get()) }
     singleOf(::CoolapkRepositoryImpl) { bind<CoolapkRepository>() }
-    singleOf(::MarketSourceRepositoryImpl) { bind<MarketSourceRepository>() }
+    single<GooglePlayRepository> {
+        GooglePlayRepositoryImpl(api = get(), installedPackages = get())
+    }
+    // 依赖 23 个仓库参数，超出 Koin singleOf 的构造器重载上限，手动展开注册
+    single<MarketSourceRepository> {
+        MarketSourceRepositoryImpl(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+        )
+    }
 
     singleOf(::RecordingDownloadRepositoryImpl) { bind<DownloadRepository>() }
 }

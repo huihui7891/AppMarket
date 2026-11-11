@@ -224,7 +224,7 @@ class SearchViewModel(
                 _uiState.update { it.copy(loading = false, errorMessage = failure?.message ?: "Search failed") }
                 return@launch
             }
-            val items = toItems(mergeApps(emptyList(), orderedApps(fetched)), emptyList())
+            val items = toItems(mergeApps(emptyList(), orderedApps(fetched, keyword)), emptyList())
             _uiState.update {
                 it.copy(
                     loading = false,
@@ -263,7 +263,7 @@ class SearchViewModel(
                 }
                 // 失败的源保留原页码，下次触发重试
                 paging = paging + pagingOf(fetched, nextPages)
-                val incoming = orderedApps(fetched)
+                val incoming = orderedApps(fetched, baseKeyword)
                 // Dedup + commit under the staleness guard: a superseded search flips it, so its page is dropped.
                 val before = _uiState.value
                 if (before.activeKeyword != baseKeyword || before.searchEpoch != baseEpoch) break
@@ -304,9 +304,53 @@ class SearchViewModel(
     private suspend fun searchSource(source: AppSource, keyword: String, page: Int): SearchPage =
         sources.search(source, keyword, page)
 
-    /** 小米在前，让合并结果保持主源的相关性排序。 */
-    private fun orderedApps(fetched: Map<AppSource, Result<SearchPage>>): List<MarketAppInfo> =
-        AppSource.entries.flatMap { fetched[it]?.getOrNull()?.items.orEmpty() }
+    /** 小米在前，再按关键词相关性排序 —— 相关的排前面，明显不相关的直接丢掉。 */
+    private fun orderedApps(
+        fetched: Map<AppSource, Result<SearchPage>>,
+        keyword: String,
+    ): List<MarketAppInfo> =
+        rankByKeyword(
+            AppSource.entries.flatMap { fetched[it]?.getOrNull()?.items.orEmpty() },
+            keyword,
+            exact = updatePrefs.exactSearch.value,
+        )
+
+    /**
+     * 按关键词相关性排序 + 过滤掉明显不相关的条目。
+     *
+     * 小米/酷安这类商店的搜索是「猜你喜欢」式的，搜「微信」会带出一堆标题里根本没有「微信」
+     * 的东西；Google Play 则是严格按关键词检索，所以只返回真正命中的。
+     * 这里把两者拉齐：标题/副标题/包名至少有一处命中，否则丢弃。
+     * 全部被丢时回退到原始顺序，避免关键词不在任何标题里时搜出一片空白。
+     */
+    private fun rankByKeyword(
+        apps: List<MarketAppInfo>,
+        keyword: String,
+        exact: Boolean,
+    ): List<MarketAppInfo> {
+        val needle = keyword.trim().lowercase()
+        if (needle.isEmpty()) return apps
+        fun score(app: MarketAppInfo): Int {
+            val name = app.displayName.lowercase()
+            val pkg = app.packageName.lowercase()
+            val publisher = app.publisherName.lowercase()
+            return when {
+                pkg == needle || name == needle -> 100
+                name.startsWith(needle) -> 80
+                name.contains(needle) -> 60
+                pkg.contains(needle) -> 40
+                publisher.contains(needle) -> 20
+                else -> 0
+            }
+        }
+        val scored = apps.map { it to score(it) }
+        val kept = scored.filter { it.second > 0 }
+        // 精确搜索关掉时只排序不过滤，保留商店返回的全部条目
+        val base = if (exact && kept.isNotEmpty()) kept else scored
+        return base
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
 
     private fun pagingOf(
         fetched: Map<AppSource, Result<SearchPage>>,

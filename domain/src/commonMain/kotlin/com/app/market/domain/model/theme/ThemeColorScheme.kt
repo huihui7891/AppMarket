@@ -20,10 +20,11 @@ enum class ThemeColorSource(val key: String) {
     CUSTOM("custom");
 
     companion object {
+        /** 默认走自定义种子色：品牌色取自 Google Play 图标的主色，不再依赖系统调色板。 */
         fun fromKey(key: String?): ThemeColorSource = when (key) {
+            DEFAULT.key -> DEFAULT
             MONET.key -> MONET
-            CUSTOM.key -> CUSTOM
-            else -> DEFAULT
+            else -> CUSTOM
         }
     }
 }
@@ -44,7 +45,7 @@ enum class ThemePaletteStyle(val key: String) {
         get() = this == TONAL_SPOT || this == NEUTRAL || this == VIBRANT || this == EXPRESSIVE
 
     companion object {
-        fun fromKey(key: String?): ThemePaletteStyle = entries.firstOrNull { it.key == key } ?: TONAL_SPOT
+        fun fromKey(key: String?): ThemePaletteStyle = entries.firstOrNull { it.key == key } ?: FRUIT_SALAD
     }
 }
 

@@ -108,6 +108,19 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             supportsUpdates = true,
         ),
     ),
+    // Google Play：Aurora 分发器匿名鉴权 + fdfe（getItems 批量详情 / delivery 下载）
+    GOOGLE(
+        "google",
+        SourceCapabilities(
+            supportsComments = false,
+            supportsSameDeveloperApps = false,
+            prefersOpenLinkLaunch = false,
+            reportsDeltaSize = false,
+            supportsTodayFeed = false,
+            todayFullCoverOverlay = false,
+            supportsUpdates = true,
+        ),
+    ),
     COOLAPK(
         "coolapk",
         SourceCapabilities(
@@ -295,7 +308,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     val DefaultCommentSource: AppSource? = null
 
     /** 已下架的来源：不再出现在搜索/更新来源选项里，枚举保留以便解析历史配置。 */
-    val Disabled: Set<AppSource> = setOf(FDROID, IZZYONDROID, FDROID_TUNA, X360)
+    val Disabled: Set<AppSource> = setOf(FDROID, IZZYONDROID, FDROID_TUNA, X360, HAIS, SHOUDJI)
 
     /** 提供原生分区内容的来源，仅这些值在分区来源设置中有意义。 */
     val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO)

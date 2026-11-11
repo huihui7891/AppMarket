@@ -1,5 +1,6 @@
 package com.app.market.ui.screen
 
+import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -1054,7 +1055,7 @@ private fun PreviewAndIntroductionSection(
                     insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
                 )
                 IntroductionSummary(
-                    text = introduction,
+                    rawText = introduction,
                 )
             }
         }
@@ -1301,8 +1302,10 @@ private fun DrawScope.drawPromotionBackground(painter: Painter) {
 
 @Composable
 private fun IntroductionSummary(
-    text: String,
+    rawText: String,
 ) {
+    // 商店返回的简介是 HTML 片段，先把 <br> 之类转成换行，否则界面上会出现字面量标签
+    val text = remember(rawText) { rawText.toPlainStoreText() }
     var expanded by remember(text) { mutableStateOf(false) }
     var hasVisualOverflow by remember(text) { mutableStateOf(false) }
     val showMore = !expanded && hasVisualOverflow

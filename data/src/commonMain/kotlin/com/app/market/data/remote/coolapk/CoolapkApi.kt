@@ -4,7 +4,8 @@ import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -31,7 +32,7 @@ import kotlin.time.ExperimentalTime
  *
  * 端点均需 X-App-Token 签名（见 [CoolapkAuth]）；抓包确认的调用形态：
  *  - 搜索 `GET /v6/search?type=apk&cat=&sort=default&searchValue=<kw>&page=<n>`
- *  - 详情 `POST /v6/apk/detail?id=<pkg>&installed=0`
+ *  - 详情 `POST /v6/apk/detail?id=<pkg>&installed=1`
  *  - 分区 `GET /v6/apk/categoryList?apkType=1|2`
  *  - 更新 `POST /v6/apk/checkUpdate?coolmarket_beta=0`（multipart 字段 pkgs）
  *  - 下载 `POST /v6/apk/download?pn=&aid=&vc=&extra=` → 302 → `POST /v6/apk/downloadVerify` 取最终地址
@@ -91,7 +92,8 @@ internal class CoolapkApi(
 
     suspend fun detail(packageName: String): CoolapkAppRecord {
         val root = requestJsonObject("应用详情") {
-            client.post("$ApiBase/v6/apk/detail?id=$packageName&installed=0") {
+            // 抓包确认真实客户端为 installed=1（installed=0 对已装应用会拿不到可更新记录）
+            client.post("$ApiBase/v6/apk/detail?id=$packageName&installed=1") {
                 headers().forEach { (k, v) -> header(k, v) }
                 contentType(ContentType.Application.FormUrlEncoded)
                 setBody("")
@@ -101,16 +103,17 @@ internal class CoolapkApi(
         return parseApp(data) ?: throw MarketException("酷安未收录该应用")
     }
 
-    /** 批量更新检查；返回包名 -> 最新版本记录。 */
-    suspend fun checkUpdates(installed: Map<String, Long>): Map<String, CoolapkAppRecord> {
+    /** 批量更新检查；返回包名 -> 最新版本记录。value = 版本号 to 已装 APK 的 md5（无则空串）。 */
+    suspend fun checkUpdates(installed: Map<String, Pair<Long, String>>): Map<String, CoolapkAppRecord> {
         if (installed.isEmpty()) return emptyMap()
-        val pkgs = installed.entries.joinToString(",", prefix = "{", postfix = "}") { (pkg, code) ->
-            "\"$pkg\":\"0,$code,0\""
+        val pkgs = installed.entries.joinToString(",", prefix = "{", postfix = "}") { (pkg, info) ->
+            "\"$pkg\":\"0,${info.first},${info.second.ifBlank { "0" }}\""
         }
         val root = requestJsonObject("更新检查") {
-            client.submitForm(
+            // 抓包确认真实客户端为 multipart/form-data（单字段 pkgs，base64 后的 JSON）
+            client.submitFormWithBinaryData(
                 url = "$ApiBase/v6/apk/checkUpdate?coolmarket_beta=0",
-                formParameters = Parameters.build { append("pkgs", base64Encode(pkgs.encodeToByteArray())) },
+                formData = formData { append("pkgs", base64Encode(pkgs.encodeToByteArray())) },
             ) {
                 headers().forEach { (k, v) -> header(k, v) }
             }
@@ -122,19 +125,35 @@ internal class CoolapkApi(
     }
 
     /**
+     * 下载地址解析需要读 302 的 Location（extra 参数即 CDN 直链），
+     * 必须关闭自动跳转；固定复用同一个 client 配置，避免每次请求新建。
+     */
+    private val noRedirectClient: HttpClient by lazy { client.config { followRedirects = false } }
+
+    /**
      * 取最终下载地址。`/v6/apk/download` 返回 302 到 dl.coolapk.com，
      * 目标 URL 的 `extra` 参数就是 CDN 直链（URL 编码），无需跟随跳转即可取出。
      */
     suspend fun downloadUrl(app: CoolapkAppRecord): String {
         val endpoint =
             "$ApiBase/v6/apk/download?pn=${app.packageName}&aid=${app.appId}&vc=${app.versionCode}&extra="
-        val response = client.config { followRedirects = false }.post(endpoint) {
+        val response = noRedirectClient.post(endpoint) {
             headers().forEach { (k, v) -> header(k, v) }
             contentType(ContentType.Application.FormUrlEncoded)
             setBody("nd=0&extraAnalysisData=null")
         }
         val location = response.headers["Location"]
-            ?: throw MarketException("酷安未返回下载地址（HTTP ${response.status.value}）")
+        if (location == null) {
+            // 酷安限流/风控时返回 200/403 + JSON 而非 302：把服务端 message 带出来，
+            // 否则只看到「未返回下载地址（HTTP 200）」无法定位
+            val message = runCatching {
+                (json.parseToJsonElement(response.bodyAsText()) as? JsonObject)?.string("message").orEmpty()
+            }.getOrDefault("")
+            throw MarketException(
+                "酷安未返回下载地址（HTTP ${response.status.value}）" +
+                    if (message.isBlank()) "" else "：$message"
+            )
+        }
         val extra = location.substringAfter("extra=", "")
             .substringBefore("&")
             .let { decodeUrlComponent(it) }
@@ -284,8 +303,8 @@ private const val CoolapkPackage = "com.coolapk.market"
 
 /** 匿名设备码（固定串即可，服务端只校验格式与 token 绑定关系）。 */
 internal const val CoolapkDeviceCode = "YTZmZTN5AjNzUWZ4YGNllDI7YTMw4SNwYDM2IjLBJDUDByODVkQLJlMwETNyAyOp1GZlJFI7kWbvFWaYByOgsDI7AyOid2b2dzajNkQ4wGW2F3Y2kTOyFDSndTY010M3MzS4Y0SSVFR"
-internal const val CoolapkAppVersion = "16.7.0"
-internal const val CoolapkVersionCode = 2610291
+internal const val CoolapkAppVersion = "16.7.1"
+internal const val CoolapkVersionCode = 2611091
 
 private val HtmlBreak = Regex("<br\\s*[^>]*>", RegexOption.IGNORE_CASE)
 private val HtmlTag = Regex("<[^>]+>")
@@ -330,7 +349,7 @@ private fun decodeUrlComponent(value: String): String {
 }
 private const val CoolapkUserAgent =
     "Dalvik/2.1.0 (Linux; U; Android 17; 25102RKBEC Build/CP2A.260605.016) " +
-            "(#Build; Redmi; 25102RKBEC; CP2A.260605.016; HyperOS_4.0; 4.0.6.0) +CoolMarket/16.7.0-2610291-universal"
+            "(#Build; Redmi; 25102RKBEC; CP2A.260605.016; HyperOS_4.0; 4.0.6.0) +CoolMarket/16.7.1-2611091-universal"
 
 private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
 private fun JsonObject.array(name: String): JsonArray? = this[name] as? JsonArray

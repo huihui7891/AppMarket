@@ -1,5 +1,12 @@
 package com.app.market.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -15,7 +22,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -306,83 +312,84 @@ fun AppActionButton(
                 downloadState.phase == DownloadPhase.AWAITING_USER_ACTION
         Box(modifier = modifier) {
             var progressButtonWidthPx by remember { mutableIntStateOf(0) }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                // 下载态：× 在左、进度条在右；安装态没有 ×，占位空着、进度条与下载态进度条同位同宽
-                horizontalArrangement = Arrangement.spacedBy(ActionCancelGap, Alignment.End),
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                horizontalAlignment = Alignment.End,
             ) {
-                // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、图标小而灰，靠拢进度条
-                if (!installing && downloadState.phase in CancelableDownloadPhases) {
-                    IconButton(
-                        onClick = { removeConfirmVisible = true },
-                        // 触控范围保持 28dp，仅视觉尺寸缩小
-                        modifier = Modifier.size(ActionCancelTouchSize),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ActionCancelGap, Alignment.End),
+                ) {
+                    // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、图标小而灰，靠拢进度条
+                    // 用 AnimatedVisibility 让「下载中 ↔ 安装中」切换时宽度变化走动画，按钮不瞬跳
+                    AnimatedVisibility(
+                        visible = !installing && downloadState.phase in CancelableDownloadPhases,
+                        enter = fadeIn(tween(200)) + expandHorizontally(tween(200)),
+                        exit = fadeOut(tween(150)) + shrinkHorizontally(tween(150)),
                     ) {
-                        Icon(
-                            imageVector = MiuixIcons.Close,
-                            contentDescription = stringResource(Res.string.cancel_download_title),
-                            tint = AppCancelGray,
-                            modifier = Modifier.size(ActionCancelIconSize),
-                        )
-                    }
-                }
-                DownloadProgressButton(
-                    label = when (downloadState.phase) {
-                        DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
-                        DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-                        DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
-                        else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
-                    },
-                    // 百分比逐位变化会让按钮宽度抖动；仅百分比文案定宽，其余文案保持随内容自适应
-                    // 安装/等待确认也要定宽：否则「安装中」等长文案会把按钮撑得比下载进度条宽一截
-                    fixedLabelWidth = if (
-                        (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) || installing
-                    ) {
-                        ProgressLabelFixedWidth
-                    } else {
-                        null
-                    },
-                    // 安装态无进度可推进：按完成态渲染，填充色不随进度变化
-                    fraction = if (installing) 1f else (percent ?: 0).coerceIn(0, 100) / 100f,
-                    onClick = {
-                        if (installing) {
-                            // 安装中无操作：进度条不可点击
-                        } else if (downloadState.isPaused) {
-                            onResumeDownload()
-                        } else if (downloadState.phase in CancelableDownloadPhases) {
-                            onCancel(packageName)
+                        IconButton(
+                            onClick = { removeConfirmVisible = true },
+                            // 触控范围保持 28dp，仅视觉尺寸缩小
+                            modifier = Modifier.size(ActionCancelTouchSize),
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Close,
+                                contentDescription = stringResource(Res.string.cancel_download_title),
+                                tint = AppCancelGray,
+                                modifier = Modifier.size(ActionCancelIconSize),
+                            )
                         }
-                    },
-                    // 配色随操作类型：安装绿、更新蓝，不串色
-                    progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
-                    // 安装态与下载态共用同一宽度槽位（104dp）；不填满，× 位置留空
-                    modifier = Modifier.onSizeChanged { progressButtonWidthPx = it.width },
-                    minHeight = minHeight,
-                    insideMargin = insideMargin,
-                )
-            }
-            // 速度悬浮于按钮正下方：宽度锚定按钮实测宽、不占布局高度，组件高度恒定按钮不跳位
-            if (downloadState.phase == DownloadPhase.DOWNLOADING) {
-                val speedOffset = if (downloadState.phase in CancelableDownloadPhases) {
-                    ActionCancelTouchSize + ActionCancelGap
-                } else {
-                    0.dp
+                    }
+                    DownloadProgressButton(
+                        label = when (downloadState.phase) {
+                            DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
+                            DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
+                            DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
+                            else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
+                        },
+                        fixedLabelWidth = if (
+                            (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) || installing
+                        ) {
+                            ProgressLabelFixedWidth
+                        } else {
+                            null
+                        },
+                        fraction = if (installing) 1f else (percent ?: 0).coerceIn(0, 100) / 100f,
+                        onClick = {
+                            if (installing) {
+                                // 安装中无操作：进度条不可点击
+                            } else if (downloadState.isPaused) {
+                                onResumeDownload()
+                            } else if (downloadState.phase in CancelableDownloadPhases) {
+                                onCancel(packageName)
+                            }
+                        },
+                        progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.onSizeChanged { progressButtonWidthPx = it.width },
+                        minHeight = minHeight,
+                        insideMargin = insideMargin,
+                    )
                 }
-                Text(
-                    text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(x = speedOffset, y = minHeight + 2.dp)
-                        .width(with(LocalDensity.current) { progressButtonWidthPx.toDp() }),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // 速度文本参与布局（不再 offset 悬浮），出现/消失时高度变化走动画，
+// 父行逐帧重排 → 下载框平滑平移上去，而不是瞬间跳位
+                AnimatedVisibility(
+                    visible = downloadState.phase == DownloadPhase.DOWNLOADING,
+                    enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(150)),
+                ) {
+                    Text(
+                        text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .width(with(LocalDensity.current) { progressButtonWidthPx.toDp() }),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         WindowDialog(

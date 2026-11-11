@@ -41,6 +41,7 @@ import com.app.market.ui.screen.IgnoredAppsScreen
 import com.app.market.ui.screen.InstallerSettingsScreen
 import com.app.market.ui.screen.ManualUpdateScreen
 import com.app.market.ui.screen.SavedPackagesScreen
+import com.app.market.ui.screen.ProxySettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
@@ -294,6 +295,9 @@ fun AppNavigation(
                 val vm = koinViewModel<ThemeSettingsViewModel>()
                 ThemeSettingsScreen(vm, onBack = { navigator.pop() })
             }
+            entry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
+                ProxySettingsScreen(onBack = { navigator.pop() })
+            }
             entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
@@ -309,6 +313,7 @@ fun AppNavigation(
                     onNavigateDeviceProfile = { navigator.push(Route.DeviceProfile) },
                     onNavigateTheme = { navigator.push(Route.ThemeSettings) },
                     onNavigateAbout = { navigator.push(Route.About) },
+                    onNavigateProxy = { navigator.push(Route.ProxySettings) },
                 )
             }
         }

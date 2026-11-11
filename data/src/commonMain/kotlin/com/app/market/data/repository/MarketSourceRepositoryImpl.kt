@@ -27,6 +27,7 @@ import com.app.market.domain.repository.ShoudjiRepository
 import com.app.market.domain.repository.TencentRepository
 import com.app.market.domain.repository.X360Repository
 import com.app.market.domain.repository.CoolapkRepository
+import com.app.market.domain.repository.GooglePlayRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
 import com.app.market.domain.repository.SamsungRepository
@@ -49,6 +50,7 @@ internal class MarketSourceRepositoryImpl(
     private val huawei: HuaweiRepository,
     private val tapTap: TapTapRepository,
     private val coolapk: CoolapkRepository,
+    private val google: GooglePlayRepository,
     private val kuaibao: KuaibaoRepository,
     private val appchina: AppchinaRepository,
     private val tencent: TencentRepository,
@@ -72,6 +74,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.search(keyword, page)
         AppSource.TAPTAP -> tapTap.search(keyword, page)
         AppSource.COOLAPK -> coolapk.search(keyword, page)
+        AppSource.GOOGLE -> google.search(keyword, page)
         AppSource.KUAIBAO -> kuaibao.search(keyword, page)
         AppSource.APPCHINA -> appchina.search(keyword, page)
         AppSource.TENCENT -> tencent.search(keyword, page)
@@ -132,6 +135,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.appDetail(appId, packageName)
         AppSource.TAPTAP -> tapTap.appDetail(appId, packageName)
         AppSource.COOLAPK -> coolapk.appDetail(packageName)
+        AppSource.GOOGLE -> google.appDetail(packageName)
         AppSource.KUAIBAO -> kuaibao.appDetail(resolveStoreAppId(source, packageName, appId) { kuaibao.search(it, 0) })
         AppSource.APPCHINA -> appchina.appDetail(resolveStoreAppId(source, packageName, appId) { appchina.search(it, 0) }, packageName)
         AppSource.TENCENT -> tencent.appDetail(packageName)
@@ -175,6 +179,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.downloadMeta(app)
         AppSource.TAPTAP -> tapTap.downloadMeta(app)
         AppSource.COOLAPK -> coolapk.downloadMeta(app)
+        AppSource.GOOGLE -> google.downloadMeta(app)
         AppSource.KUAIBAO -> kuaibao.downloadMeta(app)
         AppSource.APPCHINA -> appchina.downloadMeta(app)
         AppSource.TENCENT -> tencent.downloadMeta(app)
@@ -200,6 +205,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> huawei.downloadUpdateMeta(app)
         AppSource.TAPTAP -> tapTap.downloadUpdateMeta(app)
         AppSource.COOLAPK -> coolapk.downloadUpdateMeta(app)
+        AppSource.GOOGLE -> google.downloadUpdateMeta(app)
         AppSource.KUAIBAO -> kuaibao.downloadMeta(app)
         AppSource.APPCHINA -> appchina.downloadMeta(app)
         AppSource.TENCENT -> tencent.downloadMeta(app)
@@ -227,6 +233,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.HUAWEI -> flow { emit(huawei.checkUpdates()) }
         AppSource.TAPTAP -> flow { emit(tapTap.checkUpdates()) }
         AppSource.COOLAPK -> flow { emit(coolapk.checkUpdates()) }
+        AppSource.GOOGLE -> flow { emit(google.checkUpdates()) }
         AppSource.KUAIBAO -> flow { emit(emptyList()) }
         AppSource.APPCHINA -> flow { emit(appchina.checkUpdates()) }
         AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
@@ -254,6 +261,7 @@ internal class MarketSourceRepositoryImpl(
             AppSource.TAPTAP -> tapTap.checkManualUpdate(request)
             // 酷安无手动单包更新协议，回退小米商店解析
             AppSource.COOLAPK -> market.checkManualUpdate(request)
+            AppSource.GOOGLE -> market.checkManualUpdate(request)
             AppSource.KUAIBAO -> market.checkManualUpdate(request)
             AppSource.APPCHINA -> appchina.checkManualUpdate(request)
             AppSource.TENCENT -> tencent.checkManualUpdate(request)
@@ -283,7 +291,7 @@ internal class MarketSourceRepositoryImpl(
             AppSource.KUAIBAO -> kuaibao.recommendations(page)
             AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
             AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA,
-            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360,
+            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.goldMiFeed(page, pageSize)
         }
 
@@ -298,7 +306,7 @@ internal class MarketSourceRepositoryImpl(
             AppSource.COOLAPK -> today.todayArticle(rId)
             AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
             AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA,
-            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360,
+            AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)
         }
 

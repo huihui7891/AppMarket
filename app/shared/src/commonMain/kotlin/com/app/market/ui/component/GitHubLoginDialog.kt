@@ -2,7 +2,6 @@ package com.app.market.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.repository.ReleaseTokenRepository
@@ -33,10 +31,10 @@ import com.app.market.resources.github_token_remaining
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * GitHub 令牌登录对话框。
@@ -44,7 +42,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 令牌只用于 api.github.com（匿名 60 次/小时 → 登录后 5000 次/小时），
  * 不参与 APK 下载请求。保存前先向 GitHub 换取登录名做校验，无效令牌不落盘。
  *
- * 用原生 [Dialog] 而非 miuix OverlayDialog：后者在设置页渲染不出来（show 已为 true 却不可见）。
+ * UI 统一走 miuix：容器用 [WindowDialog]（内部同样是原生 Dialog 打底，设置页可正常渲染；
+ * 旧版 miuix OverlayDialog 在设置页渲染不出来，勿用）。
  */
 @Composable
 fun GitHubLoginDialog(
@@ -58,24 +57,13 @@ fun GitHubLoginDialog(
     if (!show) return
 
     val state by repository.state.collectAsStateWithLifecycle()
-    Dialog(onDismissRequest = onDismissRequest) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(20.dp),
-        ) {
-            Column {
-                Text(
-                    text = stringResource(Res.string.github_login),
-                    color = MiuixTheme.colorScheme.onSurface,
-                    style = MiuixTheme.textStyles.title1,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                Text(
-                    text = stringResource(Res.string.github_token_hint),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body2,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
+    WindowDialog(
+        show = show,
+        title = stringResource(Res.string.github_login),
+        summary = stringResource(Res.string.github_token_hint),
+        onDismissRequest = onDismissRequest,
+    ) {
+        Column {
 
                 var text by remember(show) { mutableStateOf("") }
                 var busy by remember(show) { mutableStateOf(false) }
@@ -158,8 +146,7 @@ fun GitHubLoginDialog(
                             }
                         },
                     )
-                }
+}
             }
         }
     }
-}

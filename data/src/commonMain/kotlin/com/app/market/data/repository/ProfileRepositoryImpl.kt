@@ -397,7 +397,7 @@ internal class ProfileRepositoryImpl(
         AppSource.SAMSUNG -> samsungPresetProfile(defaults, instanceId)
         AppSource.HONOR -> honorPresetProfile(defaults, instanceId)
         AppSource.HUAWEI -> huaweiPresetProfile(defaults, instanceId)
-        AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> xiaomiPresetProfile(defaults, instanceId)
+        AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.GOOGLE, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> xiaomiPresetProfile(defaults, instanceId)
     }
 
     private fun xiaomiPresetProfile(defaults: DeviceDefaults, instanceId: String): MarketProfile = MarketProfile(
@@ -797,5 +797,5 @@ internal fun canUseCurrentDevice(appSource: AppSource, defaults: DeviceDefaults)
             defaults.honorAndroidId.isNotBlank()
 
     AppSource.HUAWEI -> defaults.isHuaweiFamily && defaults.isHuaweiComplete
-    AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> false
+    AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.GOOGLE, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> false
 }

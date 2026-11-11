@@ -14,6 +14,7 @@ import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.install.task.InstallTaskRecord
 import com.app.market.data.install.task.InstallTaskStore
 import com.app.market.data.platform.debugLog
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.download.DownloadPhase
@@ -379,6 +380,7 @@ internal class AndroidDownloadDataSource(
         }
         // This broadcast is the authoritative signal that PackageManager now sees the package.
         // Emit it even when the install-result callback already removed our task record.
+        AppLog.log("onPackageChanged: $packageName installedNow=$installedNow, removed ${completed.size} task(s)")
         mutableInstalledPackages.emit(packageName)
     }
 
@@ -414,6 +416,7 @@ internal class AndroidDownloadDataSource(
     private suspend fun timeOutInstall(taskId: String, message: String) {
         val record = tasks.get(taskId) ?: return
         if (record.phase !in PendingResultPhases) return
+        AppLog.log("timeOutInstall: ${record.request.packageName} phase=${record.phase} msg=$message")
         debugLog("InstallTask") { "No install result for ${record.request.packageName}, releasing $taskId" }
         updateRecord(taskId) {
             it.copy(
@@ -469,13 +472,16 @@ internal class AndroidDownloadDataSource(
                 )
             }
 
-            is InstallEvent.SessionReady -> updateRecord(taskId) {
-                it.copy(
-                    phase = DownloadPhase.INSTALLING,
-                    progress = 100,
-                    sessionId = event.sessionId,
-                    savedPackageId = event.savedPackageId ?: it.savedPackageId,
-                )
+            is InstallEvent.SessionReady -> {
+                AppLog.log("SessionReady: ${original.request.packageName} phase=INSTALLING")
+                updateRecord(taskId) {
+                    it.copy(
+                        phase = DownloadPhase.INSTALLING,
+                        progress = 100,
+                        sessionId = event.sessionId,
+                        savedPackageId = event.savedPackageId ?: it.savedPackageId,
+                    )
+                }
             }
 
             is InstallEvent.Committed -> Unit
@@ -497,12 +503,15 @@ internal class AndroidDownloadDataSource(
                 )
             }
 
-            is InstallEvent.Failed -> recordFailure(taskId, event.code, event.message) {
-                it.copy(
-                    phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
-                    externalInstallerPackage = null,
-                    errorMessage = event.message,
-                )
+            is InstallEvent.Failed -> {
+                AppLog.log("InstallEvent.Failed: ${original.request.packageName} code=${event.code} msg=${event.message}")
+                recordFailure(taskId, event.code, event.message) {
+                    it.copy(
+                        phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
+                        externalInstallerPackage = null,
+                        errorMessage = event.message,
+                    )
+                }
             }
         }
     }

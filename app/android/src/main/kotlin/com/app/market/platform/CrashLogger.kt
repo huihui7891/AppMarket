@@ -19,12 +19,34 @@ object CrashLogger {
     private var file: File? = null
     private val format = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
+    /**
+     * 日志开关（通用设置）。关闭后不写任何日志，也不在 Download 目录创建文件。
+     */
+    @Volatile
+    var enabled: Boolean = true
+        private set
+
+    /** 切换日志开关；关闭时顺手清掉已经写出来的日志与 dump。 */
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        if (!value) {
+            synchronized(lock) {
+                runCatching { file?.delete() }
+                runCatching {
+                    file?.parentFile?.listFiles()
+                        ?.filter { it.name.startsWith("dump_") }
+                        ?.forEach { it.delete() }
+                }
+            }
+        }
+    }
+
     fun init(context: Context) {
         val public = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
             "AppMarket",
         )
-        runCatching { public.mkdirs() }
+        // 不在这里 mkdirs：日志关着时永远不要在 Download 目录留下任何文件
         val target = File(public, "appmarket.log")
         file = if (target.canWrite() || target.parentFile?.canWrite() == true) {
             target
@@ -38,9 +60,17 @@ object CrashLogger {
         }
         log("=== process start pid=${Process.myPid()} ===")
         com.app.market.domain.diagnostic.AppLog.sink = { log(it) }
+        com.app.market.domain.diagnostic.AppLog.byteSink = { name, bytes ->
+            if (enabled) runCatching {
+                val dir = file?.parentFile ?: return@runCatching
+                val safe = name.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(40)
+                File(dir, "dump_$safe.bin").writeBytes(bytes)
+            }
+        }
     }
 
     fun log(message: String) {
+        if (!enabled) return
         val target = file ?: return
         synchronized(lock) {
             runCatching {
