@@ -346,7 +346,7 @@
     <string name="comment_source">评论来源</string>
     <string name="comment_source_summary">应用详情页评论默认取自哪个来源</string>
     <string name="comment_source_follow_app">跟随应用来源</string>
-    <string name="download_queue_title">下载队列</string>
+    <string name="download_queue_title">下载管理</string>
     <string name="downloading_apps_empty">暂时没有下载任务</string>
     <string name="download_ready">待安装</string>
     <string name="download_finished">已完成</string>

@@ -232,6 +232,7 @@ private val ActiveDownloadPhases = setOf(
 private val CancelableDownloadPhases = setOf(
     DownloadPhase.QUEUED,
     DownloadPhase.DOWNLOADING,
+    DownloadPhase.PAUSED,
     DownloadPhase.AWAITING_USER_ACTION,
 )
 
@@ -341,19 +342,21 @@ fun AppActionButton(
                     }
                     DownloadProgressButton(
                         label = when (downloadState.phase) {
-                            DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
+                            DownloadPhase.PAUSED -> "继续"
                             DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
                             DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
-                            else -> percent?.let { "$it%" } ?: stringResource(Res.string.downloading_short)
+                            else -> stringResource(Res.string.downloading_short)
                         },
+                        percentMode = downloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
                         fixedLabelWidth = if (
-                            (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) || installing
+                            (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) ||
+                                downloadState.phase == DownloadPhase.INSTALLING
                         ) {
                             ProgressLabelFixedWidth
                         } else {
                             null
                         },
-                        fraction = if (installing) 1f else (percent ?: 0).coerceIn(0, 100) / 100f,
+                        fraction = if (installing) 1f else (percent ?: 0f).coerceIn(0f, 100f) / 100f,
                         onClick = {
                             if (installing) {
                                 // 安装中无操作：进度条不可点击
@@ -471,6 +474,7 @@ fun AppActionButton(
 private fun DownloadProgressButton(
     label: String,
     fraction: Float,
+    percentMode: Boolean = false,
     fixedLabelWidth: Dp? = null,
     progressColor: Color = MiuixTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
@@ -481,11 +485,14 @@ private fun DownloadProgressButton(
     val base = progressColor.copy(alpha = if (isSystemInDarkTheme()) 0.2f else 0.08f)
     val baseTextColor = contrastColor(base.compositeOver(MiuixTheme.colorScheme.surface), progressColor)
     val fillTextColor = contrastColor(progressColor)
+    val targetFraction = fraction.coerceIn(0f, 1f)
+    // 过渡动画：条与数字共用同一动画值，平滑且永远同步
     val animatedFraction = animateFloatAsState(
-        targetValue = fraction.coerceIn(0f, 1f),
+        targetValue = targetFraction,
         animationSpec = tween(durationMillis = 300),
         label = "downloadFill",
     )
+    val shownFraction = animatedFraction.value
     Box(
         modifier = modifier
             .widthIn(min = ButtonDefaults.MinWidth)
@@ -497,16 +504,23 @@ private fun DownloadProgressButton(
         // Solid fill (draw phase reads the animated fraction).
         Box(
             Modifier.matchParentSize().drawBehind {
-                val filledWidth = size.width * animatedFraction.value
+                val filledWidth = size.width * shownFraction
                 if (filledWidth > 0f) drawRect(
                     color = progressColor,
                     size = Size(filledWidth, size.height)
                 )
             },
         )
+        // 数字与条共用同一个动画值渲染，快下载时百分比与进度条永远同步
+        val displayLabel = if (percentMode) {
+            // 显示取整、进度条跟小数走：数字 45% 时条在 45.7% 位置
+            "${(shownFraction * 100f).toInt().coerceIn(0, 100)}%"
+        } else {
+            label
+        }
         // Base label — visible over the translucent (unfilled) area. Size-defining child.
         AppButtonText(
-            text = label,
+            text = displayLabel,
             color = baseTextColor,
             // 固定宽度时文字居中，避免百分比数字向左偏移
             textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
@@ -520,14 +534,14 @@ private fun DownloadProgressButton(
             modifier = Modifier
                 .matchParentSize()
                 .drawWithContent {
-                    clipRect(right = size.width * animatedFraction.value) {
+                    clipRect(right = size.width * shownFraction) {
                         this@drawWithContent.drawContent()
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
             AppButtonText(
-                text = label,
+                text = displayLabel,
                 color = fillTextColor,
                 textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
                 modifier = Modifier

@@ -51,10 +51,10 @@ fun SettingsTab(
 ) {
     val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
-    val searchCapabilities = selectedSource.capabilities
-    val showSearchFilters = searchCapabilities.supportsSearchAdsFilter ||
-            searchCapabilities.supportsQuickAppFilter ||
-            searchCapabilities.supportsReservationFilter
+    val searchCapabilities = searchSources
+        .map { it.capabilities }
+        .reduceOrNull { a, b -> a.merge(b) }
+        ?: selectedSource.capabilities
     val showDetailOptions = searchCapabilities.supportsPromotions ||
             searchCapabilities.supportsComments ||
             searchCapabilities.supportsSameDeveloperApps
@@ -82,7 +82,8 @@ fun SettingsTab(
                             onClick = { onNavigateCategory(SettingsCategories.UPDATES) },
                         )
                     }
-                    if (showSearchFilters) {
+                    // 「搜索」分类入口常显：精确搜索是全局设置，不随源能力变化而消失
+                    run {
                         ArrowPreference(
                             title = stringResource(Res.string.nav_search),
                             summary = stringResource(Res.string.settings_section_search_summary),

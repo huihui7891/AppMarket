@@ -5,7 +5,9 @@ import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.update.UpdateHistoryEntry
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.PackageRepository
+import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
+import com.app.market.domain.repository.UpdatePreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -24,6 +26,8 @@ internal class RecordingDownloadRepositoryImpl(
     private val delegate: PlatformDownloadDataSource,
     private val packages: PackageRepository,
     private val history: UpdateHistoryRepository,
+    private val savedPackages: SavedPackageRepository,
+    private val updatePrefs: UpdatePreferencesRepository,
     private val scope: CoroutineScope,
 ) : DownloadRepository by delegate {
 
@@ -32,6 +36,14 @@ internal class RecordingDownloadRepositoryImpl(
             delegate.installedPackages.collect { packageName ->
                 runCatching { history.commitPending(packageName) }
                     .onFailure { debugLog("UpdateHistory") { "commit $packageName failed: $it" } }
+                // 安装成功后按设置自动删除已保存的安装包（默认开启，不堆积在 Download 目录）
+                runCatching {
+                    if (updatePrefs.autoDeletePackage.value) {
+                        savedPackages.list()
+                            .filter { it.packageName == packageName }
+                            .forEach { savedPackages.delete(it.id) }
+                    }
+                }.onFailure { debugLog("UpdateHistory") { "auto delete $packageName failed: $it" } }
             }
         }
         scope.launch {

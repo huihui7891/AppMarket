@@ -37,6 +37,7 @@ object ProxyHosts {
         // Google Play
         "clients.google.com" to AppSource.GOOGLE,
         "play.googleapis.com" to AppSource.GOOGLE,
+        "play.google.com" to AppSource.GOOGLE,
         "googleusercontent.com" to AppSource.GOOGLE,
         "auroraoss.com" to AppSource.GOOGLE,
         // 酷安

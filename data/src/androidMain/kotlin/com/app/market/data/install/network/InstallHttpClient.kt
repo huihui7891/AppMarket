@@ -7,8 +7,10 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
+import com.app.market.data.platform.marketProxySelector
+import com.app.market.domain.repository.ProxySettingsRepository
 
-internal class InstallHttpClient {
+internal class InstallHttpClient(private val proxySettings: ProxySettingsRepository) {
     // 用 OkHttp 走 Android 平台 TLS（NetworkSecurityTrustManager 的 3 参 checkServerTrusted）。
     // CIO 用的是自带 JSSE，只调 2 参 checkServerTrusted，遇到 network_security_config 里的
     // <domain-config> 会抛 "Domain specific configurations require that hostname aware
@@ -26,6 +28,12 @@ internal class InstallHttpClient {
         install(HttpRequestRetry) {
             retryOnExceptionOrServerErrors(maxRetries = 3)
             exponentialDelay(base = 2.0, maxDelayMs = 8_000)
+        }
+        engine {
+            config {
+                // 下载与 API 共用同一套代理规则；不配这行就会「搜索/检查更新走代理、下载直连」
+                proxySelector(marketProxySelector(proxySettings))
+            }
         }
     }
 }

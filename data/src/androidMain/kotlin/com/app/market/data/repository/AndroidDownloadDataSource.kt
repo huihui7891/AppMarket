@@ -71,10 +71,28 @@ internal class AndroidDownloadDataSource(
 ) : PlatformDownloadDataSource, InstallTaskProcessor, InstallResultHandler, SavedPackageInstallLauncher {
     private val mutableStates = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     override val states: StateFlow<Map<String, DownloadState>> = mutableStates.asStateFlow()
+
+    /** 点击下载立即注册 QUEUED 占位：按钮先显示「下载中」，真任务创建后同 key 自动覆盖。 */
+    override fun prepareDownload(app: com.app.market.domain.model.market.MarketAppInfo) {
+        val cur = mutableStates.value
+        if (!cur.containsKey(app.packageName)) {
+            mutableStates.value = cur + (app.packageName to DownloadState(
+                appId = app.appId,
+                packageName = app.packageName,
+                displayName = app.displayName,
+                progress = null,
+                phase = DownloadPhase.QUEUED,
+                icon = app.icon,
+                source = app.source,
+            ))
+        }
+    }
     private val mutableTaskStates = MutableStateFlow<Map<DownloadTaskKey, DownloadState>>(emptyMap())
     override val taskStates: StateFlow<Map<DownloadTaskKey, DownloadState>> = mutableTaskStates.asStateFlow()
     /** 每个下载任务的差分测速表；任务结束/长时间无进度后由 [SpeedMeter] 自行归零。 */
     private val speedMeters = ConcurrentHashMap<DownloadTaskKey, SpeedMeter>()
+    /** 每任务已传字节的单调峰值：写安装会话阶段 completed 从 0 重新累计，不许拉低已显示的进度。 */
+    private val completedMeters = ConcurrentHashMap<DownloadTaskKey, Long>()
 
     private val mutableInstalledPackages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     override val installedPackages: SharedFlow<String> = mutableInstalledPackages.asSharedFlow()
@@ -431,8 +449,10 @@ internal class AndroidDownloadDataSource(
         when (event) {
             InstallEvent.Preparing -> updateRecord(taskId) { it.copy(phase = DownloadPhase.QUEUED) }
             is InstallEvent.Progress -> {
+                // completed 单调取峰值：写会话阶段从 0 重新累计也不会造成进度回退
+                val effCompleted = completedMeters.merge(original.taskKey, event.completed, ::maxOf) ?: event.completed
                 val percent = if (event.total > 0L) {
-                    ((event.completed * 100L) / event.total).coerceIn(0L, 100L).toInt()
+                    ((effCompleted * 10000L) / event.total).coerceIn(0L, 10000L).toInt() / 100f
                 } else {
                     null
                 }
@@ -441,8 +461,16 @@ internal class AndroidDownloadDataSource(
                 val current = mutableTaskStates.value[original.taskKey] ?: original.toDownloadState()
                 // 安装器在解压/校验阶段仍会抛 Progress 事件，此时 percent 从 100 掉回小值，
                 // 造成「进度满后回退再增长」的观感。一旦到过 100% 就锁住，不再回退。
-                val reachedFull = (current.progress ?: 0) >= 100
-                val nextPercent = if (reachedFull) 100 else percent
+                val reachedFull = (current.progress ?: 0f) >= 100f
+                // 进度只增不减：增量降级为全量/分母确定会让瞬时值跳变（回退又猛涨）；
+                // total 未定时（percent == null）保持原值不清空。
+                val nextPercent = when {
+                    reachedFull -> 100f
+                    percent == null -> current.progress
+                    // 真实值直出：增量降级为全量时进度会回退（224MB补丁→348MB整包），
+                    // 靠 300ms 动画平滑回退；锁住不放才会「卡在 55% 不动」。
+                    else -> percent
+                }
                 val keepPhase = reachedFull && current.phase != DownloadPhase.DOWNLOADING
                 val nextPhase = if (keepPhase) current.phase else DownloadPhase.DOWNLOADING
                 if (current.progress != nextPercent ||
@@ -467,7 +495,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.Downloaded -> updateRecord(taskId) {
                 it.copy(
                     phase = DownloadPhase.DOWNLOADED,
-                    progress = 100,
+                    progress = 100f,
                     savedPackageId = event.savedPackageId,
                 )
             }
@@ -477,7 +505,7 @@ internal class AndroidDownloadDataSource(
                 updateRecord(taskId) {
                     it.copy(
                         phase = DownloadPhase.INSTALLING,
-                        progress = 100,
+                        progress = 100f,
                         sessionId = event.sessionId,
                         savedPackageId = event.savedPackageId ?: it.savedPackageId,
                     )
@@ -488,7 +516,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.ExternalInstallerPrepared -> updateRecord(taskId) {
                 it.copy(
                     phase = DownloadPhase.INSTALLING,
-                    progress = 100,
+                    progress = 100f,
                     savedPackageId = event.savedPackageId,
                     externalInstallerPackage = event.installerPackageName,
                 )
@@ -497,7 +525,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.ExternalInstallerLaunched -> updateRecord(taskId) {
                 it.copy(
                     phase = DownloadPhase.AWAITING_USER_ACTION,
-                    progress = 100,
+                    progress = 100f,
                     savedPackageId = event.savedPackageId,
                     externalInstallerPackage = event.installerPackageName,
                 )
@@ -547,6 +575,10 @@ internal class AndroidDownloadDataSource(
     }
 
     private suspend fun launchTask(record: InstallTaskRecord, propagateFailure: Boolean = false) {
+        // 任务重启（含暂停续传）：清掉速度/峰值计数。断点字节会由 onBytes(existing) 立即接续，
+        // 不清则旧峰值会把进度条锁在暂停时的百分比上（观感像"进度还在但重新下载了"）。
+        speedMeters.remove(record.taskKey)
+        completedMeters.remove(record.taskKey)
         try {
             launcher.start(record.id)
         } catch (error: Throwable) {
@@ -743,6 +775,9 @@ internal class AndroidDownloadDataSource(
         versionName = request.versionName,
         versionCode = request.versionCode,
         source = request.marketSource,
+        changeLog = request.changeLog,
+        apkSize = request.apkSize,
+        installedVersionName = request.installedVersionName,
     )
 
     private fun DownloadMeta.toInstallRequest(
@@ -765,6 +800,9 @@ internal class AndroidDownloadDataSource(
             versionCode = versionCode,
             icon = icon,
             marketSource = source,
+            changeLog = changeLog,
+            apkSize = size,
+            installedVersionName = installedVersionName,
             artifacts = resolvedParts.mapIndexed { index, part ->
                 val fullSource = InstallSource.Remote(part.url, requestHeaders)
                 val patch = part.patch

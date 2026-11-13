@@ -53,6 +53,20 @@ internal class MediaStorePackageStore(
         val saved = index.get(id) ?: return@withContext
         saved.artifacts.forEach { artifact -> deleteUri(Uri.parse(artifact.uri)) }
         index.remove(id)
+        cleanupEmptyDirs()
+    }
+
+    /** 清掉 Download/AppMarket 下的空子目录（split APK 分组目录在包删除后留空壳）。 */
+    private fun cleanupEmptyDirs() {
+        val root = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "AppMarket",
+        )
+        root.listFiles()?.forEach { dir ->
+            if (dir.isDirectory) {
+                runCatching { if (dir.listFiles()?.isEmpty() == true) dir.delete() }
+            }
+        }
     }
 
     /**
@@ -65,6 +79,7 @@ internal class MediaStorePackageStore(
         } else {
             runCatching { sweepLegacyOrphans() }
         }
+        runCatching { cleanupEmptyDirs() }
         Unit
     }
 

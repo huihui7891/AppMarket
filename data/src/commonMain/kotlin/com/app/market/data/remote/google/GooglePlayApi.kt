@@ -14,6 +14,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,6 +36,8 @@ import kotlinx.coroutines.sync.withLock
 internal class GooglePlayApi(
     private val client: HttpClient,
     private val json: Json,
+    private val restoreSession: (() -> String?)? = null,
+    private val persistSession: ((String) -> Unit)? = null,
 ) {
     private var cachedSession: GooglePlaySession? = null
     private var cachedAt: Long = 0L
@@ -47,6 +50,30 @@ internal class GooglePlayApi(
         val now = Clock.System.now().epochSeconds
         val current = cachedSession
         if (!forceRefresh && current != null && now - cachedAt < 6 * 3600L) return@withLock current
+        // 持久化会话：跨冷启动固定同一 gsfId（设备身份）——Google 按身份过滤结果集，
+        // 每次重新鉴权换一个身份就会“Steam 时有时无、搜索每次不一样”。
+        if (!forceRefresh && current == null) {
+            val restored = restoreSession?.invoke()
+            if (restored != null) {
+                runCatching {
+                    val o = json.parseToJsonElement(restored) as? JsonObject
+                    if (o != null) {
+                        val s = GooglePlaySession(
+                            authToken = o["authToken"]?.jsonPrimitive?.content.orEmpty(),
+                            gsfId = o["gsfId"]?.jsonPrimitive?.content.orEmpty(),
+                            dfeCookie = o["dfeCookie"]?.jsonPrimitive?.content.orEmpty(),
+                            deviceConfigToken = o["deviceConfigToken"]?.jsonPrimitive?.content.orEmpty(),
+                            checkinConsistencyToken = o["checkinConsistencyToken"]?.jsonPrimitive?.content.orEmpty(),
+                        )
+                        if (s.authToken.isNotBlank() && s.gsfId.isNotBlank()) {
+                            cachedSession = s
+                            cachedAt = now
+                            return@withLock s
+                        }
+                    }
+                }
+            }
+        }
         val payload = buildJsonObject {
             GoogleDeviceProperties.forEach { (key, value) -> put(key, value) }
         }.toString()
@@ -69,6 +96,13 @@ internal class GooglePlayApi(
         }
         cachedSession = session
         cachedAt = now
+        persistSession?.invoke(buildJsonObject {
+            put("authToken", session.authToken)
+            put("gsfId", session.gsfId)
+            put("dfeCookie", session.dfeCookie)
+            put("deviceConfigToken", session.deviceConfigToken)
+            put("checkinConsistencyToken", session.checkinConsistencyToken)
+        }.toString())
         com.app.market.domain.diagnostic.AppLog.log("GoogleAuth ok: gsfId=${session.gsfId.length}h cookie=${session.dfeCookie.length}")
         session
     }
@@ -157,7 +191,7 @@ internal class GooglePlayApi(
     // ---------------- 端点 ----------------
 
     /** `/fdfe/getItems`：一次批量返回各包的版本/标题/图标（响应为裸 ItemResponse）。按 20 个一批。 */
-    suspend fun getItems(packages: List<String>): List<GoogleAppRecord> {
+suspend fun getItems(packages: List<String>): List<GoogleAppRecord> {
         val unique = packages.distinct()
         if (unique.isEmpty()) return emptyList()
         val results = ArrayList<GoogleAppRecord>()
@@ -204,6 +238,44 @@ internal class GooglePlayApi(
         return results
     }
 
+    /** 当前身份 ID（gsfId）：内存会话优先，其次持久化。 */
+    fun currentGsfId(): String? {
+        cachedSession?.gsfId?.takeIf { it.isNotBlank() }?.let { return it }
+        val restored = restoreSession?.invoke() ?: return null
+        return runCatching {
+            (json.parseToJsonElement(restored) as? JsonObject)
+                ?.get("gsfId")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /** 手动设置身份 ID：只改 gsfId（令牌仍用当前的）；若失效会被重新鉴权覆盖。 */
+    fun setGsfId(id: String) {
+        val clean = id.trim()
+        cachedSession = null
+        cachedAt = 0L
+        val restored = restoreSession?.invoke()
+        val updated = runCatching {
+            val o = (json.parseToJsonElement(restored ?: "{}") as? JsonObject) ?: JsonObject(emptyMap())
+            buildJsonObject {
+                o.forEach { (k, v) -> if (k != "gsfId") put(k, v) }
+                put("gsfId", clean)
+            }.toString()
+        }.getOrDefault("{\"gsfId\":\"$clean\"}")
+        persistSession?.invoke(updated)
+    }
+
+    /** 重置身份：丢弃当前 gsfId/会话并清持久化，下次请求重新随机一个身份。 */
+    fun resetSession() {
+        cachedSession = null
+        cachedAt = 0L
+        runCatching { persistSession?.invoke("") }
+    }
+
+    /** 预建鉴权会话：App 启动后台握手，首次搜索/更新零等待。 */
+    suspend fun warmUp() {
+        runCatching { session() }
+    }
+
     private suspend fun postItems(s: GooglePlaySession, body: ByteArray): ByteArray {
         val response = client.post("$AnonymousBase/fdfe/getItems") {
             anonHeaders(s).forEach { (k, v) -> header(k, v) }
@@ -220,22 +292,67 @@ internal class GooglePlayApi(
 
     /** `/fdfe/search`：c=3 全应用分类，o= 偏移分页。 */
     suspend fun search(keyword: String, page: Int): List<GoogleAppRecord> {
-        val s = session()
         val offset = page.coerceAtLeast(0) * PageSize
+        // fdfe 全程兜在 try 里：鉴权失败（401，dispenser token 失效/被风控）、空结果、网络异常
+        // 一律不让异常冒泡，统一交给下面的网页版兜底，搜索永远有结果可看
+        val merged = try {
+            fetchSearch(keyword, page, offset, forceRefresh = false)
+        } catch (e: Throwable) {
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearch fail: ${e.message}")
+            emptyList()
+        }.ifEmpty {
+            // 401/空结果：换新 token 重试一次（dispenser 重签身份，有时能自愈）
+            try {
+                fetchSearch(keyword, page, offset, forceRefresh = true)
+            } catch (e: Throwable) {
+                com.app.market.domain.diagnostic.AppLog.log("GoogleSearch retry fail: ${e.message}")
+                emptyList()
+            }
+        }
+        if (merged.isNotEmpty()) return merged
+        // fdfe 不可用（401/空结果/异常）时兜底：Play 网页版搜索提包名，getItems 补详情
+        if (page == 0) {
+            val pkgs = runCatching { webSearchPackages(keyword) }.getOrDefault(emptyList())
+            if (pkgs.isNotEmpty()) {
+                val records = runCatching { getItems(pkgs) }.getOrDefault(emptyList())
+                val byPkg2 = records.associateBy { it.packageName.lowercase() }
+                // getItems 也挂（401 连锁）时至少给出包名条目，列表不空
+                val fallback = pkgs.mapNotNull { byPkg2[it.lowercase()] }.ifEmpty {
+                    pkgs.map { pkg -> placeholderRecord(pkg) }
+                }
+                com.app.market.domain.diagnostic.AppLog.log(
+                    "GoogleSearchWebFallback: q=$keyword pkgs=${pkgs.size} filled=${fallback.size}",
+                )
+                return fallback
+            }
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearchWebFallback: q=$keyword pkgs=0")
+        }
+        return merged
+    }
+
+    /** fdfe 搜索单次请求：forceRefresh=true 时向 dispenser 换新 token 重试。 */
+    private suspend fun fetchSearch(
+        keyword: String,
+        page: Int,
+        offset: Int,
+        forceRefresh: Boolean,
+    ): List<GoogleAppRecord> {
+        val s = session(forceRefresh = forceRefresh)
         val response = client.get("$AuthedBase/fdfe/search") {
             dfeHeaders(s).forEach { (k, v) -> header(k, v) }
             url.parameters.append("c", "3")
+            url.parameters.append("ct", "3")
             url.parameters.append("q", keyword)
             url.parameters.append("n", PageSize.toString())
             url.parameters.append("o", offset.toString())
             url.parameters.append("oc", "0")
         }
         com.app.market.domain.diagnostic.AppLog.log(
-            "GoogleSearchReq: url=${response.call.request.url} al=${response.call.request.headers["Accept-Language"]}",
+            "GoogleSearchReq: url=${response.call.request.url} refresh=$forceRefresh",
         )
         if (!response.status.isSuccess()) {
             com.app.market.domain.diagnostic.AppLog.log("GoogleSearch fail: HTTP ${response.status.value}")
-            throw MarketException("Google Play 搜索失败（HTTP ${response.status.value}）")
+            return emptyList()
         }
         val bytes = response.readBytes()
         val docs = ArrayList<GoogleAppRecord>()
@@ -245,20 +362,20 @@ internal class GooglePlayApi(
         val records = runCatching { getItems(distinct.map { it.packageName }) }.getOrDefault(emptyList())
         val byPkg = records.associateBy { it.packageName.lowercase() }
         // 优先按包名匹配；批量条目与请求同序，匹配不到时按位置对应（详情页同款策略，保证图标必达）
-        val merged = distinct.mapIndexed { index, doc ->
+        val result = distinct.mapIndexed { index, doc ->
             mergeItemData(doc, byPkg[doc.packageName.lowercase()] ?: records.getOrNull(index))
         }
-        if (merged.any { it.icon.isBlank() } && records.isNotEmpty()) {
+        if (result.any { it.icon.isBlank() } && records.isNotEmpty()) {
             com.app.market.domain.diagnostic.AppLog.log(
                 "GoogleSearchMergeMiss: docs=" + distinct.take(3).joinToString(",") { it.packageName } +
                     " items=" + records.take(3).joinToString(",") { it.packageName },
             )
         }
         com.app.market.domain.diagnostic.AppLog.log(
-            "GoogleSearch: q=$keyword page=$page docs=${merged.size} icons=${merged.count { it.icon.isNotBlank() }} " +
+            "GoogleSearch: q=$keyword page=$page docs=${result.size} icons=${result.count { it.icon.isNotBlank() }} " +
                 "bytes=${bytes.size} head=${headHex(bytes)}",
         )
-        if (merged.isEmpty() && bytes.isNotEmpty()) {
+        if (result.isEmpty() && bytes.isNotEmpty()) {
             // 无结果时把响应头 3KB 落日志（base64），离线即可还原真实结构定案
             val slice = B64.encode(bytes.copyOfRange(0, minOf(3000, bytes.size)), urlSafe = false, pad = true)
             com.app.market.domain.diagnostic.AppLog.log("GoogleSearchDump[0]: ${slice.take(2000)}")
@@ -266,7 +383,40 @@ internal class GooglePlayApi(
                 com.app.market.domain.diagnostic.AppLog.log("GoogleSearchDump[1]: ${slice.drop(2000)}")
             }
         }
-        return merged
+        return result
+    }
+
+    /** fdfe 详情全挂时的占位条目（标题=包名），保证搜索列表不为空。 */
+    private fun placeholderRecord(pkg: String) = GoogleAppRecord(
+        packageName = pkg,
+        title = pkg,
+        publisher = "",
+        icon = "",
+        versionCode = 0L,
+        versionString = "",
+        offerType = 1,
+        fileSize = 0L,
+        description = "",
+        subtitle = "",
+        recentChanges = "",
+        ratingText = "",
+        downloadCountText = "",
+        screenshots = emptyList(),
+    )
+
+    /** Play 网页版搜索提包名（fdfe 空结果时的兜底，网页搜索不走 dispenser 鉴权）。 */
+    private suspend fun webSearchPackages(keyword: String): List<String> {
+        val html = client.get("https://play.google.com/store/search") {
+            url.parameters.append("q", keyword)
+            url.parameters.append("c", "apps")
+            url.parameters.append("hl", "en")
+            url.parameters.append("gl", "US")
+        }.bodyAsText()
+        val seen = LinkedHashSet<String>()
+        Regex("/store/apps/details\\?id=([A-Za-z0-9._]+)").findAll(html).forEach {
+            seen.add(it.groupValues[1])
+        }
+        return seen.take(PageSize)
     }
 
     /** `/fdfe/details`：详情（简介/更新日志/评分等）。 */

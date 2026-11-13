@@ -4,7 +4,13 @@ package com.app.market.data.remote.google
  * Google Play 匿名会话的设备指纹（Pixel 9a，与 Aurora 分发器接受的 36 键配置一致）。
  * 分发器按这份配置签发 token，fdfe 请求的 User-Agent / X-PS-RH 也从这里取值。
  */
-internal val GoogleDeviceProperties: Map<String, String> = mapOf(
+/**
+ * Platform-injected real device fields. Android overrides with android.os.Build when
+ * the user picks "from device" in device profile settings.
+ */
+var GoogleDevicePropertiesOverrides: Map<String, String> = emptyMap()
+
+internal val GoogleDevicePropertiesDefaults: Map<String, String> = mapOf(
     "HasHardKeyboard" to "false",
     "Build.HARDWARE" to "tegu",
     "Build.BRAND" to "google",
@@ -42,3 +48,6 @@ internal val GoogleDeviceProperties: Map<String, String> = mapOf(
     "Build.BOOTLOADER" to "tegu-16.0-13238451",
     "Build.MANUFACTURER" to "Google",
 )
+
+internal val GoogleDeviceProperties: Map<String, String>
+    get() = GoogleDevicePropertiesDefaults + GoogleDevicePropertiesOverrides

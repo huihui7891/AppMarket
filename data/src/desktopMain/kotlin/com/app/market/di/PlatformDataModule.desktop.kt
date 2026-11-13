@@ -49,6 +49,7 @@ internal actual val platformDataModule: Module = module {
     single<FdroidIndexCache> { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid"), get(), get()) }
 
     single { createHttpClient() }
+    single { com.app.market.data.remote.google.GooglePlayApi(get(), get()) }
     single<com.app.market.domain.repository.ClashCoreController> {
         com.app.market.data.clash.DesktopClashCoreController()
     }

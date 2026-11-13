@@ -4,6 +4,7 @@ import com.app.market.data.remote.google.GooglePlayApi
 import com.app.market.data.remote.google.GoogleAppRecord
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.market.AppComment
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppScreenshot
@@ -18,12 +19,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class GooglePlayRepositoryImpl(
     private val api: GooglePlayApi,
     private val installedPackages: InstalledPackagesRepository,
 ) : GooglePlayRepository {
+    override fun currentGsfId(): String? = api.currentGsfId()
+    override fun setGsfId(id: String) = api.setGsfId(id)
+
+    override suspend fun resetGoogleIdentity() {
+        api.resetSession()
+        api.warmUp()
+    }
+
+    init {
+        // 冷启动后台预建 Google 鉴权会话：首次搜索/更新免等握手
+        GlobalScope.launch { runCatching { api.warmUp() } }
+    }
 
     override suspend fun search(keyword: String, page: Int): SearchPage = withContext(Dispatchers.Default) {
         val items = api.search(keyword, page)
@@ -121,6 +136,15 @@ internal class GooglePlayRepositoryImpl(
         val delivery = retryGoogle("下载地址获取") {
             api.delivery(local.packageName, local.versionCode)
         }
+        // Google Play 按 ABI/DPI 分发 split APK：base + config.*，漏装任何一个都会
+        // INSTALL_FAILED_MISSING_SPLIT。delivery 里的 splits 必须和 base 一起进 parts，
+        // 安装侧会把全部 part 写进同一个 PackageInstaller session。
+        val parts = buildList {
+            add(DownloadPart("base", "base", delivery.url, delivery.size))
+            delivery.splits.forEach { split ->
+                add(DownloadPart(split.name, "split", split.url, split.size))
+            }
+        }
         return DownloadMeta(
             appId = local.appId,
             packageName = local.packageName,
@@ -129,6 +153,7 @@ internal class GooglePlayRepositoryImpl(
             versionCode = local.versionCode,
             url = delivery.url,
             size = if (delivery.size > 0L) delivery.size else local.apkSize,
+            parts = parts,
             installedBaseApkPath = local.installedBaseApkPath,
             icon = local.icon,
             changeLog = local.changeLog,

@@ -98,7 +98,7 @@ internal class AndroidInstallRepositoryImpl(
                 ?.sum()
                 ?: -1L
             var completed = 0L
-            var lastProgressMarker = -1L
+            var lastProgressAt = 0L
             request.artifacts.forEachIndexed { index, artifact ->
                 session.openWrite(artifact.name, 0L, artifact.size.takeIf { it > 0L } ?: -1L).use { sessionOutput ->
                     val savedOutput = pendingPackage?.openOutput(index)
@@ -109,9 +109,10 @@ internal class AndroidInstallRepositoryImpl(
                         }
                         sourceReader.copyTo(artifact, staged[index], outputs) { count ->
                             completed += count
-                            val marker = progressMarker(completed, total)
-                            if (marker != lastProgressMarker) {
-                                lastProgressMarker = marker
+                            // 时间节流：固定频率上报，写会话阶段也实时显示进度
+                            val now = System.currentTimeMillis()
+                            if (now - lastProgressAt >= 150L) {
+                                lastProgressAt = now
                                 send(InstallEvent.Progress(completed, total))
                             }
                         }
@@ -161,10 +162,6 @@ internal class AndroidInstallRepositoryImpl(
                     .onSuccess { debugLog("Installer") { "Abandoned orphaned session $id" } }
             }
     }
-
-    private fun progressMarker(completed: Long, total: Long): Long =
-        if (total > 0L) (completed.coerceAtMost(total) * 100L) / total
-        else completed / PROGRESS_STEP_BYTES
 
     private suspend fun shouldRequestUserActionNotRequired(mode: InstallerMode): Boolean {
         if (

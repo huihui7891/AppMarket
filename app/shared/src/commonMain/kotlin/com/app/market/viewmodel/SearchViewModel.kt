@@ -4,9 +4,12 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.domain.model.market.isReservation
 import com.app.market.domain.repository.DownloadRepository
@@ -22,6 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -68,6 +74,35 @@ class SearchViewModel(
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
     private val pendingDownloads = mutableSetOf<String>()
+
+    /** 搜索结果的图标懒加载覆盖：packageName → 真图标（README 首图）。 */
+    val iconOverrides = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    init {
+        // 流式结果出来后，后台懒加载 LSPosed 条目的真图标（search.json 里没有图标数据）
+        viewModelScope.launch {
+            _uiState.map { it.results }.distinctUntilChanged().collect { results ->
+                enrichLsposedIcons(results)
+            }
+        }
+    }
+
+    private fun enrichLsposedIcons(results: List<SearchResultItem>) {
+        val pending = results.filter {
+            it.app.source == AppSource.LSPOSED && it.app.packageName !in iconOverrides.value
+        }
+        if (pending.isEmpty()) return
+        viewModelScope.launch {
+            pending.forEach { item ->
+                launch {
+                    val raw = sources.lsposedIcon(item.app.packageName) ?: return@launch
+                    val icon = raw.trim()
+                    if (icon.isEmpty()) return@launch
+                    iconOverrides.update { current -> current + mapOf(item.app.packageName to icon) }
+                }
+            }
+        }
+    }
     private var searchJob: Job? = null
     private var sourceOverride: Set<AppSource>? = null
 
@@ -217,20 +252,45 @@ class SearchViewModel(
         }
         searchJob = viewModelScope.launch {
             val sources = sourceOverride ?: _uiState.value.sources
-            val fetched = fetchPages(keyword, sources.associateWith { 0 })
+            // 流式渲染：每个来源完成就立即上屏 —— 慢源（Google 经代理）不再拖住快源
+            val fetched = LinkedHashMap<AppSource, Result<SearchPage>>()
+            val gate = Mutex()
+            kotlinx.coroutines.coroutineScope {
+                sources.forEach { src ->
+                    launch {
+                        val one = fetchPages(keyword, mapOf(src to 0))
+                        val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
+                            fetched.putAll(one)
+                            fetched.toMap()
+                        }
+                        if (snapshot.values.none { it.isSuccess }) return@launch
+                        val streamed = toItems(mergeApps(emptyList(), orderedApps(snapshot, keyword)), emptyList())
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                results = streamed,
+                                activeKeyword = keyword,
+                                paging = pagingOf(snapshot, pages = sources.associateWith { 0 }),
+                                showNoResults = streamed.isEmpty(),
+                            )
+                        }
+                    }
+                }
+            }
+            val all = fetched.toMap()
             // 单源故障不该挡住另一源的结果
-            if (fetched.values.none { it.isSuccess }) {
-                val failure = firstError(fetched)
+            if (all.values.none { it.isSuccess }) {
+                val failure = firstError(all)
                 _uiState.update { it.copy(loading = false, errorMessage = failure?.message ?: "Search failed") }
                 return@launch
             }
-            val items = toItems(mergeApps(emptyList(), orderedApps(fetched, keyword)), emptyList())
+            val items = toItems(mergeApps(emptyList(), orderedApps(all, keyword)), emptyList())
             _uiState.update {
                 it.copy(
                     loading = false,
                     results = items,
                     activeKeyword = keyword,
-                    paging = pagingOf(fetched, pages = sources.associateWith { 0 }),
+                    paging = pagingOf(all, pages = sources.associateWith { 0 }),
                     showNoResults = items.isEmpty(),
                     searchEpoch = it.searchEpoch + 1,
                 )
@@ -290,11 +350,26 @@ class SearchViewModel(
         }
     }
 
-    /** 各源并发取指定页，单源异常收进 Result 交调用方判定。 */
+    /** 各源并发取指定页，单源异常收进 Result 交调用方判定；慢源超时返回空页不拖累其它源。 */
     private suspend fun fetchPages(keyword: String, pages: Map<AppSource, Int>): Map<AppSource, Result<SearchPage>> =
         coroutineScope {
             pages.map { (source, page) ->
-                source to async { runCatchingCancellable { searchSource(source, keyword, page) } }
+                source to async {
+                    val started = System.currentTimeMillis()
+                    val result = runCatchingCancellable {
+                        kotlinx.coroutines.withTimeoutOrNull(SOURCE_SEARCH_TIMEOUT_MS) {
+                            searchSource(source, keyword, page)
+                        } ?: SearchPage(emptyList(), hasMore = false).also {
+                            AppLog.log("Search: $source kw=$keyword -> TIMEOUT(${SOURCE_SEARCH_TIMEOUT_MS}ms)")
+                        }
+                    }
+                    result.onSuccess {
+                        AppLog.log("Search: $source kw=$keyword -> ${it.items.size} items in ${System.currentTimeMillis() - started}ms")
+                    }.onFailure {
+                        AppLog.log("Search: $source kw=$keyword -> FAILED in ${System.currentTimeMillis() - started}ms: ${it.message}")
+                    }
+                    result
+                }
             }.associate { (source, deferred) -> source to deferred.await() }
         }
 
@@ -315,6 +390,10 @@ class SearchViewModel(
             exact = updatePrefs.exactSearch.value,
         )
 
+    /** 精确搜索豁免的严格检索源：Google Play/LSPosed/GitLab/GitHub 返回的本就按关键词命中，别名/翻译不误杀。 */
+    private val ExactSearchExemptSources = setOf(AppSource.GOOGLE, AppSource.LSPOSED, AppSource.GITLAB, AppSource.GITHUB)
+    private val SOURCE_SEARCH_TIMEOUT_MS = 12_000L
+
     /**
      * 按关键词相关性排序 + 过滤掉明显不相关的条目。
      *
@@ -330,23 +409,31 @@ class SearchViewModel(
     ): List<MarketAppInfo> {
         val needle = keyword.trim().lowercase()
         if (needle.isEmpty()) return apps
+        // 归一化：去空格/标点，「Chat GPT」「chat-gpt」都能命中「chatgpt」
+        fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        val key = norm(needle)
+        if (key.isEmpty()) return apps
         fun score(app: MarketAppInfo): Int {
-            val name = app.displayName.lowercase()
-            val pkg = app.packageName.lowercase()
-            val publisher = app.publisherName.lowercase()
+            val name = norm(app.displayName)
+            val pkg = norm(app.packageName)
+            val publisher = norm(app.publisherName)
             return when {
-                pkg == needle || name == needle -> 100
-                name.startsWith(needle) -> 80
-                name.contains(needle) -> 60
-                pkg.contains(needle) -> 40
-                publisher.contains(needle) -> 20
+                pkg == key || name == key -> 100
+                name.startsWith(key) -> 80
+                name.contains(key) -> 60
+                pkg.contains(key) -> 40
+                publisher.contains(key) -> 20
                 else -> 0
             }
         }
         val scored = apps.map { it to score(it) }
-        val kept = scored.filter { it.second > 0 }
-        // 精确搜索关掉时只排序不过滤，保留商店返回的全部条目
-        val base = if (exact && kept.isNotEmpty()) kept else scored
+        // 精确搜索：作用于全部来源，仅豁免严格检索源（Google Play/LSPosed/GitLab/GitHub）
+        val base = if (exact) {
+            scored.filter { (app, s) -> s > 0 || app.source in ExactSearchExemptSources }
+        } else {
+            scored
+        }
+        AppLog.log("SearchFilter: kw=$keyword exact=$exact ${scored.size} -> ${base.size} (dropped ${scored.size - base.size})")
         return base
             .sortedByDescending { it.second }
             .map { it.first }
@@ -447,6 +534,7 @@ class SearchViewModel(
 
     private fun startDownload(app: MarketAppInfo, update: Boolean) {
         if (app.isDownloadBlocked()) return
+        downloads.prepareDownload(app)
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {

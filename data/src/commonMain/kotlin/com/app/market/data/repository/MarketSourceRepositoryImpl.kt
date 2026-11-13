@@ -89,6 +89,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.LSPOSED -> lsposed.search(keyword, page)
     }
 
+    override suspend fun lsposedIcon(packageName: String): String? = lsposed.readmeIcon(packageName)
+
     override suspend fun categoryApps(
         source: AppSource,
         category: AppCategory,
@@ -169,7 +171,8 @@ internal class MarketSourceRepositoryImpl(
         return filterSameDeveloperCandidates(app.packageName, market.sameDeveloperApps(xiaomi.appId))
     }
 
-    override suspend fun downloadMeta(source: AppSource, app: MarketAppInfo, keyword: String): DownloadMeta = when (source) {
+    override suspend fun downloadMeta(source: AppSource, app: MarketAppInfo, keyword: String): DownloadMeta {
+        val meta = when (source) {
         AppSource.XIAOMI -> market.downloadMeta(app, keyword)
         AppSource.VIVO -> vivo.downloadMeta(app)
         AppSource.WANDOUJIA -> wandoujia.downloadMeta(app)
@@ -191,10 +194,14 @@ internal class MarketSourceRepositoryImpl(
         AppSource.SHOUDJI -> shoudji.downloadMeta(app)
         AppSource.X360 -> x360.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
-        AppSource.LSPOSED -> lsposed.downloadMeta(app)
+        AppSource.LSPOSED -> lsposed.downloadMeta(app)        }
+        // 各来源 Api 构造 DownloadMeta 时大多不填 source（默认 XIAOMI），统一回填真实来源：
+        // 否则下载页水印、详情跳转全按小米走（酷安下载也显示小米、点进详情报「未收录」）
+        return meta.copy(source = source, installedVersionName = app.installedVersionName)
     }
 
-    override suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta = when (source) {
+    override suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta {
+        val meta = when (source) {
         AppSource.XIAOMI -> market.downloadUpdateMeta(app)
         AppSource.VIVO -> vivo.downloadUpdateMeta(app)
         // 豌豆荚无原生更新元数据协议，回退小米商店解析
@@ -218,6 +225,10 @@ internal class MarketSourceRepositoryImpl(
         AppSource.X360 -> x360.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
         AppSource.LSPOSED -> lsposed.downloadMeta(app)
+        }
+        // 与 downloadMeta 同款兜底：各来源 Api 不填 source 时统一回填真实来源，
+        // 否则更新页下载的任务水印/详情跳转全按小米走
+        return meta.copy(source = source, installedVersionName = app.installedVersionName)
     }
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =

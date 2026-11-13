@@ -31,4 +31,21 @@ data class SourceCapabilities(
     val supportsPromotions: Boolean = false,
     /** 是否能在下载时协商增量补丁；与更新列表是否提前报告大小独立。 */
     val supportsDeltaUpdates: Boolean = reportsDeltaSize,
-)
+) {
+    /** 与 [other] 逐项取并集：任一来源支持即视为支持（设置页按全部选中源的能力并集展示开关）。 */
+    fun merge(other: SourceCapabilities): SourceCapabilities = SourceCapabilities(
+        supportsComments = supportsComments || other.supportsComments,
+        supportsSameDeveloperApps = supportsSameDeveloperApps || other.supportsSameDeveloperApps,
+        prefersOpenLinkLaunch = prefersOpenLinkLaunch || other.prefersOpenLinkLaunch,
+        reportsDeltaSize = reportsDeltaSize || other.reportsDeltaSize,
+        supportsTodayFeed = supportsTodayFeed || other.supportsTodayFeed,
+        todayFullCoverOverlay = todayFullCoverOverlay || other.todayFullCoverOverlay,
+        supportsUpdates = supportsUpdates || other.supportsUpdates,
+        supportsHistoricalVersions = supportsHistoricalVersions || other.supportsHistoricalVersions,
+        supportsSearchAdsFilter = supportsSearchAdsFilter || other.supportsSearchAdsFilter,
+        supportsQuickAppFilter = supportsQuickAppFilter || other.supportsQuickAppFilter,
+        supportsReservationFilter = supportsReservationFilter || other.supportsReservationFilter,
+        supportsPromotions = supportsPromotions || other.supportsPromotions,
+        supportsDeltaUpdates = supportsDeltaUpdates || other.supportsDeltaUpdates,
+    )
+}

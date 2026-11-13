@@ -101,6 +101,7 @@ class ManualUpdateViewModel(
     }
 
     fun download(app: MarketAppInfo) {
+        downloads.prepareDownload(app)
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {

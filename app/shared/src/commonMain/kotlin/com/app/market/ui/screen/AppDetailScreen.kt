@@ -615,6 +615,7 @@ private fun AppDetailContent(
                     showPromotions = showPromotionsSection,
                     promotionsTitle = promotionsTitle,
                     screenshotsTitle = previewTitle,
+                    showFullIntroduction = current.app.source == com.app.market.domain.model.market.AppSource.LSPOSED,
                     screenshotRatios = screenshotRatios,
                     hiddenScreenshot = hiddenScreenshot,
                     onExpandScreenshot = onExpandScreenshot,
@@ -953,6 +954,7 @@ private fun PreviewAndIntroductionSection(
     showPromotions: Boolean,
     promotionsTitle: String,
     screenshotsTitle: String,
+    showFullIntroduction: Boolean = false,
     screenshotRatios: Map<String, Float>,
     hiddenScreenshot: Int,
     onExpandScreenshot: (Int) -> Unit,
@@ -1054,9 +1056,19 @@ private fun PreviewAndIntroductionSection(
                     text = stringResource(Res.string.introduction),
                     insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
                 )
-                IntroductionSummary(
-                    rawText = introduction,
-                )
+                if (showFullIntroduction) {
+                    // LSPosed 模块：README 全文直接展示（不折叠）
+                    Text(
+                        text = introduction,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 28.dp),
+                    )
+                } else {
+                    IntroductionSummary(
+                        rawText = introduction,
+                    )
+                }
             }
         }
     }
@@ -1524,8 +1536,7 @@ private fun DetailMoreMenu(
                 val optionSize =
                     1 +
                             (if (canOpenOtherAppStore) 1 else 0) +
-                            (if (canRedownload) 1 else 0) +
-                            (if (canCancelDownload) 1 else 0)
+                            (if (canRedownload) 1 else 0)
                 var optionIndex = 0
                 DropdownImpl(
                     text = stringResource(Res.string.share),
@@ -1558,18 +1569,6 @@ private fun DetailMoreMenu(
                         onSelectedIndexChange = {
                             showMenu = false
                             onRedownload()
-                        },
-                    )
-                }
-                if (canCancelDownload) {
-                    DropdownImpl(
-                        text = stringResource(Res.string.cancel_download),
-                        optionSize = optionSize,
-                        isSelected = false,
-                        index = optionIndex,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onClearDownload()
                         },
                     )
                 }

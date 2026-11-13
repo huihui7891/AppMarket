@@ -29,6 +29,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.AppSource.OPPO
@@ -73,6 +82,14 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -119,8 +136,8 @@ fun DeviceProfileScreen(
         "csc" to samsungRequestContext.csc,
     )
     val editableSources = DeviceProfileViewModel.EDITABLE_SOURCES
-    val tabs = editableSources.map { appSourceLabel(it) }
-    val pagerState = rememberPagerState(initialPage = 0) { editableSources.size }
+    val tabs = editableSources.map { appSourceLabel(it) } + "Google Play"
+    val pagerState = rememberPagerState(initialPage = 0) { editableSources.size + 1 }
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -150,9 +167,9 @@ fun DeviceProfileScreen(
                     .padding(bottom = TabRowBottomPadding)
                     .deferredTopPadding(dynamicTopPadding),
             ) {
-                TabRow(
+                WrapContentTabs(
                     tabs = tabs,
-                    selectedTabIndex = pagerState.currentPage,
+                    selectedIndex = pagerState.currentPage,
                     onTabSelected = { index ->
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(
@@ -161,10 +178,6 @@ fun DeviceProfileScreen(
                             )
                         }
                     },
-                    colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
-                    minWidth = 92.dp,
-                    maxWidth = 116.dp,
-                    height = 40.dp,
                 )
             }
         },
@@ -175,6 +188,14 @@ fun DeviceProfileScreen(
             overscrollEffect = null,
             userScrollEnabled = false,
         ) { page ->
+            if (page == editableSources.size) {
+                GoogleIdentityPage(
+                    viewModel = viewModel,
+                    modifier = backdropModifier,
+                    innerPadding = innerPadding,
+                )
+                return@HorizontalPager
+            }
             val appSource = editableSources[page]
             DeviceProfileSourcePage(
                 viewModel = viewModel,
@@ -231,6 +252,108 @@ fun DeviceProfileScreen(
             deleteTemplateSource = null
         },
     )
+}
+
+@Composable
+private fun WrapContentTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onTabSelected: (Int) -> Unit,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        itemsIndexed(tabs) { index, title ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
+                    )
+                    .clickable { onTabSelected(index) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = if (selected) Color.White else MiuixTheme.colorScheme.onSurfaceSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoogleIdentityPage(
+    viewModel: DeviceProfileViewModel,
+    modifier: Modifier,
+    innerPadding: PaddingValues,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    val gsfId = viewModel.googleGsfId.value
+    var draft by remember(gsfId) { mutableStateOf(gsfId) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().then(modifier),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection) + 12.dp,
+            end = innerPadding.calculateEndPadding(layoutDirection) + 12.dp,
+            top = innerPadding.calculateTopPadding() + PageVerticalPadding - TabRowBottomPadding,
+            bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
+        ),
+    ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, MiuixTheme.colorScheme.onSurfaceSecondary, RoundedCornerShape(8.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = {
+                                draft = it
+                                viewModel.setGoogleGsfId(it)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                        Box(
+                            Modifier
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(MiuixTheme.colorScheme.onSurfaceSecondary),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clickable(enabled = !viewModel.googleGsfIdLoading.value) { viewModel.resetGoogleIdentity() }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = if (viewModel.googleGsfIdLoading.value) "获取中…" else "从云端重新获取",
+                                style = MiuixTheme.textStyles.body2,
+                                color = if (viewModel.googleGsfIdLoading.value) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "身份 ID 是 Google Play 识别设备的编号，决定能看到哪些应用",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

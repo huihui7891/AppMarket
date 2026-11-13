@@ -63,6 +63,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
     private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
     override val autoDeletePackage: StateFlow<Boolean> = _autoDeletePackage.asStateFlow()
+    private val _googleDeviceSource = MutableStateFlow(false)
+    override val googleDeviceSource: StateFlow<Boolean> = _googleDeviceSource.asStateFlow()
     private val _stripAppNameSubtitle = MutableStateFlow(false)
     override val stripAppNameSubtitle: StateFlow<Boolean> = _stripAppNameSubtitle.asStateFlow()
 
@@ -120,6 +122,9 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("stripAppNameSubtitle", preferences.observe(UpdatePreferenceKeys.StripAppNameSubtitle)) {
                 _stripAppNameSubtitle.value = it
+            },
+            observe("googleDeviceSource", preferences.observe(UpdatePreferenceKeys.GoogleDeviceSource)) {
+                _googleDeviceSource.value = it
             },
             observe("homePage", preferences.observe(UpdatePreferenceKeys.HomePage)) { _homePage.value = HomePage.fromToken(it) },
             observe("searchSources", preferences.observe(UpdatePreferenceKeys.SearchSources)) {
@@ -290,6 +295,9 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setLastClipboardLink(value: String) =
         preferences.put(UpdatePreferenceKeys.LastClipboardLink, value)
+
+    override suspend fun setGoogleDeviceSource(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceSource, value)
 
     override suspend fun setStripAppNameSubtitle(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.StripAppNameSubtitle, value)

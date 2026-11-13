@@ -42,6 +42,7 @@ import com.app.market.ui.screen.InstallerSettingsScreen
 import com.app.market.ui.screen.ManualUpdateScreen
 import com.app.market.ui.screen.SavedPackagesScreen
 import com.app.market.ui.screen.ProxySettingsScreen
+import com.app.market.ui.screen.MiscSettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
@@ -298,6 +299,9 @@ fun AppNavigation(
             entry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
                 ProxySettingsScreen(onBack = { navigator.pop() })
             }
+            entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
+                MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
+            }
             entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
@@ -314,6 +318,7 @@ fun AppNavigation(
                     onNavigateTheme = { navigator.push(Route.ThemeSettings) },
                     onNavigateAbout = { navigator.push(Route.About) },
                     onNavigateProxy = { navigator.push(Route.ProxySettings) },
+                    onNavigateMisc = { navigator.push(Route.MiscSettings) },
                 )
             }
         }

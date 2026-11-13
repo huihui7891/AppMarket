@@ -228,7 +228,7 @@ internal class InstallNotificationCoordinator(
                     mode = focus.mode,
                     title = content.title,
                     content = content.text,
-                    percent = content.percent,
+                    percent = content.percent?.toInt(),
                     float = false,
                     appIcon = appIcon,
                     capsuleStatus = content.capsuleStatus,

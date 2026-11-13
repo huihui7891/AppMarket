@@ -2,6 +2,7 @@ package com.app.market.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.profile.MarketProfile
 import com.app.market.domain.model.profile.MarketProfileFields
@@ -22,7 +23,50 @@ import kotlinx.coroutines.launch
 
 class DeviceProfileViewModel(
     private val store: ProfileRepository,
+    private val updatePrefs: UpdatePreferencesRepository,
+    private val googleRepo: com.app.market.domain.repository.GooglePlayRepository,
 ) : ViewModel() {
+
+    /** Google 身份 ID（gsfId）：显示/手动修改/云端获取。 */
+    val googleGsfId = androidx.compose.runtime.mutableStateOf("")
+    /** 云端获取进行中（期间禁止重复点击）。 */
+    val googleGsfIdLoading = androidx.compose.runtime.mutableStateOf(false)
+    init {
+        refreshGoogleGsfId()
+    }
+    fun refreshGoogleGsfId() {
+        val current = googleRepo.currentGsfId().orEmpty()
+        if (current.isBlank()) {
+            // 没有 ID 就自动获取（复用手动入口，带 loading）
+            resetGoogleIdentity()
+        } else {
+            googleGsfId.value = current
+        }
+    }
+    fun setGoogleGsfId(id: String) {
+        googleRepo.setGsfId(id)
+        refreshGoogleGsfId()
+    }
+
+    /** 重新获取 Google 身份：换一个 gsfId（结果集不理想时用）。 */
+    fun resetGoogleIdentity() {
+        if (googleGsfIdLoading.value) return
+        googleGsfIdLoading.value = true
+        viewModelScope.launch {
+            try {
+                googleRepo.resetGoogleIdentity()
+                refreshGoogleGsfId()
+            } finally {
+                googleGsfIdLoading.value = false
+            }
+        }
+    }
+
+    /** Google Play 设备信息来源：false=预置信息（Pixel 9a 指纹），true=从设备获取（本机 Build）。 */
+    val googleDeviceSource = updatePrefs.googleDeviceSource
+    fun setGoogleDeviceSource(value: Boolean) {
+        viewModelScope.launch { updatePrefs.setGoogleDeviceSource(value) }
+    }
 
     private val _profiles = MutableStateFlow<Map<AppSource, MarketProfile>>(emptyMap())
     val profiles: StateFlow<Map<AppSource, MarketProfile>> = _profiles.asStateFlow()

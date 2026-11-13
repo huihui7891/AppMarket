@@ -53,6 +53,8 @@ class DownloadingAppsViewModel(
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)
     fun pause(packageName: String) = downloads.cancel(packageName)
+    /** 取消下载：移除任务记录与暂存，列表里那一行直接消失。 */
+    fun remove(packageName: String) = downloads.clear(packageName)
 
     /** 暂停全部：将排队中/下载中的任务全部转为已暂停。 */
     fun pauseAll() {
@@ -87,11 +89,13 @@ class DownloadingAppsViewModel(
         packageName = packageName,
         displayName = displayName,
         publisherName = "",
-        versionName = "",
-        versionCode = 0L,
+        // 版本信息必须带上：写死 0 会让「停止→继续」拿 versionCode=0 去拉下载地址，下载到错版本/直接失败
+        versionName = versionName,
+        versionCode = versionCode,
         icon = icon,
-        apkSize = 0L,
+        apkSize = apkSize,
         ratingScore = 0.0,
+        changeLog = changeLog,
         source = source,
     )
 }

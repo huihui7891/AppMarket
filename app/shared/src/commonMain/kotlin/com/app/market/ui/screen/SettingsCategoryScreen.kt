@@ -155,6 +155,7 @@ fun SettingsCategoryScreen(
     onNavigateTheme: () -> Unit,
     onNavigateAbout: () -> Unit,
     onNavigateProxy: () -> Unit,
+    onNavigateMisc: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val releaseToken = koinInject<ReleaseTokenRepository>()
@@ -167,6 +168,7 @@ fun SettingsCategoryScreen(
     val installerState by installerSettingsViewModel.uiState.collectAsStateWithLifecycle()
     val homePage by updatesViewModel.homePage.collectAsStateWithLifecycle()
     val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
+    val exactSearch by updatesViewModel.exactSearch.collectAsStateWithLifecycle()
     val categorySource by updatesViewModel.categorySource.collectAsStateWithLifecycle()
     val appCategorySource by updatesViewModel.appCategorySource.collectAsStateWithLifecycle()
     val gameCategorySource by updatesViewModel.gameCategorySource.collectAsStateWithLifecycle()
@@ -174,17 +176,18 @@ fun SettingsCategoryScreen(
     val showAppComments by updatesViewModel.showAppComments.collectAsStateWithLifecycle()
     val showSameDeveloper by updatesViewModel.showSameDeveloper.collectAsStateWithLifecycle()
     val showPromotions by updatesViewModel.showPromotions.collectAsStateWithLifecycle()
-    val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
-    val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
-    val exactSearch by updatesViewModel.exactSearch.collectAsStateWithLifecycle()
-    val logEnabled by updatesViewModel.logEnabled.collectAsStateWithLifecycle()
+    // 名称精简/剪贴板识别/精确搜索/日志 四个开关已挪到「杂项」二级页
     val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
     val selectedUpdateSource by updatesViewModel.updateSource.collectAsStateWithLifecycle()
     val showUpdateSource by updatesViewModel.showUpdateSource.collectAsStateWithLifecycle()
     // 「全部」= 任一支持更新的来源命中增量能力即展示对应开关
     val updateSourceSupportsDelta = selectedUpdateSource?.capabilities?.supportsDeltaUpdates
         ?: AppSource.entries.any { it.capabilities.supportsUpdates && it.capabilities.supportsDeltaUpdates }
-    val searchCapabilities = selectedSource.capabilities
+    // 能力取「全部选中源」的并集：开关不因当前首个源不支持而消失
+    val searchCapabilities = searchSources
+        .map { it.capabilities }
+        .reduceOrNull { a, b -> a.merge(b) }
+        ?: selectedSource.capabilities
 
     val title = when (category) {
         SettingsCategories.SOURCES -> stringResource(Res.string.settings_section_sources)
@@ -390,30 +393,31 @@ fun SettingsCategoryScreen(
                             )
                         }
                         SettingsCategories.SEARCH -> {
-                            if (searchCapabilities.supportsSearchAdsFilter) {
-                                SwitchPreference(
-                                    title = stringResource(Res.string.remove_search_ads),
-                                    summary = stringResource(Res.string.remove_search_ads_summary),
-                                    checked = updatesState.removeSearchAds,
-                                    onCheckedChange = updatesViewModel::setRemoveSearchAds,
-                                )
-                            }
-                            if (searchCapabilities.supportsQuickAppFilter) {
-                                SwitchPreference(
-                                    title = stringResource(Res.string.filter_quick_games),
-                                    summary = stringResource(Res.string.filter_quick_games_summary),
-                                    checked = updatesState.filterQuickGames,
-                                    onCheckedChange = updatesViewModel::setFilterQuickGames,
-                                )
-                            }
-                            if (searchCapabilities.supportsReservationFilter) {
-                                SwitchPreference(
-                                    title = stringResource(Res.string.filter_reservation_apps),
-                                    summary = stringResource(Res.string.filter_reservation_apps_summary),
-                                    checked = updatesState.filterReservationApps,
-                                    onCheckedChange = updatesViewModel::setFilterReservationApps,
-                                )
-                            }
+                            SwitchPreference(
+                                title = "精确搜索",
+                                summary = "只保留标题或包名命中的结果，去掉商店推荐的无关项",
+                                checked = exactSearch,
+                                onCheckedChange = updatesViewModel::setExactSearch,
+                            )
+                            // 搜索过滤开关全部常显（不随当前来源的能力时隐时现）；对不支持的来源设置自然不生效
+                            SwitchPreference(
+                                title = stringResource(Res.string.remove_search_ads),
+                                summary = stringResource(Res.string.remove_search_ads_summary),
+                                checked = updatesState.removeSearchAds,
+                                onCheckedChange = updatesViewModel::setRemoveSearchAds,
+                            )
+                            SwitchPreference(
+                                title = stringResource(Res.string.filter_quick_games),
+                                summary = stringResource(Res.string.filter_quick_games_summary),
+                                checked = updatesState.filterQuickGames,
+                                onCheckedChange = updatesViewModel::setFilterQuickGames,
+                            )
+                            SwitchPreference(
+                                title = stringResource(Res.string.filter_reservation_apps),
+                                summary = stringResource(Res.string.filter_reservation_apps_summary),
+                                checked = updatesState.filterReservationApps,
+                                onCheckedChange = updatesViewModel::setFilterReservationApps,
+                            )
                         }
                         SettingsCategories.APP_DETAIL -> {
                             if (searchCapabilities.supportsPromotions) {
@@ -523,40 +527,17 @@ fun SettingsCategoryScreen(
                                 summary = stringResource(Res.string.proxy_setting_summary),
                                 onClick = onNavigateProxy,
                             )
-                            SwitchPreference(
-                                title = stringResource(Res.string.strip_name_subtitle),
-                                summary = stringResource(Res.string.strip_name_subtitle_summary),
-                                checked = stripAppNameSubtitle,
-                                onCheckedChange = updatesViewModel::setStripAppNameSubtitle,
-                            )
-                            SwitchPreference(
-                                title = stringResource(Res.string.clipboard_link_detect),
-                                summary = stringResource(Res.string.clipboard_link_detect_summary),
-                                checked = detectClipboardLinks,
-                                onCheckedChange = updatesViewModel::setDetectClipboardLinks,
-                            )
-                            SwitchPreference(
-                                title = "精确搜索",
-                                summary = "只保留标题或包名命中的结果，去掉商店推荐的无关项",
-                                checked = exactSearch,
-                                onCheckedChange = updatesViewModel::setExactSearch,
-                            )
-                            SwitchPreference(
-                                title = "日志",
-                                summary = "关闭后不再生成日志，也不在 Download 目录创建文件",
-                                checked = logEnabled,
-                                onCheckedChange = updatesViewModel::setLogEnabled,
+                            ArrowPreference(
+                                title = "杂项",
+                                summary = "名称精简、剪贴板识别、日志",
+                                onClick = onNavigateMisc,
                             )
                             ArrowPreference(
                                 title = stringResource(Res.string.device_profile),
                                 summary = stringResource(Res.string.device_profile_summary),
                                 onClick = onNavigateDeviceProfile,
                             )
-                            ArrowPreference(
-                                title = stringResource(Res.string.theme),
-                                summary = stringResource(Res.string.theme_summary),
-                                onClick = onNavigateTheme,
-                            )
+                            // 「主题」入口已在设置主页，这里不再重复
                             ArrowPreference(
                                 title = stringResource(Res.string.about),
                                 summary = stringResource(Res.string.about_summary),

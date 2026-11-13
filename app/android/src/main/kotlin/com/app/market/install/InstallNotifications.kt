@@ -59,7 +59,7 @@ internal object InstallNotifications {
     data class OngoingContent(
         val title: String,
         val text: String,
-        val percent: Int?,
+        val percent: Float?,
         val installing: Boolean,
         val cancelablePackage: String?,
         val iconUrl: String,
@@ -102,8 +102,8 @@ internal object InstallNotifications {
         )
     }
 
-    private fun downloadRank(state: DownloadState): Int =
-        if (state.phase == DownloadPhase.INSTALLING) 100 else state.progress ?: 0
+    private fun downloadRank(state: DownloadState): Float =
+        if (state.phase == DownloadPhase.INSTALLING) 100f else state.progress ?: 0f
 
     // promoteLiveUpdate=false 时走普通进度条：与超级岛互斥，避免两套胶囊机制并存打架。
     fun ongoing(
@@ -134,7 +134,7 @@ internal object InstallNotifications {
         } else {
             when {
                 content.installing -> builder.setProgress(0, 0, true)
-                content.percent != null -> builder.setProgress(100, content.percent, false)
+                content.percent != null -> builder.setProgress(100, content.percent.toInt(), false)
                 else -> builder.setProgress(0, 0, true)
             }
         }
@@ -250,7 +250,7 @@ internal object InstallNotifications {
         when {
             // 提交安装后没有进度回调：停在安装段中点，chip 保持活动感
             content.installing -> style.setProgress(SEGMENT_DOWNLOAD + SEGMENT_INSTALL / 2)
-            content.percent != null -> style.setProgress(content.percent * SEGMENT_DOWNLOAD / 100)
+            content.percent != null -> style.setProgress((content.percent * SEGMENT_DOWNLOAD / 100).toInt())
             else -> style.setProgressIndeterminate(true)
         }
         builder.setStyle(style)

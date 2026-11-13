@@ -13,4 +13,7 @@ data class InstallRequest(
     val sourceSavedPackageId: String? = null,
     val icon: String = "",
     val marketSource: AppSource? = null,
+    val changeLog: String = "",
+    val apkSize: Long = 0L,
+    val installedVersionName: String = "",
 )

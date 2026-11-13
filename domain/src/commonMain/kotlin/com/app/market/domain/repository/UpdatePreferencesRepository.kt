@@ -26,6 +26,8 @@ interface UpdatePreferencesRepository {
     /** 安装成功后自动删除已保存的安装包。 */
     val autoDeletePackage: StateFlow<Boolean>
     val stripAppNameSubtitle: StateFlow<Boolean>
+    /** Google Play device source: false=preset, true=from device. */
+    val googleDeviceSource: StateFlow<Boolean>
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
     /** 评论来源；null 表示「跟随应用来源」（应用来源不支持评论时回退小米）。 */
@@ -62,6 +64,7 @@ interface UpdatePreferencesRepository {
     suspend fun lastClipboardLink(): String
     suspend fun setLastClipboardLink(value: String)
     suspend fun setStripAppNameSubtitle(value: Boolean)
+    suspend fun setGoogleDeviceSource(value: Boolean)
     suspend fun setHomePage(value: HomePage)
     suspend fun setSearchSources(value: Set<AppSource>)
     suspend fun setCommentSource(value: AppSource?)

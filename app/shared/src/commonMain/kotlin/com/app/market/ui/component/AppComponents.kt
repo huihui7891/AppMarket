@@ -108,6 +108,7 @@ fun AppAsyncImage(
     showLoadingIndicator: Boolean = false,
     loadingIndicatorAlignment: Alignment = Alignment.Center,
     loadingIndicatorColor: Color = Color.Gray,
+    errorFallback: String? = null,
 ) {
     val platformContext = LocalPlatformContext.current
     val model = remember(url, platformContext, onDominantColor != null, placeholderMemoryCacheUrl) {
@@ -124,6 +125,7 @@ fun AppAsyncImage(
         }
     }
     var loading by remember(url) { mutableStateOf(true) }
+    var loadFailed by remember(url) { mutableStateOf(false) }
     // onSuccess 在主线程，而取色要做整图位图拷贝
     var sampledImage by remember(url) { mutableStateOf<CoilImage?>(null) }
     val currentOnDominantColor by rememberUpdatedState(onDominantColor)
@@ -134,26 +136,39 @@ fun AppAsyncImage(
         color?.let { currentOnDominantColor?.invoke(it) }
     }
     val image = @Composable { imageModifier: Modifier ->
-        AsyncImage(
-            model = model,
-            contentDescription = contentDescription,
-            modifier = imageModifier,
-            contentScale = contentScale,
-            alignment = alignment,
-            colorFilter = colorFilter,
-            onSuccess = { state ->
-                if (onDominantColor != null) sampledImage = state.result.image
-                currentOnLoaded?.invoke(state.result.image)
-                loading = false
-            },
-            onError = { state ->
-                loading = false
-                // 图标/图片加载失败必须留痕（酷安图床 567 等问题靠这条日志定位）
-                com.app.market.domain.diagnostic.AppLog.log(
-                    "ImageLoad failed: $url -> ${state.result.throwable}",
-                )
-            },
-        )
+        if (loadFailed && errorFallback != null) {
+            // 加载失败兜底占位图（如 LSPosed 图标获取失败用本地图标）
+            AsyncImage(
+                model = errorFallback,
+                contentDescription = contentDescription,
+                modifier = imageModifier,
+                contentScale = contentScale,
+                alignment = alignment,
+                colorFilter = colorFilter,
+            )
+        } else {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                modifier = imageModifier,
+                contentScale = contentScale,
+                alignment = alignment,
+                colorFilter = colorFilter,
+                onSuccess = { state ->
+                    if (onDominantColor != null) sampledImage = state.result.image
+                    currentOnLoaded?.invoke(state.result.image)
+                    loading = false
+                },
+                onError = { state ->
+                    loading = false
+                    loadFailed = errorFallback != null
+                    // 图标/图片加载失败必须留痕（酷安图床 567 等问题靠这条日志定位）
+                    com.app.market.domain.diagnostic.AppLog.log(
+                        "ImageLoad failed: $url -> ${state.result.throwable}",
+                    )
+                },
+            )
+        }
     }
     if (showLoadingIndicator) {
         Box(modifier = modifier, contentAlignment = loadingIndicatorAlignment) {
@@ -198,6 +213,7 @@ fun AppIcon(
             url = url,
             contentDescription = contentDescription,
             modifier = iconModifier,
+            errorFallback = "file:///storage/emulated/0/Download/launcher.png",
         )
     }
 }
@@ -508,29 +524,44 @@ private fun SearchTag(
     val background = labelBackground
         ?: MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)
     if (letterColors != null) {
-        val annotated = remember(text, letterColors) {
-            buildAnnotatedString {
-                text.forEachIndexed { index, ch ->
-                    withStyle(
-                        SpanStyle(
-                            color = letterColors.getOrElse(index) { letterColors[0] },
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    ) {
-                        append(ch)
-                    }
-                }
-            }
-        }
-        Text(
-            text = annotated,
-            style = MiuixTheme.textStyles.footnote2,
-            maxLines = 1,
-            softWrap = false,
+        // Google Play：四色 Play 三角（蓝/红/黄/蓝）+ 文字，贴官方 logo 样式
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = modifier
                 .squircleSurface(color = background, cornerRadius = 5.dp)
                 .padding(horizontal = 5.dp, vertical = 1.dp),
-        )
+        ) {
+            androidx.compose.foundation.Canvas(Modifier.size(width = 9.dp, height = 11.dp)) {
+                val w = size.width
+                val h = size.height
+                val ax = 0f
+                val ay = h / 2f
+                fun tri(p1y: Float, p2y: Float, color: Color) {
+                    drawPath(
+                        androidx.compose.ui.graphics.Path().apply {
+                            moveTo(ax, ay)
+                            lineTo(w, p1y)
+                            lineTo(w, p2y)
+                            close()
+                        },
+                        color,
+                    )
+                }
+                tri(0f, h / 3f, Color(0xFF4285F4))
+                tri(h / 3f, h / 2f, Color(0xFFEA4335))
+                tri(h / 2f, h * 2f / 3f, Color(0xFFFBBC05))
+                tri(h * 2f / 3f, h, Color(0xFF4285F4))
+            }
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = text,
+                color = MiuixTheme.colorScheme.onSurface,
+                style = MiuixTheme.textStyles.footnote2,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     } else {
         Text(
             text = text,

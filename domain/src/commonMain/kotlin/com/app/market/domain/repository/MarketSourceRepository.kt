@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.Flow
  * source that actually owns its download URL.
  */
 interface MarketSourceRepository {
+    /** LSPosed 模块的 README 首图图标（搜索列表懒加载用）；其他来源返回 null。 */
+    suspend fun lsposedIcon(packageName: String): String? = null
     suspend fun search(source: AppSource, keyword: String, page: Int = 0): SearchPage
 
     suspend fun categoryApps(

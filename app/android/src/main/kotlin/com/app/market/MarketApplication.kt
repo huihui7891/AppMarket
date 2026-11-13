@@ -19,7 +19,11 @@ import com.app.market.install.androidInstallPlatformModule
 import com.app.market.platform.CrashLogger
 import com.app.market.platform.setupImageLoader
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
@@ -51,7 +55,8 @@ class MarketApplication : Application(), KoinComponent {
     override fun onCreate() {
         super.onCreate()
         CrashLogger.init(this)
-        // 日志开关（通用设置）：关闭时不写日志，也不在 Download 目录创建任何文件
+        // 日志开关（通用设置）：关闭时不写日志，也不在 Download 目录创建任何文件；
+        // 启动先按当前值设置一次，并持续观察变化（运行中切开关即时生效，不再只在启动时读一次）
         runCatching {
             val logEnabled = runBlocking {
                 withTimeoutOrNull(3000) {
@@ -59,7 +64,30 @@ class MarketApplication : Application(), KoinComponent {
                     updatePrefs.logEnabled.first()
                 } ?: true
             }
-            CrashLogger.setEnabled(logEnabled)
+            CrashLogger.enabled = logEnabled
+            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                updatePrefs.logEnabled.collect { CrashLogger.enabled = it }
+            }
+        }
+        // Google Play 设备信息：设置为「从设备获取」时用本机 Build 覆盖预置指纹（默认预置）
+        runCatching {
+            val fromDevice = runBlocking {
+                withTimeoutOrNull(3000) { updatePrefs.googleDeviceSource.first() } ?: false
+            }
+            if (fromDevice) {
+                com.app.market.data.remote.google.GoogleDevicePropertiesOverrides = mapOf(
+                    "Build.HARDWARE" to (Build.HARDWARE ?: ""),
+                    "Build.BRAND" to (Build.BRAND ?: ""),
+                    "Build.MODEL" to (Build.MODEL ?: ""),
+                    "Build.PRODUCT" to (Build.PRODUCT ?: ""),
+                    "Build.DEVICE" to (Build.DEVICE ?: ""),
+                    "Build.FINGERPRINT" to (Build.FINGERPRINT ?: ""),
+                    "Build.ID" to (Build.ID ?: ""),
+                    "Build.MANUFACTURER" to (Build.MANUFACTURER ?: ""),
+                    "Build.VERSION.SDK_INT" to Build.VERSION.SDK_INT.toString(),
+                    "Build.VERSION.RELEASE" to (Build.VERSION.RELEASE ?: ""),
+                )
+            }
         }
         CrashLogger.log("Application.onCreate begin")
         DebugLogging.enabled = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -123,7 +151,8 @@ class MarketApplication : Application(), KoinComponent {
                         repository.loaded.first { it }
                     }
                     val url = repository.subscriptionUrl.value
-                    if (url.isNotBlank()) {
+                    // 记录代理状态：上次开着才自动恢复内核；用户手动关过就保持关闭
+                    if (url.isNotBlank() && repository.enabled.value) {
                         CrashLogger.log("auto proxy core: start with saved subscription")
                         clash.start(url)
                         // 端口留空时内核会随机分配，必须写回设置，否则代理页看到的端口与内核实际不一致
@@ -132,7 +161,6 @@ class MarketApplication : Application(), KoinComponent {
                         repository.setType("http")
                         repository.setHost("127.0.0.1")
                         repository.setPort(actualPort.toString())
-                        repository.setEnabled(true)
                     }
                 }
             }.onFailure { CrashLogger.log("auto proxy core failed: $it") }

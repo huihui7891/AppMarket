@@ -467,7 +467,8 @@ private fun SearchResultsList(
         }
 
         items(state.results, key = { it.app.packageName }) { item ->
-            val app = item.app
+            val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
+            val app = iconOverrides[item.app.packageName]?.let { item.app.copy(icon = it) } ?: item.app
             val packageName = app.packageName
             val downloadState by remember(packageName) {
                 derivedStateOf { downloadStates.value[packageName] }

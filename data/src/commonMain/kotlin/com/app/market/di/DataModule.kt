@@ -163,7 +163,6 @@ private val commonDataModule = module {
     singleOf(::TapTapApi)
     singleOf(::TapTapRepositoryImpl) { bind<TapTapRepository>() }
     singleOf(::CoolapkApi)
-    singleOf(::GooglePlayApi)
     single { GithubTokenHolder() }
     single { ReleaseApi(get(), get()) }
     singleOf(::ReleaseTokenRepositoryImpl) { bind<ReleaseTokenRepository>() }

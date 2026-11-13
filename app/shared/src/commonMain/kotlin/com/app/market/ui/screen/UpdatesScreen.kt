@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.withStyle
 import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -456,27 +457,11 @@ private fun UpdateItemRow(
     val isGooglePlay = app.appId != SELF_UPDATE_APP_ID && app.source == AppSource.GOOGLE
     // 彩色（渐变/逐字母）比单色更容易被底色吃掉，透明度给得更高一档
     val brandAlpha = if (isGooglePlay || letterColors != null) 0.30f else 0.14f
-    // Play 图标顶点色：蓝 → 绿 → 黄 → 红，横向连续过渡就是「混色」效果
-    val playGradient = if (isGooglePlay) {
-        Brush.horizontalGradient(
-            listOf(
-                Color(0xFF00C3FF),
-                Color(0xFF00E376),
-                Color(0xFFFFC900),
-                Color(0xFFFF3A44),
-            ).map { it.copy(alpha = brandAlpha) },
-        )
-    } else {
-        null
-    }
-    val brandTextLayout = remember(brandText, letterColors, playGradient) {
+    val brandTextLayout = remember(brandText, letterColors) {
         if (brandText.isEmpty()) null
         else textMeasurer.measure(
             text = buildAnnotatedString {
                 when {
-                    playGradient != null -> withStyle(SpanStyle(brush = playGradient)) {
-                        append(brandText)
-                    }
                     letterColors != null -> brandText.forEachIndexed { index, ch ->
                         withStyle(
                             SpanStyle(
@@ -510,19 +495,26 @@ private fun UpdateItemRow(
                 )
                 .clipToBounds(),
         ) {
-            drawText(
-                textLayoutResult = brandTextLayout,
-                // 渐变/逐字母配色时颜色已经写进 AnnotatedString，这里让 drawText 用文字自带的颜色
-                color = if (playGradient != null || letterColors != null) {
-                    androidx.compose.ui.graphics.Color.Unspecified
-                } else {
-                    brandColor.copy(alpha = 0.14f)
-                },
-                topLeft = Offset(
-                    x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
-                    y = size.height - brandTextLayout.size.height - 4.dp.toPx(),
-                ),
-            )
+            val textTop = size.height - brandTextLayout.size.height - 4.dp.toPx()
+            val textLeft = size.width - brandTextLayout.size.width - 20.dp.toPx()
+            if (isGooglePlay) {
+                drawText(
+                    textLayoutResult = brandTextLayout,
+                    color = brandColor.copy(alpha = 0.18f),
+                    topLeft = Offset(x = textLeft, y = textTop),
+                )
+            } else {
+                drawText(
+                    textLayoutResult = brandTextLayout,
+                    // 逐字母配色时颜色已经写进 AnnotatedString，这里让 drawText 用文字自带的颜色
+                    color = if (letterColors != null) {
+                        androidx.compose.ui.graphics.Color.Unspecified
+                    } else {
+                        brandColor.copy(alpha = 0.14f)
+                    },
+                    topLeft = Offset(x = textLeft, y = textTop),
+                )
+            }
         }
         }
     Column(
@@ -599,11 +591,17 @@ private fun UpdateItemRow(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             )
         }
-        Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+        ) {
             SelectionContainer(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (expanded) changeLog else collapsedChangeLog,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 44.dp),
                     maxLines = if (expanded) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Clip,
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,

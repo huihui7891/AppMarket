@@ -1,5 +1,7 @@
 package com.app.market.ui.screen
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,11 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.window.Popup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -22,9 +32,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,19 +61,55 @@ import com.app.market.resources.installing_short
 import com.app.market.resources.pause_all
 import com.app.market.resources.start_all
 import com.app.market.resources.waiting_install_confirmation
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.app.market.resources.expand_change_log
+import com.app.market.resources.version_transition
+import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.widget.DropdownWithStartMarginProvider
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.TabRow
+import com.app.market.resources.more_options
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import com.app.market.ui.component.formatSpeed
+import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppTextButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import com.app.market.ui.util.AppMarketBrandColor
+import com.app.market.ui.util.appSourceBrandColor
+import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
+import androidx.compose.ui.graphics.lerp
 import com.app.market.ui.util.appDisplayName
+import com.app.market.ui.util.toPlainStoreText
+import com.app.market.ui.util.appSourceBrandBrush
+import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.viewmodel.DownloadingAppsViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -79,107 +127,108 @@ fun DownloadingAppsScreen(
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
     // 按下载顺序展示：进行中在前（下载 → 安装 → 等待确认），其后是排队、暂停、失败、已完成
     val entries = remember(states) { states.values.sortedWith(DownloadOrder) }
-    // 控件配色语义与更新页一致：已装应用的更高版本任务=更新（蓝），新装=安装（绿）
-    var installedVersions by remember { mutableStateOf(emptyMap<String, Long>()) }
-    LaunchedEffect(states.keys) {
-        installedVersions = viewModel.installedVersions(states.keys)
+    val installedVersions = remember { mutableStateOf(emptyMap<String, Long>()) }
+    LaunchedEffect(entries) {
+        if (entries.isNotEmpty()) {
+            installedVersions.value = viewModel.installedVersions(entries.map { it.packageName })
+        }
     }
     val downloadText = stringResource(Res.string.download)
     var bulkCancelConfirmVisible by remember { mutableStateOf(false) }
-    // 列表内容抽共享：路由版（带回退栏）与底栏 Tab 版（无回退）复用同一实现
-    val listContent: @Composable (Dp, Dp, Modifier, ScrollBehavior) -> Unit = { topPad, bottomPad, backdropModifier, scrollBehavior ->
-        LazyColumn(
-            modifier = Modifier
+    val moreActions: @Composable RowScope.() -> Unit = {
+        BulkActionsMenu(
+            onResumeAll = viewModel::resumeAll,
+            onPauseAll = viewModel::pauseAll,
+            onCancelAll = { bulkCancelConfirmVisible = true },
+        )
+    }
+
+    val listContent: @Composable (
+        Dp,
+        Modifier,
+        androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
+    ) -> Unit = { topPad, backdropModifier, nestedScroll ->
+        Box(
+            Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = topPad + PageVerticalPadding,
-                bottom = bottomPad + PageVerticalPadding,
-            ),
+                .padding(top = topPad)
+                .then(backdropModifier),
         ) {
             if (entries.isEmpty()) {
-                item(key = "empty") {
-                    Box(
-                        modifier = Modifier.fillParentMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.downloading_apps_empty),
-                            style = MiuixTheme.textStyles.main,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.downloading_apps_empty),
+                        style = MiuixTheme.textStyles.main,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
             } else {
-                // 批量操作条：吸顶显示
-                stickyHeader(key = "bulk-actions") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MiuixTheme.colorScheme.surface)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AppCompactButton(
-                            text = stringResource(Res.string.pause_all),
-                            onClick = viewModel::pauseAll,
-                            modifier = Modifier.weight(1f),
-                            minHeight = 32.dp,
-                        )
-                        AppCompactButton(
-                            text = stringResource(Res.string.start_all),
-                            onClick = viewModel::resumeAll,
-                            modifier = Modifier.weight(1f),
-                            minHeight = 32.dp,
-                        )
-                        AppCompactButton(
-                            text = stringResource(Res.string.cancel_all),
-                            onClick = { bulkCancelConfirmVisible = true },
-                            modifier = Modifier.weight(1f),
-                            minHeight = 32.dp,
-                        )
-                    }
-                }
-                itemsIndexed(entries, key = { _, state -> state.packageName }) { index, state ->
-                    CardSegmentContainer(
-                        isFirst = index == 0,
-                        isLast = index == entries.lastIndex,
-                        modifier = Modifier.animateItem(placementSpec = null),
-                    ) {
-                        DownloadingAppRow(
-                            state = state,
-                            actionText = downloadText,
-                            isUpdate = installedVersions[state.packageName]?.let { state.versionCode > it } == true,
-                            onOpenDetail = { onOpenDetail(state) },
-                            onResume = { viewModel.resume(state) },
-                            onInstallDownloaded = viewModel::installDownloaded,
-                            onCancel = viewModel::pause,
-                        )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic()
+                        .overScrollVertical()
+                        .nestedScroll(nestedScroll),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = bottomPadding + PageVerticalPadding),
+                ) {
+                    itemsIndexed(entries, key = { _, state -> state.packageName }) { index, state ->
+                        CardSegmentContainer(
+                            isFirst = index == 0,
+                            isLast = index == entries.lastIndex,
+                            modifier = Modifier.animateItem(placementSpec = null),
+                            // 与更新卡片同一套品牌底：Google Play 四色淡渐变，其余来源单色品牌底
+                            containerBrush = run {
+                                val base = CardDefaults.defaultColors().color
+                                state.source?.let { appSourceBrandBrush(it, base) }
+                            },
+                            containerColor = run {
+                                val base = CardDefaults.defaultColors().color
+                                val src = state.source
+                                if (src != null && appSourceBrandBrush(src, base) == null) {
+                                    lerp(base, appSourceBrandColor(src), 0.22f)
+                                } else {
+                                    null
+                                }
+                            },
+                        ) {
+                            DownloadingAppRow(
+                                state = state,
+                                actionText = downloadText,
+                                isUpdate = installedVersions.value[state.packageName]
+                                    ?.let { state.versionCode > it } == true,
+                                onOpenDetail = { onOpenDetail(state) },
+                                onResume = { viewModel.resume(state) },
+                                onInstallDownloaded = viewModel::installDownloaded,
+                                onCancel = viewModel::pause,
+                            )
+                        }
                     }
                 }
             }
         }
     }
+
     if (onBack != null) {
         MarketScaffold(
             title = stringResource(Res.string.download_queue_title),
             onBack = onBack,
+            actions = moreActions,
         ) { innerPadding, backdropModifier, scrollBehavior ->
             listContent(
                 innerPadding.calculateTopPadding(),
-                innerPadding.calculateBottomPadding(),
                 backdropModifier,
-                scrollBehavior,
+                scrollBehavior.nestedScrollConnection,
             )
         }
     } else {
         MainTabScaffold(
             title = stringResource(Res.string.download_queue_title),
+            actions = moreActions,
         ) { topPadding, backdropModifier, scrollBehavior ->
-            listContent(topPadding, bottomPadding, backdropModifier, scrollBehavior)
+            listContent(topPadding, backdropModifier, scrollBehavior.nestedScrollConnection)
         }
     }
     WindowDialog(
@@ -212,6 +261,101 @@ fun DownloadingAppsScreen(
         }
     }
 }
+
+/** ⋮ 菜单定位：右缘与按钮右缘对齐、紧贴按钮下方弹出（去掉 miuix 默认的 12dp 偏移）。 */
+private val MoreMenuPositionProvider = object : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowBounds: IntRect,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+        popupMargin: IntRect,
+        alignment: PopupPositionProvider.Align,
+    ): IntOffset {
+        val x = (windowBounds.right - popupContentSize.width + popupMargin.left).coerceAtLeast(windowBounds.left)
+        val y = anchorBounds.bottom.coerceIn(
+            windowBounds.top,
+            (windowBounds.bottom - popupContentSize.height).coerceAtLeast(windowBounds.top),
+        )
+        return IntOffset(x, y)
+    }
+
+    override fun getMargins(): PaddingValues = PaddingValues(start = 12.dp)
+}
+
+/** 标题栏 ⋮：批量操作菜单，用 miuix 自带的下拉定位（弹在按钮正下方）。 */
+@Composable
+private fun BulkActionsMenu(
+    onResumeAll: () -> Unit,
+    onPauseAll: () -> Unit,
+    onCancelAll: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { showMenu = true },
+            holdDownState = showMenu,
+            backgroundColor = Color.Transparent,
+            cornerRadius = 100.dp,
+            minHeight = 32.dp,
+            minWidth = 32.dp,
+        ) {
+            Icon(
+                imageVector = MiuixIcons.More,
+                contentDescription = stringResource(Res.string.more_options),
+                tint = MiuixTheme.colorScheme.onSecondaryVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        OverlayListPopup(
+            show = showMenu,
+            popupPositionProvider = MoreMenuPositionProvider,
+            alignment = PopupPositionProvider.Align.End,
+            renderInRootScaffold = false,
+            onDismissRequest = { showMenu = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(max = 288.dp)
+                    .clipToBounds()
+                    .background(MiuixTheme.colorScheme.surfaceContainer),
+            ) {
+                DropdownImpl(
+                    text = stringResource(Res.string.start_all),
+                    optionSize = 3,
+                    isSelected = false,
+                    index = 0,
+                    onSelectedIndexChange = {
+                        showMenu = false
+                        onResumeAll()
+                    },
+                )
+                DropdownImpl(
+                    text = stringResource(Res.string.pause_all),
+                    optionSize = 3,
+                    isSelected = false,
+                    index = 1,
+                    onSelectedIndexChange = {
+                        showMenu = false
+                        onPauseAll()
+                    },
+                )
+                DropdownImpl(
+                    text = stringResource(Res.string.cancel_all),
+                    optionSize = 3,
+                    isSelected = false,
+                    index = 2,
+                    onSelectedIndexChange = {
+                        showMenu = false
+                        onCancelAll()
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun DownloadingAppRow(
     state: DownloadState,
@@ -222,49 +366,159 @@ private fun DownloadingAppRow(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenDetail)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        AppIcon(
-            url = state.icon,
-            contentDescription = appDisplayName(state.displayName, state.source),
-            size = 48.dp,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = appDisplayName(state.displayName, state.source),
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium),
-            )
-            Text(
-                text = statusText(state),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+    // 与更新列表卡片逐项对齐：图标 + 标题列（标题/版本/大小） + 右侧 AppActionButton + 更新日志 + 右下角品牌水印
+    Box(modifier = Modifier.fillMaxWidth()) {
+        val brandText = state.source?.let { appSourceLabel(it) }.orEmpty()
+        if (brandText.isNotEmpty()) {
+            val textMeasurer = rememberTextMeasurer()
+            val brandColor = state.source?.let { appSourceBrandColor(it) } ?: AppMarketBrandColor
+            val brandTextLayout = remember(brandText) {
+                textMeasurer.measure(
+                    text = brandText,
+                    style = TextStyle(
+                        fontWeight = FontWeight.Black,
+                        fontSize = 40.sp,
+                        letterSpacing = 2.sp,
+                    ),
+                )
+            }
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(
+                        with(androidx.compose.ui.platform.LocalDensity.current) {
+                            brandTextLayout.size.height.toDp() + 8.dp
+                        }
+                    )
+                    .clipToBounds(),
+            ) {
+                drawText(
+                    textLayoutResult = brandTextLayout,
+                    color = brandColor.copy(alpha = 0.14f),
+                    topLeft = Offset(
+                        x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
+                        y = size.height - brandTextLayout.size.height - 4.dp.toPx(),
+                    ),
+                )
+            }
         }
-        AppActionButton(
-            packageName = state.packageName,
-            actionText = actionText,
-            actionKind = if (isUpdate) AppActionKind.UPDATE else AppActionKind.INSTALL,
-            downloadState = state,
-            onAction = onResume,
-            onResumeDownload = onResume,
-            onInstallDownloaded = onInstallDownloaded,
-            onCancel = onCancel,
-            minHeight = 34.dp,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            modifier = Modifier.width(104.dp),
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenDetail)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppIcon(
+                        url = state.icon,
+                        contentDescription = appDisplayName(state.displayName, state.source),
+                        size = 48.dp,
+                    )
+                    Column(Modifier.width(195.dp)) {
+                        Text(
+                            text = appDisplayName(state.displayName, state.source),
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MiuixTheme.textStyles.headline1.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 22.sp,
+                            ),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(Res.string.version_transition_label),
+                                maxLines = 1,
+                                style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Text(
+                                text = stringResource(
+                                    Res.string.version_transition,
+                                    state.installedVersionName.ifBlank { "-" },
+                                    state.versionName.ifBlank { "-" },
+                                ),
+                                modifier = Modifier.padding(start = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Text(
+                            text = downloadSizeText(state),
+                            maxLines = 1,
+                            style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                AppActionButton(
+                    packageName = state.packageName,
+                    actionText = actionText,
+                    actionKind = if (isUpdate) AppActionKind.UPDATE else AppActionKind.INSTALL,
+                    downloadState = state,
+                    onAction = onResume,
+                    onResumeDownload = onResume,
+                    onInstallDownloaded = onInstallDownloaded,
+                    onCancel = onCancel,
+                    minHeight = 34.dp,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+            if (state.changeLog.isNotBlank()) {
+                var expanded by remember { mutableStateOf(false) }
+                val changeLog = remember(state.changeLog) { state.changeLog.toPlainStoreText() }
+                // 与更新页同款：折叠态把换行压平成单行连续文字，首行不会只剩「近期更新:」这种小标题
+                val collapsedChangeLog = remember(changeLog) {
+                    changeLog.replace(WhitespaceRegex, " ").trim()
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(),
+                ) {
+                    SelectionContainer(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = if (expanded) changeLog else collapsedChangeLog,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 44.dp),
+                            maxLines = if (expanded) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Clip,
+                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            style = MiuixTheme.textStyles.body2,
+                        )
+                    }
+                    Text(
+                        text = if (expanded) "收起" else stringResource(Res.string.expand_change_log),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .clickable(interactionSource = null, indication = null) { expanded = !expanded },
+                        color = MiuixTheme.colorScheme.primary,
+                        style = MiuixTheme.textStyles.body2,
+                    )
+                }
+            }
+        }
     }
+}
+
+/** 大小行：与更新卡片的「大小」同款式。 */
+private fun downloadSizeText(state: DownloadState): String = when {
+    state.apkSize >= 1024L * 1024 * 1024 -> "${state.apkSize / (1024 * 1024 * 1024)}GB"
+    state.apkSize >= 1024L * 1024 -> "${state.apkSize / (1024 * 1024)}MB"
+    state.apkSize > 0L -> "${state.apkSize / 1024}KB"
+    else -> ""
 }
 
 private val PhaseRank = mapOf(
@@ -280,10 +534,10 @@ private val PhaseRank = mapOf(
 @Composable
 private fun statusText(state: DownloadState): String = when (state.phase) {
     DownloadPhase.QUEUED -> stringResource(Res.string.downloading_short)
-    DownloadPhase.DOWNLOADING -> state.progress?.let { "$it%" }
+    DownloadPhase.DOWNLOADING -> state.progress?.let { com.app.market.domain.model.download.formatPercent(it) }
         ?: stringResource(Res.string.downloading_short)
     DownloadPhase.PAUSED -> state.progress
-        ?.let { "${stringResource(Res.string.download_paused)} · $it%" }
+        ?.let { "${stringResource(Res.string.download_paused)} · ${com.app.market.domain.model.download.formatPercent(it)}" }
         ?: stringResource(Res.string.download_paused)
     DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
     DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)

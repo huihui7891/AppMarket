@@ -57,6 +57,9 @@ sealed interface Route : NavKey {
     /** 代理设置二级页（Clash 订阅 / 白黑名单 / 按来源开关）。 */
     @Serializable
     data object ProxySettings : Route
+    /** 杂项二级页（名称精简 / 剪贴板识别 / 精确搜索 / 日志）。 */
+    @Serializable
+    data object MiscSettings : Route
 
     /** 设置二级菜单分类页（来源/更新/搜索/应用详情/下载与安装/通用）。 */
     @Serializable

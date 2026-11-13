@@ -43,7 +43,3 @@ debug/
 
 # macOS
 .DS_Store
-
-# 内核二进制不进 git（用 UPX 压缩版发布）
-app/android/src/main/jniLibs/
-*.orig

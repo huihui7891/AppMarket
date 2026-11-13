@@ -324,6 +324,7 @@ class CategoryViewModel(
 
     fun download(app: MarketAppInfo, update: Boolean = false) {
         if (app.isDownloadBlocked()) return
+        downloads.prepareDownload(app)
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {

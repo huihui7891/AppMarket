@@ -345,7 +345,7 @@
     <string name="comment_source">Comment source</string>
     <string name="comment_source_summary">Which source app detail comments are taken from by default</string>
     <string name="comment_source_follow_app">Follow app source</string>
-    <string name="download_queue_title">Download queue</string>
+    <string name="download_queue_title">Download manager</string>
     <string name="downloading_apps_empty">No download tasks at the moment</string>
     <string name="download_ready">Ready to install</string>
     <string name="download_finished">Completed</string>
