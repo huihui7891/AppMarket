@@ -14,7 +14,17 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +38,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import top.yukonga.miuix.kmp.icon.extended.Update
+import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import com.app.market.ui.component.AppTextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -69,17 +90,19 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import com.app.market.ui.component.AppSpinnerPreference
+import com.app.market.ui.widget.MiuixNodeDropdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
- * 代理设置二级页 —— 内置 Clash 内核的前端。
+ * 代理设置二级页。
  *
- * 结构：总开关（= 内核启停 + 接管系统代理）→ Clash（订阅 / 端口 / 测速 / 节点）
- * → 生效模式 + 可折叠来源。白名单与黑名单各存一份，互不覆盖。
+ * 总开关（= 连上远端节点）→ 订阅 / 测速 / 节点 → 生效模式 + 可折叠来源。
+ * 流量直接走 AnyTLS 隧道：没有本地端口，也不跑内核进程。
  */
 @Composable
 fun ProxySettingsScreen(onBack: () -> Unit) {
@@ -88,33 +111,35 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     val whitelist by repository.whitelist.collectAsStateWithLifecycle()
     val blacklist by repository.blacklist.collectAsStateWithLifecycle()
     val subscriptionUrl by repository.subscriptionUrl.collectAsStateWithLifecycle()
-    val savedPort by repository.mixedPort.collectAsStateWithLifecycle()
 
     val clash = koinInject<ClashCoreController>()
     val clashState by clash.state.collectAsStateWithLifecycle()
-    val clashPort by clash.mixedPort.collectAsStateWithLifecycle()
     val clashError by clash.lastError.collectAsStateWithLifecycle()
     val clashNodes by clash.nodes.collectAsStateWithLifecycle()
     val currentNode by clash.selectedNode.collectAsStateWithLifecycle()
     val delays by clash.delays.collectAsStateWithLifecycle()
+    val timeouts by clash.timeouts.collectAsStateWithLifecycle()
     val testing by clash.testing.collectAsStateWithLifecycle()
+    val subscriptionInfo by clash.subscriptionInfo.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
     var subscriptionInput by remember(subscriptionUrl) { mutableStateOf(subscriptionUrl) }
-    var portInput by remember { mutableStateOf(savedPort) }
-    // 只有用户真的改过端口才自动重启内核。否则页面首次打开时，
-    // 设置里保存的旧端口与内核随机分配的端口不一致，会误触发一次重启 —— 重启期间代理是断的。
-    var portEdited by remember { mutableStateOf(false) }
     var switchError by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var sourcesExpanded by remember { mutableStateOf(false) }
 
-    // 设置异步加载完成后回填输入框（用户已经开始编辑就不再覆盖）
-    LaunchedEffect(savedPort) {
-        if (!portEdited && portInput != savedPort) portInput = savedPort
-    }
 
     val running = clashState == ClashState.RUNNING
+    // 上次选中的节点（持久化值）：连接后把保存的选择重新应用一次，
+    // 页面这边在内核就绪后把保存的选择重新应用一次，否则重启 App 后节点总是回到第一个。
+    val savedNode by repository.selectedNode.collectAsStateWithLifecycle()
+    LaunchedEffect(running, clashNodes, savedNode) {
+        if (!running) return@LaunchedEffect
+        val target = savedNode.takeIf { it.isNotBlank() && it in clashNodes } ?: return@LaunchedEffect
+        if (target == currentNode) return@LaunchedEffect
+        runCatching { clash.selectNode(target) }
+            .onFailure { switchError = it.message ?: it.toString() }
+    }
     // 当前生效模式对应的那份名单
     val activeSources = if (mode == ProxyMode.WHITELIST) whitelist else blacklist
     // 已选中的排在最前，其余按来源顺序
@@ -127,17 +152,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
         switchError = ""
         busy = true
         try {
-            clash.setMixedPort(portInput.toIntOrNull() ?: 0)
             clash.start(subscriptionInput.ifBlank { subscriptionUrl })
-            // 端口留空时内核会随机分配，把实际端口写回输入框和设置，否则界面上永远是空的
-            val actualPort = clash.mixedPort.value
-            if (actualPort > 0) {
-                portInput = actualPort.toString()
-                repository.setMixedPort(actualPort.toString())
-            }
-            repository.setType("http")
-            repository.setHost("127.0.0.1")
-            repository.setPort(actualPort.toString())
             repository.setEnabled(true)
             val saved = repository.selectedNode.value
             if (saved.isNotBlank() && clash.nodes.value.contains(saved)) clash.selectNode(saved)
@@ -158,16 +173,6 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    // 端口改动后重启内核生效（防抖：还在输入时不打断）
-    LaunchedEffect(portInput, running, portEdited) {
-        if (!portEdited || !running) return@LaunchedEffect
-        val target = portInput.toIntOrNull() ?: return@LaunchedEffect
-        if (target == clashPort) return@LaunchedEffect
-        delay(900)
-        if (portInput.toIntOrNull() != target) return@LaunchedEffect
-        if (clash.mixedPort.value == target) return@LaunchedEffect
-        startCore()
-    }
 
     MarketScaffold(
         title = stringResource(Res.string.proxy_title),
@@ -185,13 +190,13 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
             ),
         ) {
-            // 1) 总开关：内核启停 + 系统代理接管合二为一
+            // 1) 总开关：启用/断开代理
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     SwitchPreference(
                         title = stringResource(Res.string.proxy_enable),
                         summary = if (running) {
-                            "内核运行中 · 端口 $clashPort"
+                            "已连接 · " + currentNode
                         } else {
                             stringResource(Res.string.proxy_enable_summary)
                         },
@@ -204,7 +209,32 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            // 2) 内置 Clash 内核
+            // 2) 订阅信息（机场塞在节点列表里的剩余流量 / 到期时间）
+            if (subscriptionInfo.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 12.dp),
+                    ) {
+                        SectionHeader(
+                            title = "订阅信息",
+                            summary = "",
+                        )
+                        subscriptionInfo.forEach { line ->
+                            Text(
+                                text = line,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3) 订阅与节点
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
                     SectionHeader(
@@ -221,25 +251,14 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             scope.launch { repository.setSubscriptionUrl(subscriptionInput) }
                         },
                     )
-                    TextField(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        value = portInput,
-                        label = stringResource(Res.string.proxy_mixed_port),
-                        singleLine = true,
-                        onValueChange = {
-                            portInput = it.filter { ch -> ch.isDigit() }.take(5)
-                            portEdited = true
-                            scope.launch { repository.setMixedPort(portInput) }
-                        },
-                    )
                     if (running && clashNodes.isNotEmpty()) {
                         // 测速：布局与同页其它行一致（左对齐），进度文本平滑撑开
                         BasicComponent(
                             modifier = Modifier.fillMaxWidth(),
+                            // 测速进行中整行不可点（之前只是 onClick 里判空，按下去仍有水波纹反馈）
+                            enabled = !testing,
                             onClick = {
-                                if (!testing) {
-                                    scope.launch { runCatching { clash.testDelays() } }
-                                }
+                                if (!testing) clash.startDelayTest()
                             },
                         ) {
                             Text(
@@ -269,25 +288,19 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             }
                         }
                         // 节点切换：下拉里带延迟；「自动选择」是内核里的 url-test 组
-                        val items = clashNodes.map { name ->
-                            val ms = delays[name]
-                            if (ms != null) "$name  ·  $ms ms" else name
-                        }
-                        val selectedIndex = clashNodes.indexOf(currentNode).coerceAtLeast(0)
-                        WindowDropdownPreference(
+                        val nodeNames = clashNodes.distinct()
+                        MiuixNodeDropdown(
                             title = stringResource(Res.string.proxy_node),
-                            summary = currentNode,
-                            items = items,
-                            selectedIndex = selectedIndex,
-                            maxHeight = 380.dp,
-                            onSelectedIndexChange = { index ->
-                                val target = clashNodes.getOrNull(index)
-                                if (target != null) {
-                                    scope.launch {
-                                        runCatching { clash.selectNode(target) }
-                                            .onSuccess { repository.setSelectedNode(target) }
-                                            .onFailure { switchError = it.message ?: it.toString() }
-                                    }
+                            value = currentNode,
+                            nodes = nodeNames,
+                            delays = delays,
+                            timeouts = timeouts,
+                            selected = currentNode,
+                            onSelect = { name ->
+                                scope.launch {
+                                    runCatching { clash.selectNode(name) }
+                                        .onSuccess { repository.setSelectedNode(name) }
+                                        .onFailure { switchError = it.message ?: it.toString() }
                                 }
                             },
                         )
@@ -317,7 +330,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
             // 3) 生效模式 + 可折叠来源
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    WindowDropdownPreference(
+                    AppSpinnerPreference(
                         title = stringResource(Res.string.proxy_mode),
                         // 传 null 而不是空串：miuix 在有 summary 时才把标题排到上方，
                         // 空串会让标题偏上、看起来没居中

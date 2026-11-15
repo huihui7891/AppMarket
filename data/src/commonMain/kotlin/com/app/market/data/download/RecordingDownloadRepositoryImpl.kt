@@ -2,8 +2,13 @@ package com.app.market.data.download
 
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.download.DownloadPhase
+import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.history.InstallHistoryAction
+import com.app.market.domain.model.history.InstallHistoryEntry
 import com.app.market.domain.model.update.UpdateHistoryEntry
 import com.app.market.domain.repository.DownloadRepository
+import com.app.market.domain.repository.InstallHistoryRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
@@ -28,10 +33,108 @@ internal class RecordingDownloadRepositoryImpl(
     private val history: UpdateHistoryRepository,
     private val savedPackages: SavedPackageRepository,
     private val updatePrefs: UpdatePreferencesRepository,
+    private val installLog: InstallHistoryRepository,
     private val scope: CoroutineScope,
 ) : DownloadRepository by delegate {
-
     init {
+        // 缓存最后一次看到的下载状态：安装广播到达时任务可能已被清理，
+        // 靠它补回「应用名 / 图标 / 来源」，不再只能写包名且没有来源标签。
+        val lastStates = mutableMapOf<String, DownloadState>()
+        // 下载 / 安装历史的记录：相位跃迁时各记一条（进度刷新不重复记录）
+        scope.launch {
+            val lastPhases = mutableMapOf<String, DownloadPhase>()
+            delegate.states.collect { states ->
+                states.forEach { (pkg, st) ->
+                    lastStates[pkg] = st
+                    val prev = lastPhases[pkg]
+                    if (prev == st.phase) return@forEach
+                    lastPhases[pkg] = st.phase
+                    when (st.phase) {
+                        DownloadPhase.DOWNLOADED -> {
+                            // 首次观察（prev == null，例如重启后恢复）不补记，避免重复
+                            // 更新任务已经有「更新历史」记录，这里不再重复记到「下载与安装」
+                            if (prev != null && st.installedVersionName.isBlank()) {
+                                runCatching {
+                                    installLog.record(
+                                        InstallHistoryEntry(
+                                            packageName = pkg,
+                                            displayName = st.displayName,
+                                            versionName = st.versionName,
+                                            apkSize = st.apkSize,
+                                            icon = st.icon,
+                                            action = InstallHistoryAction.DOWNLOAD,
+                                            success = true,
+                                            timestamp = nowEpochMillis(),
+                                            source = st.source,
+                                            appId = st.appId,
+                                        ),
+                                    )
+                                }.onFailure { debugLog("InstallHistory") { "record download $pkg failed: $it" } }
+                            }
+                        }
+
+                        DownloadPhase.FAILED -> {
+                            // 从 INSTALLING 掉到 FAILED 是安装失败，其余算下载失败
+                            val installing = prev == DownloadPhase.INSTALLING
+                            val isUpdate = st.installedVersionName.isNotBlank()
+                            // 失败原因写全（不截断成一句话），并同时落一份到运行日志，便于回溯
+                            val detail = st.errorMessage.ifBlank { "未知错误（无错误信息）" }.take(600)
+                            runCatching {
+                                com.app.market.domain.diagnostic.AppLog.log(
+                                    "InstallHistory: $pkg ${if (installing) "安装" else "下载"}失败 ${st.versionName} :: $detail",
+                                )
+                            }
+                            if (!isUpdate) runCatching {
+                                installLog.record(
+                                    InstallHistoryEntry(
+                                        packageName = pkg,
+                                        displayName = st.displayName,
+                                        versionName = st.versionName,
+                                        icon = st.icon,
+                                        action = if (installing) {
+                                            InstallHistoryAction.INSTALL
+                                        } else {
+                                            InstallHistoryAction.DOWNLOAD
+                                        },
+                                        success = false,
+                                        timestamp = nowEpochMillis(),
+                                        detail = detail,
+                                        source = st.source,
+                                        appId = st.appId,
+                                    ),
+                                )
+                            }.onFailure { debugLog("InstallHistory") { "record failure $pkg failed: $it" } }
+                        }
+
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        // 安装成功
+        scope.launch {
+            delegate.installedPackages.collect { packageName ->
+                val st = delegate.states.value[packageName] ?: lastStates[packageName]
+                // 更新安装属于「更新历史」，不写进「下载与安装历史」
+                if (st != null && st.installedVersionName.isNotBlank()) return@collect
+                runCatching {
+                    installLog.record(
+                        InstallHistoryEntry(
+                            packageName = packageName,
+                            displayName = st?.displayName ?: packageName,
+                            versionName = st?.versionName.orEmpty(),
+                            apkSize = st?.apkSize ?: 0L,
+                            icon = st?.icon.orEmpty(),
+                            action = InstallHistoryAction.INSTALL,
+                            success = true,
+                            timestamp = nowEpochMillis(),
+                            source = st?.source,
+                            appId = st?.appId ?: 0L,
+                        ),
+                    )
+                }.onFailure { debugLog("InstallHistory") { "record install $packageName failed: $it" } }
+            }
+        }
         scope.launch {
             delegate.installedPackages.collect { packageName ->
                 runCatching { history.commitPending(packageName) }

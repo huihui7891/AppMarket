@@ -19,4 +19,5 @@ object ThemePreferenceKeys {
     val ColorSpec = StringPreferenceKey(NS, "color_spec")
     val AmoledDark = BooleanPreferenceKey(NS, "amoled_dark")
     val HiddenTabs = StringPreferenceKey(NS, "hidden_tabs")
+    val DownloadSourceBadge = StringPreferenceKey(NS, "download_source_badge")
 }

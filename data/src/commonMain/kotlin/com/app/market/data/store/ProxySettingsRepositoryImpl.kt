@@ -55,6 +55,8 @@ internal class ProxySettingsRepositoryImpl(
 
     private val _mixedPort = MutableStateFlow("")
     override val mixedPort: StateFlow<String> = _mixedPort.asStateFlow()
+    private val _randomPort = MutableStateFlow(true)
+    override val randomPort: StateFlow<Boolean> = _randomPort.asStateFlow()
 
     private val _subscriptionUrl = MutableStateFlow("")
     override val subscriptionUrl: StateFlow<String> = _subscriptionUrl.asStateFlow()
@@ -83,6 +85,9 @@ internal class ProxySettingsRepositoryImpl(
             },
             observe("mixedPort", preferences.observe(ProxyPreferenceKeys.MixedPort)) {
                 _mixedPort.value = it?.takeIf { v -> v.isNotBlank() } ?: ""
+            },
+            observe("randomPort", preferences.observe(ProxyPreferenceKeys.RandomPort)) {
+                _randomPort.value = it
             },
             observe("subscriptionUrl", preferences.observe(ProxyPreferenceKeys.SubscriptionUrl)) {
                 _subscriptionUrl.value = it.orEmpty()
@@ -190,6 +195,7 @@ internal class ProxySettingsRepositoryImpl(
     override suspend fun setHost(value: String) = preferences.put(ProxyPreferenceKeys.Host, value)
     override suspend fun setPort(value: String) = preferences.put(ProxyPreferenceKeys.Port, value)
     override suspend fun setMixedPort(value: String) = preferences.put(ProxyPreferenceKeys.MixedPort, value)
+    override suspend fun setRandomPort(value: Boolean) = preferences.put(ProxyPreferenceKeys.RandomPort, value)
     override suspend fun setMode(value: ProxyMode) = preferences.put(ProxyPreferenceKeys.Mode, value.token)
 
     /** 只改当前生效模式对应的那份名单，另一份原样保留。 */

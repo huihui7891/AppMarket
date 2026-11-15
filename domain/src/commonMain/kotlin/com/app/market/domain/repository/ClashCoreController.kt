@@ -1,6 +1,26 @@
 package com.app.market.domain.repository
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/** 代理内核（mihomo）的本地/远端状态。 */
+data class ClashCoreInfo(
+    /** 本地是否已下载内核（Download/AppMarket/mihomo）。 */
+    val installed: Boolean = false,
+    /** 本地内核版本，如 1.19.34；未知时为空。 */
+    val localVersion: String = "",
+    /** 远端最新版本；查询失败时为空。 */
+    val latestVersion: String = "",
+    /** 远端有更新版本。 */
+    val updateAvailable: Boolean = false,
+    val downloading: Boolean = false,
+    val progress: Float = 0f,
+    val error: String = "",
+)
+
+private val EmptyClashCoreInfo = MutableStateFlow(ClashCoreInfo())
+private val EmptySubscriptionInfo = MutableStateFlow<List<String>>(emptyList())
+private val EmptyTimeouts = MutableStateFlow<Set<String>>(emptySet())
 
 /** 内置 Clash（mihomo）内核运行状态。 */
 enum class ClashState {
@@ -44,4 +64,25 @@ interface ClashCoreController {
     suspend fun selectNode(name: String)
     /** 对所有节点并发测速，结果写入 [delays]。 */
     suspend fun testDelays()
+
+    /** 触发一次全量测速：在控制器自己的作用域里跑完，不受调用方（页面）生命周期影响。 */
+    fun startDelayTest()
+
+    /** 测速失败 / 超时的节点名（面板里显示红色「超时」）。 */
+    val timeouts: StateFlow<Set<String>> get() = EmptyTimeouts
+
+    /** 机场写进订阅里的套餐信息（剩余流量 / 到期时间等），仅做展示。 */
+    val subscriptionInfo: StateFlow<List<String>> get() = EmptySubscriptionInfo
+
+    /** 内核下载状态（未下载 / 有新版 / 下载中）。 */
+    val core: StateFlow<ClashCoreInfo> get() = EmptyClashCoreInfo
+
+    /** 重新检测本地内核版本与远端最新版本。 */
+    suspend fun refreshCore() = Unit
+
+    /** 下载 / 更新内核（.so 存应用私有目录，可执行副本放 /data/local/tmp）。 */
+    suspend fun downloadCore() = Unit
+
+    /** 卸载本地内核（删存档与可执行副本）。 */
+    suspend fun uninstallCore() = Unit
 }

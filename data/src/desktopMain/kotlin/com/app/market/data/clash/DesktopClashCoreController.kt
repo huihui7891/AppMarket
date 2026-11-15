@@ -48,5 +48,7 @@ internal class DesktopClashCoreController : ClashCoreController {
 
     override suspend fun testDelays() = Unit
 
+    override fun startDelayTest() = Unit
+
     override suspend fun setMixedPort(port: Int) = Unit
 }

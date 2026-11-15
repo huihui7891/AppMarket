@@ -21,6 +21,8 @@ object UpdatePreferenceKeys {
     /** 安装成功后自动删除已保存的安装包。 */
     val AutoDeletePackage = BooleanPreferenceKey(NS, "auto_delete_package", true)
     val LastClipboardLink = StringPreferenceKey(NS, "last_clipboard_link")
+    /** Google Play 商店地区：auto=跟随出口 IP，其余为 ISO-3166 两位国家码。 */
+    val GoogleRegion = StringPreferenceKey(NS, "google_region")
     /** Google Play device source: false=preset (Pixel 9a), true=from device (local Build). */
     val GoogleDeviceSource = BooleanPreferenceKey(NS, "google_device_source", false)
     val HomePage = StringPreferenceKey(NS, "home_page")

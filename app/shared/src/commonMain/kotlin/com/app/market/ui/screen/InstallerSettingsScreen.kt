@@ -24,6 +24,8 @@ import com.app.market.resources.Res
 import com.app.market.resources.cancel
 import com.app.market.resources.installer_delete_after_install
 import com.app.market.resources.installer_delete_after_install_summary
+import com.app.market.resources.installer_mode_dhizuku
+import com.app.market.resources.installer_mode_dhizuku_summary
 import com.app.market.resources.installer_mode_default
 import com.app.market.resources.installer_mode_default_summary
 import com.app.market.resources.installer_mode_root
@@ -101,6 +103,12 @@ fun InstallerSettingsScreen(
                         selected = state.mode == InstallerMode.SHIZUKU,
                         onClick = { viewModel.setMode(InstallerMode.SHIZUKU) },
                     )
+                    InstallerModeRow(
+                        label = stringResource(Res.string.installer_mode_dhizuku),
+                        summary = stringResource(Res.string.installer_mode_dhizuku_summary),
+                        selected = state.mode == InstallerMode.DHIZUKU,
+                        onClick = { viewModel.setMode(InstallerMode.DHIZUKU) },
+                    )
                     val selectedInstaller = state.installerCandidates.firstOrNull {
                         it.packageName == state.thirdPartyInstallerPackage
                     }
@@ -117,26 +125,18 @@ fun InstallerSettingsScreen(
             item(key = "save") {
                 val deleteAfterInstall = state.mode == InstallerMode.THIRD_PARTY
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = stringResource(
-                            if (deleteAfterInstall) {
-                                Res.string.installer_delete_after_install
-                            } else {
-                                Res.string.installer_save_to_downloads
-                            }
-                        ),
-                        summary = stringResource(
-                            if (deleteAfterInstall) {
-                                Res.string.installer_delete_after_install_summary
-                            } else {
-                                Res.string.installer_save_to_downloads_summary
-                            }
-                        ),
-                        checked = if (deleteAfterInstall) !state.saveToDownloads else state.saveToDownloads,
-                        onCheckedChange = { checked ->
-                            viewModel.setSaveToDownloads(if (deleteAfterInstall) !checked else checked)
-                        },
-                    )
+                    // 「保存到 Download 目录」开关已移除（对系统安装器而言没有实际作用）；
+                    // 只保留第三方安装器的「安装后删除安装包」
+                    if (deleteAfterInstall) {
+                        SwitchPreference(
+                            title = stringResource(Res.string.installer_delete_after_install),
+                            summary = stringResource(Res.string.installer_delete_after_install_summary),
+                            checked = !state.saveToDownloads,
+                            onCheckedChange = { checked ->
+                                viewModel.setSaveToDownloads(!checked)
+                            },
+                        )
+                    }
                     if (
                         state.mode == InstallerMode.STANDARD &&
                         state.userActionNotRequiredConfigurable

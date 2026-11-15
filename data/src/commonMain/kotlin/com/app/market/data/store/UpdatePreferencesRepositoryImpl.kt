@@ -65,6 +65,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val autoDeletePackage: StateFlow<Boolean> = _autoDeletePackage.asStateFlow()
     private val _googleDeviceSource = MutableStateFlow(false)
     override val googleDeviceSource: StateFlow<Boolean> = _googleDeviceSource.asStateFlow()
+    private val _googleRegion = MutableStateFlow("auto")
+    override val googleRegion: StateFlow<String> = _googleRegion.asStateFlow()
     private val _stripAppNameSubtitle = MutableStateFlow(false)
     override val stripAppNameSubtitle: StateFlow<Boolean> = _stripAppNameSubtitle.asStateFlow()
 
@@ -78,10 +80,9 @@ internal class UpdatePreferencesRepositoryImpl(
     override val commentSource: StateFlow<AppSource?> = _commentSource.asStateFlow()
     private val _categorySource = MutableStateFlow(AppSource.DefaultCategorySource)
     override val categorySource: StateFlow<AppSource> = _categorySource.asStateFlow()
-    private val _appCategorySource = MutableStateFlow(AppSource.DefaultAppCategorySource)
-    override val appCategorySource: StateFlow<AppSource> = _appCategorySource.asStateFlow()
-    private val _gameCategorySource = MutableStateFlow(AppSource.DefaultGameCategorySource)
-    override val gameCategorySource: StateFlow<AppSource> = _gameCategorySource.asStateFlow()
+    // 应用 / 游戏来源已合并成一个设置，两者都指向同一个 categorySource
+    override val appCategorySource: StateFlow<AppSource> = categorySource
+    override val gameCategorySource: StateFlow<AppSource> = categorySource
     private val _updateSource = MutableStateFlow<AppSource?>(AppSource.DefaultUpdateSource)
     override val updateSource: StateFlow<AppSource?> = _updateSource.asStateFlow()
     private val _showUpdateSource = MutableStateFlow(UpdatePreferenceKeys.ShowUpdateSource.default)
@@ -125,6 +126,16 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("googleDeviceSource", preferences.observe(UpdatePreferenceKeys.GoogleDeviceSource)) {
                 _googleDeviceSource.value = it
+                // 兼容旧实现：开关此前没有任何消费方，现在真正参与设备指纹构造
+                // 设置项已移除：一律用预置指纹（本机指纹会被 Play 判为未认证设备）
+                com.app.market.data.remote.google.GoogleDeviceSourceFromSystem = false
+                com.app.market.data.remote.google.GoogleDevicePropsPresetFallback = false
+            },
+            observe("googleRegion", preferences.observe(UpdatePreferenceKeys.GoogleRegion)) {
+                val region = it?.lowercase().orEmpty().ifBlank { "auto" }
+                // 设置项已移除：Play 地区实际只跟出口 IP 走，不再带 gl 参数
+                _googleRegion.value = "auto"
+                com.app.market.data.remote.google.GoogleRegion = "auto"
             },
             observe("homePage", preferences.observe(UpdatePreferenceKeys.HomePage)) { _homePage.value = HomePage.fromToken(it) },
             observe("searchSources", preferences.observe(UpdatePreferenceKeys.SearchSources)) {
@@ -143,13 +154,6 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("categorySource", preferences.observe(UpdatePreferenceKeys.CategorySource)) {
                 _categorySource.value = AppSource.fromToken(it).categoryOrDefault()
-            },
-            // 拆分后的两个键：未写入时回落到旧的合并键，保证已有安装升级后不丢原选择。
-            observe("appCategorySource", preferences.observe(UpdatePreferenceKeys.AppCategorySource)) {
-                _appCategorySource.value = AppSource.fromToken(it).categoryOrDefault()
-            },
-            observe("gameCategorySource", preferences.observe(UpdatePreferenceKeys.GameCategorySource)) {
-                _gameCategorySource.value = AppSource.fromToken(it).categoryOrDefault()
             },
             observe("updateSource", preferences.observe(UpdatePreferenceKeys.UpdateSource)) {
                 _updateSource.value = if (it == "all") null else AppSource.fromToken(it) ?: AppSource.DefaultUpdateSource
@@ -299,6 +303,9 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setGoogleDeviceSource(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.GoogleDeviceSource, value)
 
+    override suspend fun setGoogleRegion(value: String) =
+        preferences.put(UpdatePreferenceKeys.GoogleRegion, value.lowercase().ifBlank { "auto" })
+
     override suspend fun setStripAppNameSubtitle(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.StripAppNameSubtitle, value)
 
@@ -317,11 +324,9 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setCategorySource(value: AppSource) =
         preferences.put(UpdatePreferenceKeys.CategorySource, value.categoryOrDefault().token)
 
-    override suspend fun setAppCategorySource(value: AppSource) =
-        preferences.put(UpdatePreferenceKeys.AppCategorySource, value.categoryOrDefault().token)
+    override suspend fun setAppCategorySource(value: AppSource) = setCategorySource(value)
 
-    override suspend fun setGameCategorySource(value: AppSource) =
-        preferences.put(UpdatePreferenceKeys.GameCategorySource, value.categoryOrDefault().token)
+    override suspend fun setGameCategorySource(value: AppSource) = setCategorySource(value)
 
     override suspend fun setUpdateSource(value: AppSource?) =
         preferences.put(UpdatePreferenceKeys.UpdateSource, value?.token ?: "all")

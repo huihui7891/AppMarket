@@ -10,6 +10,7 @@ import com.app.market.domain.model.market.CategoryOption
 import com.app.market.domain.model.market.GameRanking
 import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.market.ModuleAsset
 import com.app.market.domain.model.market.SearchPage
 import com.app.market.domain.model.today.TodayArticle
 import com.app.market.domain.model.today.TodayFeedPage
@@ -91,6 +92,19 @@ internal class MarketSourceRepositoryImpl(
 
     override suspend fun lsposedIcon(packageName: String): String? = lsposed.readmeIcon(packageName)
 
+    override suspend fun installedIcon(packageName: String): String? =
+        com.app.market.data.platform.installedAppIconUrl(packageName)
+    override suspend fun installedLabel(packageName: String): String? =
+        com.app.market.data.platform.installedAppLabel(packageName)
+
+    override suspend fun docText(url: String): String? = lsposed.fileText(url)
+
+    override suspend fun moduleReleases(
+        source: AppSource,
+        app: MarketAppInfo,
+    ): List<com.app.market.domain.model.market.ModuleRelease> =
+        if (source == AppSource.LSPOSED) lsposed.releases(app.packageName) else emptyList()
+
     override suspend fun categoryApps(
         source: AppSource,
         category: AppCategory,
@@ -100,6 +114,8 @@ internal class MarketSourceRepositoryImpl(
         optionId: String?,
         page: Int,
     ): SearchPage = when {
+        // Google Play 只有一份「Top 免费榜」网页（游戏/应用不分榜），两个页签共用
+        source == AppSource.GOOGLE -> google.rankedApps(page)
         category == AppCategory.GAMES && source == AppSource.TAPTAP -> tapTap.rankedGames(ranking, page)
         source == AppSource.HUAWEI -> huawei.rankedApps(games = category == AppCategory.GAMES, page = page)
         source == AppSource.OPPO -> oppo.categoryApps(
@@ -171,7 +187,19 @@ internal class MarketSourceRepositoryImpl(
         return filterSameDeveloperCandidates(app.packageName, market.sameDeveloperApps(xiaomi.appId))
     }
 
-    override suspend fun downloadMeta(source: AppSource, app: MarketAppInfo, keyword: String): DownloadMeta {
+    override suspend fun moduleAssets(source: AppSource, app: MarketAppInfo): List<ModuleAsset> =
+        if (source == AppSource.LSPOSED) {
+            runCatching { lsposed.assets(app.packageName) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+    override suspend fun downloadMeta(
+        source: AppSource,
+        app: MarketAppInfo,
+        keyword: String,
+        assetName: String?,
+    ): DownloadMeta {
         val meta = when (source) {
         AppSource.XIAOMI -> market.downloadMeta(app, keyword)
         AppSource.VIVO -> vivo.downloadMeta(app)
@@ -194,7 +222,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.SHOUDJI -> shoudji.downloadMeta(app)
         AppSource.X360 -> x360.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
-        AppSource.LSPOSED -> lsposed.downloadMeta(app)        }
+        AppSource.LSPOSED -> lsposed.downloadMeta(app, assetName)
+        }
         // 各来源 Api 构造 DownloadMeta 时大多不填 source（默认 XIAOMI），统一回填真实来源：
         // 否则下载页水印、详情跳转全按小米走（酷安下载也显示小米、点进详情报「未收录」）
         return meta.copy(source = source, installedVersionName = app.installedVersionName)
@@ -315,7 +344,9 @@ internal class MarketSourceRepositoryImpl(
             AppSource.VIVO -> vivo.auroraArticle(rId)
             AppSource.TAPTAP -> tapTap.todayArticle(rId)
             AppSource.COOLAPK -> today.todayArticle(rId)
-            AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
+            // 好游快爆没有图文体系，rId 是站内应用 id，直接用应用详情拼内容
+            AppSource.KUAIBAO -> kuaibao.article(rId)
+            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
             AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA,
             AppSource.HAIS, AppSource.SHOUDJI, AppSource.X360, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)

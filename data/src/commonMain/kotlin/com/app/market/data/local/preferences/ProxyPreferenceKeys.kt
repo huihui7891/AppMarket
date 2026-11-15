@@ -8,6 +8,8 @@ object ProxyPreferenceKeys {
 
     /** 是否启用代理。 */
     val Enabled = BooleanPreferenceKey(NS, "enabled")
+    /** 混合端口是否每次启动随机分配（关=固定用保存的端口）。 */
+    val RandomPort = BooleanPreferenceKey(NS, "random_port")
 
     /** 代理类型：http / socks。 */
     val Type = StringPreferenceKey(NS, "type")

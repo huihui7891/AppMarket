@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,6 +76,8 @@ import com.app.market.resources.expand_change_log
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.component.SourceTag
+import com.app.market.ui.component.rememberDownloadSourceBadge
 import com.app.market.ui.widget.DropdownWithStartMarginProvider
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
@@ -83,8 +86,20 @@ import top.yukonga.miuix.kmp.basic.TabRow
 import com.app.market.resources.more_options
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import com.app.market.ui.component.formatSpeed
+import com.app.market.ui.component.AppGlassDropdownMenu
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
 import com.app.market.ui.component.AppIcon
@@ -94,8 +109,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.app.market.ui.util.AppMarketBrandColor
+import com.app.market.domain.model.theme.DownloadSourceBadge
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.appSourceLabel
+import com.app.market.ui.util.appSourceLetterColors
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.luminance
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.MarketScaffold
@@ -166,6 +188,8 @@ fun DownloadingAppsScreen(
                     )
                 }
             } else {
+                val sourceBadge = rememberDownloadSourceBadge()
+                val sourceBranded = sourceBadge == DownloadSourceBadge.BRAND
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -180,17 +204,25 @@ fun DownloadingAppsScreen(
                             isLast = index == entries.lastIndex,
                             modifier = Modifier.animateItem(placementSpec = null),
                             // 与更新卡片同一套品牌底：Google Play 四色淡渐变，其余来源单色品牌底
-                            containerBrush = run {
-                                val base = CardDefaults.defaultColors().color
-                                state.source?.let { appSourceBrandBrush(it, base) }
+                            containerBrush = if (sourceBranded) {
+                                run {
+                                    val base = CardDefaults.defaultColors().color
+                                    state.source?.let { appSourceBrandBrush(it, base) }
+                                }
+                            } else {
+                                null
                             },
-                            containerColor = run {
-                                val base = CardDefaults.defaultColors().color
-                                val src = state.source
-                                if (src != null && appSourceBrandBrush(src, base) == null) {
-                                    lerp(base, appSourceBrandColor(src), 0.22f)
-                                } else {
-                                    null
+                            containerColor = if (!sourceBranded) {
+                                CardDefaults.defaultColors().color
+                            } else {
+                                run {
+                                    val base = CardDefaults.defaultColors().color
+                                    val src = state.source
+                                    if (src != null && appSourceBrandBrush(src, base) == null) {
+                                        lerp(base, appSourceBrandColor(src), 0.22f)
+                                    } else {
+                                        null
+                                    }
                                 }
                             },
                         ) {
@@ -203,6 +235,11 @@ fun DownloadingAppsScreen(
                                 onResume = { viewModel.resume(state) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::pause,
+                                sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
+                                    state.source?.let { appSourceLabel(it) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -291,10 +328,11 @@ private fun BulkActionsMenu(
     onCancelAll: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
     Box {
         IconButton(
             onClick = { showMenu = true },
-            holdDownState = showMenu,
+            modifier = Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
             backgroundColor = Color.Transparent,
             cornerRadius = 100.dp,
             minHeight = 32.dp,
@@ -307,52 +345,17 @@ private fun BulkActionsMenu(
                 modifier = Modifier.size(20.dp),
             )
         }
-        OverlayListPopup(
-            show = showMenu,
-            popupPositionProvider = MoreMenuPositionProvider,
-            alignment = PopupPositionProvider.Align.End,
-            renderInRootScaffold = false,
+        // 统一走通用玻璃菜单壳（与其他菜单同一套代码，退场动画一致）
+        AppGlassDropdownMenu(
+            expanded = showMenu,
             onDismissRequest = { showMenu = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .widthIn(max = 288.dp)
-                    .clipToBounds()
-                    .background(MiuixTheme.colorScheme.surfaceContainer),
-            ) {
-                DropdownImpl(
-                    text = stringResource(Res.string.start_all),
-                    optionSize = 3,
-                    isSelected = false,
-                    index = 0,
-                    onSelectedIndexChange = {
-                        showMenu = false
-                        onResumeAll()
-                    },
-                )
-                DropdownImpl(
-                    text = stringResource(Res.string.pause_all),
-                    optionSize = 3,
-                    isSelected = false,
-                    index = 1,
-                    onSelectedIndexChange = {
-                        showMenu = false
-                        onPauseAll()
-                    },
-                )
-                DropdownImpl(
-                    text = stringResource(Res.string.cancel_all),
-                    optionSize = 3,
-                    isSelected = false,
-                    index = 2,
-                    onSelectedIndexChange = {
-                        showMenu = false
-                        onCancelAll()
-                    },
-                )
-            }
-        }
+            anchorBounds = rowBounds,
+            items = listOf(
+                stringResource(Res.string.start_all) to onResumeAll,
+                stringResource(Res.string.pause_all) to onPauseAll,
+                stringResource(Res.string.cancel_all) to onCancelAll,
+            ),
+        )
     }
 }
 
@@ -365,16 +368,48 @@ private fun DownloadingAppRow(
     onResume: () -> Unit,
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
+    sourceLabelTag: String? = null,
 ) {
-    // 与更新列表卡片逐项对齐：图标 + 标题列（标题/版本/大小） + 右侧 AppActionButton + 更新日志 + 右下角品牌水印
+    // 与更新卡片同一套品牌水印：Google Play 逐字母四色（logo 做法），其余来源单色
+    val sourceBadge = rememberDownloadSourceBadge()
     Box(modifier = Modifier.fillMaxWidth()) {
-        val brandText = state.source?.let { appSourceLabel(it) }.orEmpty()
+        val brandText = if (sourceBadge != DownloadSourceBadge.BRAND) {
+            ""
+        } else {
+            state.source?.let { appSourceLabel(it) }.orEmpty()
+        }
         if (brandText.isNotEmpty()) {
             val textMeasurer = rememberTextMeasurer()
-            val brandColor = state.source?.let { appSourceBrandColor(it) } ?: AppMarketBrandColor
-            val brandTextLayout = remember(brandText) {
+            val brandColor = if (sourceBadge == DownloadSourceBadge.BRAND) {
+                state.source?.let { appSourceBrandColor(it) } ?: AppMarketBrandColor
+            } else {
+                MiuixTheme.colorScheme.onSurfaceVariantSummary
+            }
+            val dark = MiuixTheme.colorScheme.onBackground.luminance() > 0.5f
+            val letterColors = if (sourceBadge == DownloadSourceBadge.BRAND) {
+                state.source?.let { appSourceLetterColors(it, dark) }
+            } else {
+                null
+            }
+            // 彩色（逐字母）比单色更容易被底色吃掉，透明度给得更高一档
+            val brandAlpha = if (letterColors != null) 0.30f else 0.14f
+            val brandTextLayout = remember(brandText, letterColors) {
                 textMeasurer.measure(
-                    text = brandText,
+                    text = buildAnnotatedString {
+                        when {
+                            letterColors != null -> brandText.forEachIndexed { index, ch ->
+                                withStyle(
+                                    SpanStyle(
+                                        color = letterColors.getOrElse(index) { letterColors[0] }
+                                            .copy(alpha = brandAlpha),
+                                    ),
+                                ) {
+                                    append(ch)
+                                }
+                            }
+                            else -> append(brandText)
+                        }
+                    },
                     style = TextStyle(
                         fontWeight = FontWeight.Black,
                         fontSize = 40.sp,
@@ -394,7 +429,7 @@ private fun DownloadingAppRow(
             ) {
                 drawText(
                     textLayoutResult = brandTextLayout,
-                    color = brandColor.copy(alpha = 0.14f),
+                    color = if (letterColors != null) Color.Unspecified else brandColor.copy(alpha = brandAlpha),
                     topLeft = Offset(
                         x = size.width - brandTextLayout.size.width - 20.dp.toPx(),
                         y = size.height - brandTextLayout.size.height - 4.dp.toPx(),
@@ -412,9 +447,9 @@ private fun DownloadingAppRow(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -423,17 +458,28 @@ private fun DownloadingAppRow(
                         contentDescription = appDisplayName(state.displayName, state.source),
                         size = 48.dp,
                     )
-                    Column(Modifier.width(195.dp)) {
-                        Text(
-                            text = appDisplayName(state.displayName, state.source),
-                            color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MiuixTheme.textStyles.headline1.copy(
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 22.sp,
-                            ),
-                        )
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = appDisplayName(state.displayName, state.source),
+                                modifier = Modifier.weight(1f, fill = false),
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MiuixTheme.textStyles.headline1.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 22.sp,
+                                ),
+                            )
+                            if (!sourceLabelTag.isNullOrBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                // 来源标签自己限宽+省略，绝不把应用名挤掉
+                                SourceTag(
+                                    text = sourceLabelTag,
+                                    modifier = Modifier.widthIn(max = 96.dp),
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = stringResource(Res.string.version_transition_label),
@@ -442,11 +488,16 @@ private fun DownloadingAppRow(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                             Text(
-                                text = stringResource(
-                                    Res.string.version_transition,
-                                    state.installedVersionName.ifBlank { "-" },
-                                    state.versionName.ifBlank { "-" },
-                                ),
+                                text = if (state.installedVersionName.isBlank()) {
+                                    // 全新下载：没有旧版本可对比，直接显示要下载的版本
+                                    state.versionName.ifBlank { "-" }
+                                } else {
+                                    stringResource(
+                                        Res.string.version_transition,
+                                        state.installedVersionName,
+                                        state.versionName.ifBlank { "-" },
+                                    )
+                                },
                                 modifier = Modifier.padding(start = 4.dp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -477,6 +528,9 @@ private fun DownloadingAppRow(
             }
             if (state.changeLog.isNotBlank()) {
                 var expanded by remember { mutableStateOf(false) }
+                // 只有单行显示被截断（内容比一行长）时才需要「展开」按钮，
+                // 一行放得下的更新日志不该出现一个点了也没变化的箭头
+                var overflows by remember(state.changeLog) { mutableStateOf(false) }
                 val changeLog = remember(state.changeLog) { state.changeLog.toPlainStoreText() }
                 // 与更新页同款：折叠态把换行压平成单行连续文字，首行不会只剩「近期更新:」这种小标题
                 val collapsedChangeLog = remember(changeLog) {
@@ -492,21 +546,26 @@ private fun DownloadingAppRow(
                             text = if (expanded) changeLog else collapsedChangeLog,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(end = 44.dp),
+                                .padding(end = if (overflows || expanded) 44.dp else 0.dp),
                             maxLines = if (expanded) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Clip,
+                            onTextLayout = { result ->
+                                if (!expanded) overflows = result.hasVisualOverflow || result.lineCount > 1
+                            },
                             color = MiuixTheme.colorScheme.onSurfaceSecondary,
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    Text(
-                        text = if (expanded) "收起" else stringResource(Res.string.expand_change_log),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .clickable(interactionSource = null, indication = null) { expanded = !expanded },
-                        color = MiuixTheme.colorScheme.primary,
-                        style = MiuixTheme.textStyles.body2,
-                    )
+                    if (overflows || expanded) {
+                        Text(
+                            text = if (expanded) "收起" else stringResource(Res.string.expand_change_log),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .clickable(interactionSource = null, indication = null) { expanded = !expanded },
+                            color = MiuixTheme.colorScheme.primary,
+                            style = MiuixTheme.textStyles.body2,
+                        )
+                    }
                 }
             }
         }
@@ -514,12 +573,7 @@ private fun DownloadingAppRow(
 }
 
 /** 大小行：与更新卡片的「大小」同款式。 */
-private fun downloadSizeText(state: DownloadState): String = when {
-    state.apkSize >= 1024L * 1024 * 1024 -> "${state.apkSize / (1024 * 1024 * 1024)}GB"
-    state.apkSize >= 1024L * 1024 -> "${state.apkSize / (1024 * 1024)}MB"
-    state.apkSize > 0L -> "${state.apkSize / 1024}KB"
-    else -> ""
-}
+private fun downloadSizeText(state: DownloadState): String = com.app.market.ui.util.formatSize(state.apkSize)
 
 private val PhaseRank = mapOf(
     DownloadPhase.DOWNLOADING to 0,

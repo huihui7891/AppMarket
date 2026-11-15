@@ -24,6 +24,18 @@ interface InstallerPreferencesRepository {
     suspend fun downloadConnections(): Int
     suspend fun setDownloadConnections(connections: Int)
 
+    /** 动态分段：分片完成后把最大的剩余分片对半劈开，交给空闲连接（AB Download Manager 同名选项）。 */
+    suspend fun dynamicPartCreationEnabled(): Boolean
+    suspend fun setDynamicPartCreationEnabled(enabled: Boolean)
+
+    /** 最小分片大小（字节）：低于它就停止继续劈分。 */
+    suspend fun minPartSizeBytes(): Long
+    suspend fun setMinPartSizeBytes(size: Long)
+
+    /** 单个分片的最大重试次数。 */
+    suspend fun partMaxRetries(): Int
+    suspend fun setPartMaxRetries(count: Int)
+
     /** 同时下载的任务数量上限；超出的任务排队等待。 */
     suspend fun concurrentDownloads(): Int
     suspend fun setConcurrentDownloads(count: Int)

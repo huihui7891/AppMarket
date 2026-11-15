@@ -7,6 +7,8 @@ import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.appSourceLabelBackground
 import com.app.market.ui.util.appSourceLabelBrush
 import com.app.market.ui.util.toPlainStoreText
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -27,6 +29,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +95,10 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.Recent
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -333,6 +351,89 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 private const val CollapsedChangeLogMaxLines = 1
 
 @Composable
+private fun LsposedModuleRow(
+    app: MarketAppInfo,
+    actionKind: AppActionKind,
+    modifier: Modifier = Modifier,
+    onOpenDetail: () -> Unit,
+) {
+    // 仓库列表对齐 LSPosed Manager：去掉图标，只要 标题 / 包名 / 简介 / 星标数 / 需更新 / 更新时间
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onOpenDetail,
+        onLongPress = null,
+        showIndication = true,
+        insideMargin = PaddingValues(all = 16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = app.displayName,
+                style = MiuixTheme.textStyles.headline1,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = app.packageName,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (app.summaryText.isNotBlank()) {
+                Text(
+                    text = app.summaryText,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = MiuixIcons.Favorites,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = app.downloadCount.toString(),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                if (actionKind == AppActionKind.UPDATE) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "需要更新",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MiuixTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = MiuixIcons.Recent,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = app.releaseTimeText,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun AppRow(
     app: MarketAppInfo,
     modifier: Modifier = Modifier,
@@ -353,6 +454,17 @@ fun AppRow(
     initialChangeLogExpanded: Boolean = false,
     grouped: Boolean = false,
 ) {
+    // LSPosed 是「模块仓库」，卡片信息跟应用商店不一样：
+    // 标题 / 包名 / 简介 / 星标数 / 是否可更新 / 更新时间（对齐 LSPosed Manager 的仓库列表）
+    if (app.source == AppSource.LSPOSED) {
+        LsposedModuleRow(
+            app = app,
+            actionKind = actionKind,
+            modifier = modifier,
+            onOpenDetail = onOpenDetail,
+        )
+        return
+    }
     val hasMenu = onIgnoreOnce != null && onIgnorePermanent != null
     val showMenu = remember { mutableStateOf(false) }
     var menuMounted by remember { mutableStateOf(false) }
@@ -371,17 +483,19 @@ fun AppRow(
     val versionSizeText = remember(app) { appVersionSizeText(app) }
     val spSize = with(LocalDensity.current) { 1.sp.toDp() }
     val content: @Composable () -> Unit = {
+        var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
         Box(
-            modifier = if (showUpdateLog && !changeLogExpanded) {
+            modifier = (if (showUpdateLog && !changeLogExpanded) {
                 Modifier.height(58 * spSize)
             } else {
                 Modifier
-            },
+            }).onGloballyPositioned { menuAnchorBounds = it.boundsInWindow() },
         ) {
             if (hasMenu && menuMounted) {
                 IgnoreUpdateMenu(
                     show = showMenu.value,
                     onDismiss = { showMenu.value = false },
+                    anchorBounds = menuAnchorBounds,
                     onIgnoreOnce = {
                         showMenu.value = false
                         onIgnoreOnce.invoke()
@@ -747,35 +861,73 @@ private fun appVersionSizeText(app: MarketAppInfo) = buildAnnotatedString {
     }
 }
 
+/** OS4 玻璃下拉菜单壳：窗口级承载（无全局变灰蒙层）+ GlassDropdownPopup 弹出动画。 */
+@Composable
+internal fun AppGlassDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    anchorBounds: Rect,
+    items: List<Pair<String, () -> Unit>>,
+) {
+    val mounted = remember { mutableStateOf(false) }
+    val anchor = rememberGlassPopupAnchor()
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            mounted.value = true
+        } else if (mounted.value) {
+            delay(700)
+            mounted.value = false
+        }
+    }
+    if (mounted.value) {
+        MiuixPopupUtils.PopupLayout(
+            visible = mounted,
+            enableWindowDim = false,
+            enableBackHandler = true,
+            enterTransition = EnterTransition.None,
+            exitTransition = ExitTransition.None,
+            renderInRootScaffold = false,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                GlassDropdownPopup(
+                    show = expanded,
+                    onDismissRequest = onDismissRequest,
+                    anchorBounds = anchorBounds,
+                    backdrop = null,
+                    anchor = anchor,
+                ) {
+                    items.forEachIndexed { index, (text, action) ->
+                        GlassPopupItem(
+                            text = text,
+                            onClick = {
+                                onDismissRequest()
+                                action()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun IgnoreUpdateMenu(
     show: Boolean,
     onDismiss: () -> Unit,
     onIgnoreOnce: () -> Unit,
     onIgnorePermanent: () -> Unit,
+    anchorBounds: Rect,
 ) {
     val onceText = stringResource(Res.string.ignore_once)
     val permanentText = stringResource(Res.string.ignore_permanent)
-    OverlayListPopup(
-        show = show,
-        alignment = PopupPositionProvider.Align.End,
+    AppGlassDropdownMenu(
+        expanded = show,
         onDismissRequest = onDismiss,
-    ) {
-        ListPopupColumn {
-            DropdownImpl(
-                text = onceText,
-                optionSize = 2,
-                isSelected = false,
-                index = 0,
-                onSelectedIndexChange = { onIgnoreOnce() },
-            )
-            DropdownImpl(
-                text = permanentText,
-                optionSize = 2,
-                isSelected = false,
-                index = 1,
-                onSelectedIndexChange = { onIgnorePermanent() },
-            )
-        }
-    }
+        anchorBounds = anchorBounds,
+        items = listOf(
+            onceText to onIgnoreOnce,
+            permanentText to onIgnorePermanent,
+        ),
+    )
 }

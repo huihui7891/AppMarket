@@ -456,9 +456,13 @@ internal class AndroidDownloadDataSource(
                 } else {
                     null
                 }
+                // 速度必须用「单调递增的完成字节」算：写安装会话阶段会从 0 重新累计，
+                // 用原始 event.completed 会让采样窗口里出现大幅回退/跳变，算出「一开始很快然后特别慢」的假速度。
                 val speed = speedMeters.getOrPut(original.taskKey) { SpeedMeter() }
-                    .onProgress(event.completed, System.nanoTime())
+                    .onProgress(effCompleted, System.nanoTime())
                 val current = mutableTaskStates.value[original.taskKey] ?: original.toDownloadState()
+                // 拿不到应用大小时用下载接口回传的 Content-Length 补上（列表缓存缺失的兜底）
+                val resolvedSize = current.apkSize.takeIf { it > 0L } ?: event.total
                 // 安装器在解压/校验阶段仍会抛 Progress 事件，此时 percent 从 100 掉回小值，
                 // 造成「进度满后回退再增长」的观感。一旦到过 100% 就锁住，不再回退。
                 val reachedFull = (current.progress ?: 0f) >= 100f
@@ -473,10 +477,11 @@ internal class AndroidDownloadDataSource(
                 }
                 val keepPhase = reachedFull && current.phase != DownloadPhase.DOWNLOADING
                 val nextPhase = if (keepPhase) current.phase else DownloadPhase.DOWNLOADING
-                if (current.progress != nextPercent ||
-                    current.phase != nextPhase ||
-                    current.speedBps != speed
-                ) {
+                        if (current.progress != nextPercent ||
+                            current.phase != nextPhase ||
+                            current.speedBps != speed ||
+                            current.apkSize != resolvedSize
+                        ) {
                     publishTransientState(
                         if (keepPhase) {
                             // 已满 100%：只刷新速度，phase/progress 保持不变
@@ -486,6 +491,7 @@ internal class AndroidDownloadDataSource(
                                 progress = nextPercent,
                                 phase = DownloadPhase.DOWNLOADING,
                                 speedBps = speed,
+                                apkSize = resolvedSize,
                             )
                         }
                     )
@@ -916,9 +922,12 @@ private class SpeedMeter {
     @Synchronized
     fun onProgress(completed: Long, nowNanos: Long): Long {
         val last = samples.lastOrNull()
+        // 完成字节取单调峰值：下层偶尔会把计数回退（降级为全量、写会话阶段重计），
+        // 直接用原始值会算出远超实际带宽的假速度
+        val monotonic = maxOf(completed, last?.first ?: 0L)
         // 样本间隔过小则丢弃，避免并发分片回调在毫秒级间隔里制造尖峰
         if (last == null || nowNanos - last.second >= MIN_SAMPLE_INTERVAL_NANOS) {
-            samples.addLast(completed to nowNanos)
+            samples.addLast(monotonic to nowNanos)
             val cutoff = nowNanos - WINDOW_NANOS
             while (samples.size > 2 && samples.first().second < cutoff) {
                 samples.removeFirst()
@@ -926,12 +935,13 @@ private class SpeedMeter {
         }
         val first = samples.firstOrNull()
         val newest = samples.lastOrNull()
-        val windowBps = if (first != null && newest != null && newest != first) {
+        // 窗口跨度不足 1 秒时不发布：刚起步那一两个样本间隔极短，算出来的瞬时值是几十倍的假峰值
+        val windowBps = if (first != null && newest != null && newest.second - first.second >= MIN_WINDOW_NANOS) {
             val dt = newest.second - first.second
             val delta = newest.first - first.first
             if (dt > 0L && delta > 0L) delta * 1_000_000_000L / dt else 0L
         } else {
-            0L
+            lastPublishedBps
         }
         // 显示值每秒最多发布一次
         if (nowNanos - lastPublishedAtNanos >= PUBLISH_INTERVAL_NANOS) {
@@ -946,6 +956,8 @@ private class SpeedMeter {
         const val WINDOW_NANOS = 5_000_000_000L
         /** 样本最小间隔 200 毫秒。 */
         const val MIN_SAMPLE_INTERVAL_NANOS = 200_000_000L
+        /** 计算速度所需的最小窗口跨度：不足 1 秒不发布，避免起步尖峰。 */
+        const val MIN_WINDOW_NANOS = 1_000_000_000L
         const val PUBLISH_INTERVAL_NANOS = 1_000_000_000L
     }
 }

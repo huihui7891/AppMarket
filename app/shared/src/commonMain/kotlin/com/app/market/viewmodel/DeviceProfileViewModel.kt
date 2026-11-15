@@ -31,6 +31,8 @@ class DeviceProfileViewModel(
     val googleGsfId = androidx.compose.runtime.mutableStateOf("")
     /** 云端获取进行中（期间禁止重复点击）。 */
     val googleGsfIdLoading = androidx.compose.runtime.mutableStateOf(false)
+    /** 云端获取失败的可见原因（空=没失败）。 */
+    val googleGsfIdError = androidx.compose.runtime.mutableStateOf("")
     init {
         refreshGoogleGsfId()
     }
@@ -53,9 +55,25 @@ class DeviceProfileViewModel(
         if (googleGsfIdLoading.value) return
         googleGsfIdLoading.value = true
         viewModelScope.launch {
+            googleGsfIdError.value = ""
             try {
                 googleRepo.resetGoogleIdentity()
                 refreshGoogleGsfId()
+                if (googleGsfId.value.isBlank()) {
+                    googleGsfIdError.value = "云端没有返回设备 ID，请检查代理是否可用后重试"
+                }
+            } catch (e: Throwable) {
+                // 鉴权分发器（auroraoss）走网络：代理没开/被墙时连接会直接失败，
+                // 之前异常直接抛出 → 界面只看到一直空着，用户完全不知道发生了什么
+                val raw = e.message.orEmpty()
+                googleGsfIdError.value = when {
+                    raw.contains("127.0.0.1") || raw.contains("Failed to connect", true) ||
+                        raw.contains("refused", true) ->
+                        "无法连接本机代理（$raw）：请到「设置 → 代理」确认内核已启动"
+                    raw.contains("鉴权", true) || raw.contains("auth", true) ->
+                        "Google 鉴权服务不可用：$raw"
+                    else -> "获取失败：${raw.ifBlank { e::class.simpleName ?: "未知错误" }}"
+                }
             } finally {
                 googleGsfIdLoading.value = false
             }
@@ -64,6 +82,11 @@ class DeviceProfileViewModel(
 
     /** Google Play 设备信息来源：false=预置信息（Pixel 9a 指纹），true=从设备获取（本机 Build）。 */
     val googleDeviceSource = updatePrefs.googleDeviceSource
+    /** Google Play 商店地区：`auto` 跟随出口 IP，其余为两位国家码。 */
+    val googleRegion = updatePrefs.googleRegion
+    fun setGoogleRegion(value: String) {
+        viewModelScope.launch { updatePrefs.setGoogleRegion(value) }
+    }
     fun setGoogleDeviceSource(value: Boolean) {
         viewModelScope.launch { updatePrefs.setGoogleDeviceSource(value) }
     }

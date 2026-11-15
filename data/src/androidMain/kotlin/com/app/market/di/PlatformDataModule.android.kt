@@ -19,6 +19,7 @@ import com.app.market.data.install.backend.InstallerBackendSelector
 import com.app.market.data.install.backend.PrivilegedPackageInstallerFactory
 import com.app.market.data.install.backend.RootInstallerBackend
 import com.app.market.data.install.backend.ShizukuInstallerBackend
+import com.app.market.data.install.backend.DhizukuInstallerBackend
 import com.app.market.data.install.backend.StandardInstallerBackend
 import com.app.market.data.install.backend.root.RootBinderBridge
 import com.app.market.data.install.network.ArtifactSourceReader
@@ -85,7 +86,7 @@ internal actual val platformDataModule: Module = module {
     }
     // 内置 Clash 内核：延迟取 client，避免与全局 client 形成依赖环
     single<com.app.market.domain.repository.ClashCoreController> {
-        com.app.market.data.clash.AndroidClashCoreController(get(), { get() })
+        com.app.market.data.clash.AndroidAnyTlsProxyController(get(), { get() })
     }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::AndroidThemePlatformPreferences) { bind<ThemePlatformPreferences>() }
@@ -115,6 +116,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::StandardInstallerBackend)
     singleOf(::RootInstallerBackend)
     singleOf(::ShizukuInstallerBackend)
+    singleOf(::DhizukuInstallerBackend)
     singleOf(::InstallerBackendSelector)
     singleOf(::ThirdPartyInstallEngine)
     singleOf(::AndroidInstallRepositoryImpl) { bind<InstallRepository>() }

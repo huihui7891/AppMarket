@@ -13,6 +13,7 @@ import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.ThemeSettingsViewModel
 import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdateHistoryViewModel
+import com.app.market.viewmodel.InstallHistoryViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -21,6 +22,7 @@ val viewModelModule = module {
     viewModelOf(::UpdatesViewModel)
     viewModelOf(::ThemeSettingsViewModel)
     viewModelOf(::UpdateHistoryViewModel)
+    viewModelOf(::InstallHistoryViewModel)
     viewModelOf(::SearchViewModel)
     viewModelOf(::SavedPackagesViewModel)
     viewModelOf(::DownloadingAppsViewModel)

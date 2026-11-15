@@ -3,6 +3,7 @@ package com.app.market.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.app.market.domain.model.theme.DownloadSourceBadge
 import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.model.theme.ThemeColorSource
 import com.app.market.domain.model.theme.ThemeColorSpec
@@ -28,6 +29,7 @@ data class ThemeSettingsUiState(
     val paletteStyle: ThemePaletteStyle = ThemePaletteStyle.TONAL_SPOT,
     val colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2021,
     val amoledDark: Boolean = false,
+    val downloadSourceBadge: DownloadSourceBadge = DownloadSourceBadge.BRAND,
 )
 
 class ThemeSettingsViewModel(
@@ -80,8 +82,10 @@ class ThemeSettingsViewModel(
         baseState,
         colorState,
         preferences.amoledDark,
-    ) { base, color, amoled ->
+        preferences.downloadSourceBadge,
+    ) { base, color, amoled, badge ->
         base.copy(
+            downloadSourceBadge = badge,
             colorMode = color.colorMode,
             colorSource = color.colorSource,
             seedColor = color.seedColor,
@@ -105,6 +109,8 @@ class ThemeSettingsViewModel(
     fun setPaletteStyle(value: ThemePaletteStyle) = persist { preferences.setPaletteStyle(value) }
     fun setColorSpec(value: ThemeColorSpec) = persist { preferences.setColorSpec(value) }
     fun setAmoledDark(value: Boolean) = persist { preferences.setAmoledDark(value) }
+    fun setDownloadSourceBadge(value: DownloadSourceBadge) =
+        persist { preferences.setDownloadSourceBadge(value) }
 
     private fun persist(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

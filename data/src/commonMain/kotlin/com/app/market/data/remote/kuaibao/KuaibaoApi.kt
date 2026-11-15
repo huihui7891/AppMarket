@@ -123,6 +123,34 @@ internal class KuaibaoApi(
         return com.app.market.domain.model.today.TodayFeedPage(items, false)
     }
 
+    /**
+     * 好游快爆的「今日推荐」条目 rId 就是站内应用 id，站点并没有对应的图文文章。
+     * 之前复用了小米的 todayArticle(rId)，拿数字 id 去查不到任何内容，前台就显示「暂无图文内容」。
+     * 这里直接用应用详情页拼出卡片内容（标题 + 图标 + 游戏介绍）。
+     */
+    suspend fun article(rId: String): com.app.market.domain.model.today.TodayArticle {
+        val appId = rId.trim().toLongOrNull()
+            ?: throw MarketException("好游快爆推荐参数无效")
+        val detail = appDetail(appId)
+        val body = detail.introduction.ifBlank { detail.brief }.trim()
+        val richText = body.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+        return com.app.market.domain.model.today.TodayArticle(
+            rId = rId,
+            title = detail.app.displayName,
+            awardName = "好游快爆推荐",
+            headerImage = detail.app.icon,
+            headerImagePreview = detail.app.icon,
+            richTextHtml = richText,
+            app = detail.app,
+            apps = listOf(detail.app),
+            showTitleLabel = false,
+            showCoverText = false,
+        )
+    }
+
     suspend fun appDetail(appId: Long): AppDetail {
         if (appId <= 0L) throw MarketException("好游快爆缺少站内应用 id")
         return coroutineScope {

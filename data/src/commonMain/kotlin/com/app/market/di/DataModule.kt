@@ -81,6 +81,7 @@ import com.app.market.data.store.SearchHistoryRepositoryImpl
 import com.app.market.data.store.ThemePreferencesRepositoryImpl
 import com.app.market.data.store.ProxySettingsRepositoryImpl
 import com.app.market.data.store.UpdateHistoryRepositoryImpl
+import com.app.market.data.store.InstallHistoryRepositoryImpl
 import com.app.market.data.store.UpdatePreferencesRepositoryImpl
 import com.app.market.domain.repository.AccountRepository
 import com.app.market.domain.repository.DownloadRepository
@@ -100,6 +101,7 @@ import com.app.market.domain.repository.SearchHistoryRepository
 import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.domain.repository.TodayRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
+import com.app.market.domain.repository.InstallHistoryRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.domain.repository.VivoRepository
 import com.app.market.domain.repository.WandoujiaRepository
@@ -132,6 +134,7 @@ private val commonDataModule = module {
     }
     singleOf(::SearchHistoryRepositoryImpl) { bind<SearchHistoryRepository>() }
     singleOf(::UpdateHistoryRepositoryImpl) { bind<UpdateHistoryRepository>() }
+    singleOf(::InstallHistoryRepositoryImpl) { bind<InstallHistoryRepository>() }
 
     singleOf(::AnonymousAccountRepositoryImpl) { bind<AccountRepository>() }
     singleOf(::UpdateInfoCache)

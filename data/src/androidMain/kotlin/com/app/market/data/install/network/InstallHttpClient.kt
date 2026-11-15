@@ -7,7 +7,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
-import com.app.market.data.platform.marketProxySelector
+import com.app.market.data.proxy.TunnelDns
+import com.app.market.data.proxy.TunnelSocketFactory
 import com.app.market.domain.repository.ProxySettingsRepository
 
 internal class InstallHttpClient(private val proxySettings: ProxySettingsRepository) {
@@ -31,8 +32,9 @@ internal class InstallHttpClient(private val proxySettings: ProxySettingsReposit
         }
         engine {
             config {
-                // 下载与 API 共用同一套代理规则；不配这行就会「搜索/检查更新走代理、下载直连」
-                proxySelector(marketProxySelector(proxySettings))
+                // 下载与 API 共用同一套代理规则（AnyTLS 隧道，无本地端口）
+                dns(TunnelDns(proxySettings))
+                socketFactory(TunnelSocketFactory(proxySettings))
             }
         }
     }

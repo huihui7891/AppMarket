@@ -1,6 +1,39 @@
 package com.app.market.ui.screen
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import com.app.market.resources.only_uninstalled
+import top.yukonga.miuix.kmp.basic.Switch
+import androidx.compose.foundation.layout.widthIn
+import com.app.market.resources.nav_ranking
+import com.app.market.resources.nav_games_bang
+import com.app.market.resources.nav_apps_bang
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,6 +53,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppCategory
@@ -29,6 +63,10 @@ import com.app.market.domain.model.market.GameRanking
 import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.resources.Res
+import com.app.market.resources.pull_refresh_done
+import com.app.market.resources.pull_refresh_pull
+import com.app.market.resources.pull_refresh_refreshing
+import com.app.market.resources.pull_refresh_release
 import com.app.market.resources.game_category_all
 import com.app.market.resources.game_category_strategy
 import com.app.market.resources.game_category_action
@@ -52,6 +90,7 @@ import com.app.market.resources.nav_games
 import com.app.market.resources.no_results
 import com.app.market.resources.open
 import com.app.market.resources.reserve
+import com.app.market.resources.ranking_free
 import com.app.market.resources.ranking_hot
 import com.app.market.resources.ranking_new
 import com.app.market.resources.ranking_sell
@@ -70,6 +109,7 @@ import com.app.market.viewmodel.of
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
@@ -78,6 +118,30 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
+/**
+ * 榜单页：游戏与应用合并成一个页签，页内用「游戏榜 / 软件榜」切换。
+ * 内部复用 [CategoryTab] 的完整链路（来源下拉、子分类、分页、下拉刷新）。
+ */
+@Composable
+fun RankingTab(
+    viewModel: CategoryViewModel,
+    bottomPadding: Dp,
+    onOpenDetail: (MarketAppInfo) -> Unit,
+    isCurrentPage: Boolean = true,
+) {
+    var category by rememberSaveable { mutableStateOf(AppCategory.GAMES) }
+    CategoryTab(
+        category = category,
+        viewModel = viewModel,
+        bottomPadding = bottomPadding,
+        onOpenDetail = onOpenDetail,
+        isCurrentPage = isCurrentPage,
+        showCategoryToggle = true,
+        onSelectCategory = { category = it },
+        titleOverride = Res.string.nav_ranking,
+    )
+}
+
 @Composable
 fun CategoryTab(
     category: AppCategory,
@@ -85,6 +149,10 @@ fun CategoryTab(
     bottomPadding: Dp,
     onOpenDetail: (MarketAppInfo) -> Unit,
     isCurrentPage: Boolean = true,
+    /** 是否在列表顶部显示「游戏榜 / 软件榜」切换（榜单页用）。 */
+    showCategoryToggle: Boolean = false,
+    onSelectCategory: ((AppCategory) -> Unit)? = null,
+    titleOverride: StringResource? = null,
 ) {
     val sections by viewModel.sectionStates.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
@@ -94,7 +162,29 @@ fun CategoryTab(
     /** 本页使用的来源，下拉的选中项以此为准。 */
     val pageSource = if (category == AppCategory.GAMES) gameCategorySource else appCategorySource
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
-    val state = sections.of(category, selection)
+    // 切来源后旧来源的列表不能继续显示（key 里带 source，取不到就是空状态 → 走加载动画）
+    val state = sections.of(category, selection, pageSource)
+    // 切换游戏榜/软件榜或子分类时，新选择的结果还没到，列表会瞬间变空 → 整页白屏。
+    // 这里保留上一份结果继续显示，新数据到了再替换（只在首次进入、真的没有内容时才显示全屏 loading）。
+    val itemsKey = pageSource.name + "|" + category.name + "|" + selection.hashCode()
+    var lastItemsByKey by remember {
+        mutableStateOf<Map<String, List<com.app.market.ui.model.SearchResultItem>>>(emptyMap())
+    }
+    if (state.items.isNotEmpty()) {
+        lastItemsByKey = lastItemsByKey + (itemsKey to state.items)
+    }
+    val lastItems = lastItemsByKey[itemsKey].orEmpty()
+    // 只显示未安装：默认关闭，打开后把本机已安装（同版或更高版）的条目过滤掉
+    var onlyUninstalled by rememberSaveable { mutableStateOf(false) }
+    val sectionReady = viewModel.hasSection(category)
+    // 首次切到某分类时还没有 section 状态，此时若直接用 state.items（空）会白一下；
+    // 沿用上一份列表直到新数据到达。
+    val rawItems = if (!sectionReady || (state.loading && state.items.isEmpty())) lastItems else state.items
+    val displayItems = if (onlyUninstalled) {
+        rawItems.filter { it.app.installedVersionCode <= 0L }
+    } else {
+        rawItems
+    }
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
     val dynamicOptions = pageSource == AppSource.OPPO
@@ -124,28 +214,157 @@ fun CategoryTab(
     val reserveText = stringResource(Res.string.reserve)
     val noResults = stringResource(Res.string.no_results)
     val retryText = stringResource(Res.string.retry)
-    val title = stringResource(if (category == AppCategory.GAMES) Res.string.nav_games else Res.string.nav_apps)
+    val title = stringResource(
+        titleOverride ?: if (category == AppCategory.GAMES) Res.string.nav_games else Res.string.nav_apps,
+    )
 
     MainTabScaffold(title = title) { topPadding, backdropModifier, scrollBehavior ->
         val contentPadding = PaddingValues(
             start = 12.dp,
             end = 12.dp,
-            top = topPadding + PageVerticalPadding,
+            top = PageVerticalPadding,
             bottom = bottomPadding + PageVerticalPadding,
         )
-        Crossfade(
-            targetState = (state.loading && state.items.isEmpty()) || (waitingForOptions && state.errorMessage.isEmpty()),
-            modifier = Modifier.fillMaxSize().then(backdropModifier),
-            label = "category",
-        ) { fullScreenLoading ->
-            if (fullScreenLoading) {
-                LoadingBox(Modifier.fillMaxSize().padding(contentPadding))
+        // 页签 + 来源快捷切换固定在标题下方，滚动列表时不会跟着滚走
+        Column(Modifier.fillMaxSize().then(backdropModifier)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = topPadding + 2.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // ① 来源快捷切换独占一行（原来和页签挤在一行，页签被压窄）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiuixDropdown(
+                    items = AppSource.CategorySourceOptions.map { appSourceLabel(it) },
+                    selectedIndex = AppSource.CategorySourceOptions.indexOf(pageSource).coerceAtLeast(0),
+                    onSelectedIndexChange = { index ->
+                        viewModel.setSource(category, AppSource.CategorySourceOptions[index])
+                    },
+                )
+            }
+            // ② 游戏榜 / 软件榜移到切换按钮下面；「只显示未安装」放在软件榜右边
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (showCategoryToggle && onSelectCategory != null) {
+                    if (pageSource == AppSource.GOOGLE) {
+                        // Play 网页只给一份 Top 免费榜（游戏/应用不分开），两个页签没有意义
+                        RankingSingleTab(label = stringResource(Res.string.ranking_free))
+                    } else {
+                        RankingCategoryToggle(
+                            selected = category,
+                            onSelect = onSelectCategory,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(Res.string.only_uninstalled),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Switch(
+                            checked = onlyUninstalled,
+                            onCheckedChange = { onlyUninstalled = it },
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+            }
+            // 子分类/榜单 chips 固定在页签下方：原来放在 LazyColumn 里，
+            // 切页签时整块被 Crossfade 重建，视觉上就是「标签闪一下」。
+            if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
+                SelectionChips(
+                    items = AppSubCategory.entries,
+                    selected = selection.appSubCategory,
+                    label = { stringResource(it.labelRes) },
+                    onSelect = viewModel::selectSubCategory,
+                )
+            }
+            if (dynamicOptions && optionList.isNotEmpty()) {
+                val selectedId = if (category == AppCategory.APPS) selection.appOption else selection.gameOption
+                SelectionChips(
+                    items = optionList,
+                    selected = optionList.firstOrNull { it.id == selectedId } ?: optionList.first(),
+                    label = { it.name },
+                    onSelect = { viewModel.selectOption(category, it.id) },
+                )
+            }
+            if (category == AppCategory.GAMES && pageSource == AppSource.TAPTAP) {
+                SelectionChips(
+                    items = GameRanking.entries,
+                    selected = selection.gameRanking,
+                    label = { stringResource(it.labelRes) },
+                    onSelect = viewModel::selectGameRanking,
+                )
+            }
+            if (category == AppCategory.GAMES && pageSource == AppSource.XIAOMI) {
+                SelectionChips(
+                    items = GameSubCategory.entries,
+                    selected = selection.gameSubCategory,
+                    label = { stringResource(it.labelRes) },
+                    onSelect = viewModel::selectGameSubCategory,
+                )
+            }
+        }
+        val loadingSection = state.items.isEmpty() && lastItems.isEmpty() && (state.loading || !sectionReady)
+        val showLoading = loadingSection || (waitingForOptions && state.errorMessage.isEmpty())
+        val contentKey = if (showLoading) "loading-${category.name}" else "list-${category.name}-${selection.hashCode()}"
+        // 与底栏完全同款的切换动画：整块内容横向滑动，弹簧曲线用 miuix 的 folmeSpring
+        val pageSpec = folmeSpring<IntOffset>(damping = 1f, response = 0.3f)
+        val sectionIndex = when (category) {
+            AppCategory.GAMES -> when {
+                pageSource == AppSource.TAPTAP -> selection.gameRanking.ordinal
+                selection.gameOption != null -> optionList.indexOfFirst { it.id == selection.gameOption }.coerceAtLeast(0) + 100
+                else -> selection.gameSubCategory.ordinal + 100
+            }
+
+            AppCategory.APPS -> when {
+                selection.appOption != null -> optionList.indexOfFirst { it.id == selection.appOption }.coerceAtLeast(0) + 100
+                else -> selection.appSubCategory.ordinal
+            }
+        }
+        // 页签切换、分类切换都用同一套「整块横向滑动」动画（底栏同款）
+        AnimatedContent(
+            targetState = category to sectionIndex,
+            transitionSpec = {
+                val sameCategory = initialState.first == targetState.first
+                val forward = if (sameCategory) {
+                    targetState.second >= initialState.second
+                } else {
+                    targetState.first == AppCategory.APPS
+                }
+                (slideInHorizontally(pageSpec) { width -> if (forward) width else -width } +
+                    fadeIn(tween(120)))
+                    .togetherWith(
+                        slideOutHorizontally(pageSpec) { width -> if (forward) -width / 5 else width / 5 } +
+                            fadeOut(tween(120)),
+                    )
+            },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            label = contentKey,
+        ) { _ ->
+            if (showLoading) {
+                LoadingBox(Modifier.fillMaxSize().padding(PaddingValues(PageVerticalPadding)))
             } else {
                 PullToRefresh(
                     isRefreshing = state.loading && state.items.isNotEmpty(),
                     onRefresh = { viewModel.refresh(category) },
                     pullToRefreshState = pullToRefreshState,
-                    contentPadding = PaddingValues(top = topPadding),
+                    contentPadding = PaddingValues(),
+                    refreshTexts = listOf(
+                        stringResource(Res.string.pull_refresh_pull),
+                        stringResource(Res.string.pull_refresh_release),
+                        stringResource(Res.string.pull_refresh_refreshing),
+                        stringResource(Res.string.pull_refresh_done),
+                    ),
                 ) {
                     LazyColumn(
                         state = listState,
@@ -157,60 +376,6 @@ fun CategoryTab(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = contentPadding,
                     ) {
-                        // 来源选择下拉：与搜索页同款（MiuixDropdown），直接切换本页来源
-                        item(key = "source-dropdown") {
-                            val sourceOptions = AppSource.CategorySourceOptions
-                            MiuixDropdown(
-                                items = sourceOptions.map { appSourceLabel(it) },
-                                selectedIndex = sourceOptions.indexOf(pageSource).coerceAtLeast(0),
-                                onSelectedIndexChange = { index ->
-                                    viewModel.setSource(category, sourceOptions[index])
-                                },
-                            )
-                        }
-                        // 子分类取自小米分类体系；华为只有单一应用榜
-                        if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
-                            item(key = "sub-categories") {
-                                SelectionChips(
-                                    items = AppSubCategory.entries,
-                                    selected = selection.appSubCategory,
-                                    label = { stringResource(it.labelRes) },
-                                    onSelect = viewModel::selectSubCategory,
-                                )
-                            }
-                        }
-                        // 游戏：TapTap 提供榜单，小米提供细分类，华为只有单一游戏榜
-                    if (dynamicOptions && optionList.isNotEmpty()) {
-                        item(key = "options") {
-                            val selectedId = if (category == AppCategory.APPS) selection.appOption else selection.gameOption
-                            SelectionChips(
-                                items = optionList,
-                                selected = optionList.firstOrNull { it.id == selectedId } ?: optionList.first(),
-                                label = { it.name },
-                                onSelect = { viewModel.selectOption(category, it.id) },
-                            )
-                        }
-                    }
-                        if (category == AppCategory.GAMES && pageSource == AppSource.TAPTAP) {
-                            item(key = "rankings") {
-                                SelectionChips(
-                                    items = GameRanking.entries,
-                                    selected = selection.gameRanking,
-                                    label = { stringResource(it.labelRes) },
-                                    onSelect = viewModel::selectGameRanking,
-                                )
-                            }
-                        }
-                        if (category == AppCategory.GAMES && pageSource == AppSource.XIAOMI) {
-                            item(key = "game-sub-categories") {
-                                SelectionChips(
-                                    items = GameSubCategory.entries,
-                                    selected = selection.gameSubCategory,
-                                    label = { stringResource(it.labelRes) },
-                                    onSelect = viewModel::selectGameSubCategory,
-                                )
-                            }
-                        }
                         if (state.errorMessage.isNotEmpty()) {
                             item(key = "error") {
                                 Text(
@@ -226,7 +391,7 @@ fun CategoryTab(
                                         .clickable { viewModel.refresh(category) },
                                 )
                             }
-                        } else if (!state.loading && state.items.isEmpty()) {
+                        } else if (!state.loading && displayItems.isEmpty()) {
                             item(key = "empty") {
                                 Text(
                                     text = noResults,
@@ -235,15 +400,23 @@ fun CategoryTab(
                                 )
                             }
                         }
-                        items(state.items, key = { it.app.packageName }) { item ->
+                        itemsIndexed(displayItems, key = { _, it -> it.app.packageName }) { index, item ->
                             val app = item.app
                             val packageName = app.packageName
                             val downloadState by remember(packageName) {
                                 derivedStateOf { downloadStates.value[packageName] }
                             }
-                            AppRow(
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MiuixTheme.textStyles.headline1,
+                                    color = if (index < 3) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.width(28.dp),
+                                    textAlign = TextAlign.Center,
+                                )
+                                AppRow(
                                 app = app,
-                                modifier = Modifier,
+                                modifier = Modifier.weight(1f),
                                 actionText = when (item.actionKind) {
                                     AppActionKind.INSTALL -> installText
                                     AppActionKind.UPDATE -> updateText
@@ -257,7 +430,12 @@ fun CategoryTab(
                                 onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
-                            )
+                                )
+                            }
+                        }
+                        if (state.loading && displayItems.isNotEmpty()) {
+                            // 切了分类、新数据还没到时：列表先保留旧内容，顶部提示正在加载
+                            item(key = "loading-new-section") { LoadingBox() }
                         }
                         if (state.loadingMore) {
                             item(key = "loadmore") { LoadingBox() }
@@ -266,10 +444,71 @@ fun CategoryTab(
                 }
             }
         }
+        }
     }
 }
 
-// 不用横向滚动：Compose Desktop 的 horizontalScroll 不响应鼠标拖动，换行排布在桌面 / 手机都能看全所有分类
+/** 榜单页顶部的「游戏榜 / 软件榜」两个大号页签（截图同款：选中项下方一条指示条）。 */
+@Composable
+private fun RankingCategoryToggle(
+    selected: AppCategory,
+    onSelect: (AppCategory) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+    ) {
+        AppCategory.entries.forEach { category ->
+            val isSelected = category == selected
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(
+                        if (category == AppCategory.GAMES) Res.string.nav_games_bang else Res.string.nav_apps_bang,
+                    ),
+                    style = MiuixTheme.textStyles.headline1,
+                    color = if (isSelected) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier
+                        .clickable(interactionSource = null, indication = null) { onSelect(category) }
+                        .padding(vertical = 6.dp),
+                )
+                Box(
+                    Modifier
+                        .padding(top = 2.dp)
+                        .width(28.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (isSelected) MiuixTheme.colorScheme.primary else Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
+/** 只有一个榜单时的单个标签：样式与选中态一致，但不可点。 */
+@Composable
+private fun RankingSingleTab(label: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.headline1,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        Box(
+            Modifier
+                .padding(top = 2.dp)
+                .width(28.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MiuixTheme.colorScheme.primary),
+        )
+    }
+}
+
+// 分类按钮横向排列、可左右滑动（榜单页顶栏同款）
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SelectionChips(
@@ -279,10 +518,9 @@ private fun <T> SelectionChips(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier = modifier,
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items.forEach { item ->
             val isSelected = item == selected

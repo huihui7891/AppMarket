@@ -47,6 +47,7 @@ import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
 import com.app.market.ui.screen.UpdateHistoryScreen
+import com.app.market.ui.screen.InstallHistoryScreen
 import com.app.market.viewmodel.AppDetailViewModel
 import com.app.market.viewmodel.CategoryViewModel
 import com.app.market.viewmodel.DeviceProfileViewModel
@@ -60,6 +61,7 @@ import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.ThemeSettingsViewModel
 import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdateHistoryViewModel
+import com.app.market.viewmodel.InstallHistoryViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -236,6 +238,25 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
+            entry<Route.InstallHistory>(swipeDismiss = swipeBackDirection) {
+                val vm = koinViewModel<InstallHistoryViewModel>()
+                InstallHistoryScreen(
+                    viewModel = vm,
+                    onOpenDetail = {
+                        navigator.push(
+                            Route.AppDetail(
+                                it.appId,
+                                it.packageName,
+                                it.displayName,
+                                source = it.source
+                                    ?: updatesViewModel.updateSource.value
+                                    ?: AppSource.DefaultUpdateSource,
+                            )
+                        )
+                    },
+                    onBack = { navigator.pop() },
+                )
+            }
             entry<Route.UpdateHistory>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<UpdateHistoryViewModel>()
                 UpdateHistoryScreen(
@@ -311,6 +332,7 @@ fun AppNavigation(
                     onNavigateIgnored = { navigator.push(Route.IgnoredApps) },
                     onNavigateManualUpdate = { navigator.push(Route.ManualUpdate) },
                     onNavigateUpdateHistory = { navigator.push(Route.UpdateHistory) },
+                    onNavigateInstallHistory = { navigator.push(Route.InstallHistory) },
                     onNavigateSavedPackages = { navigator.push(Route.SavedPackages) },
                     onNavigateDownloadingApps = { navigator.push(Route.DownloadingApps) },
                     onNavigateInstaller = { navigator.push(Route.InstallerSettings) },

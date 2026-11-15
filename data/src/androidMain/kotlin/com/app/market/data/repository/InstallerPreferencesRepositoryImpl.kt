@@ -85,6 +85,37 @@ internal class InstallerPreferencesRepositoryImpl(
         )
     }
 
+    override suspend fun dynamicPartCreationEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.DynamicPartCreation)
+
+    override suspend fun setDynamicPartCreationEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DynamicPartCreation, enabled)
+    }
+
+    override suspend fun minPartSizeBytes(): Long =
+        preferences.read(InstallerPreferenceKeys.MinPartSize)
+            ?.toLongOrNull()?.coerceIn(MIN_PART_SIZE_RANGE)
+            ?: DEFAULT_MIN_PART_SIZE
+
+    override suspend fun setMinPartSizeBytes(size: Long) {
+        preferences.put(
+            InstallerPreferenceKeys.MinPartSize,
+            size.coerceIn(MIN_PART_SIZE_RANGE).toString(),
+        )
+    }
+
+    override suspend fun partMaxRetries(): Int =
+        preferences.read(InstallerPreferenceKeys.PartMaxRetries)
+            ?.toIntOrNull()?.coerceIn(PART_RETRIES_RANGE)
+            ?: DEFAULT_PART_MAX_RETRIES
+
+    override suspend fun setPartMaxRetries(count: Int) {
+        preferences.put(
+            InstallerPreferenceKeys.PartMaxRetries,
+            count.coerceIn(PART_RETRIES_RANGE).toString(),
+        )
+    }
+
     override suspend fun concurrentDownloads(): Int =
         preferences.read(InstallerPreferenceKeys.ConcurrentDownloads)
             ?.toIntOrNull()?.coerceIn(CONCURRENT_DOWNLOADS_RANGE)
@@ -136,6 +167,14 @@ internal class InstallerPreferencesRepositoryImpl(
         const val SYSTEM_APP_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
         val DOWNLOAD_CONNECTIONS_RANGE = 1..32
         const val DEFAULT_DOWNLOAD_CONNECTIONS = 8
+
+        /** 最小分片大小范围（256KB ~ 8MB），默认与 ab-dm 一致为 512KB。 */
+        val MIN_PART_SIZE_RANGE = (256L * 1024)..(8L * 1024 * 1024)
+        const val DEFAULT_MIN_PART_SIZE = 512L * 1024
+
+        /** 分片重试次数范围，默认与 ab-dm 的 PART_MAX_TRIES 一致为 10。 */
+        val PART_RETRIES_RANGE = 1..20
+        const val DEFAULT_PART_MAX_RETRIES = 10
         val CONCURRENT_DOWNLOADS_RANGE = 1..8
         const val DEFAULT_CONCURRENT_DOWNLOADS = 3
 }

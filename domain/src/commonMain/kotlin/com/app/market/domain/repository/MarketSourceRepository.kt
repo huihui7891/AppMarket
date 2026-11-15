@@ -10,6 +10,7 @@ import com.app.market.domain.model.market.CategoryOption
 import com.app.market.domain.model.market.GameRanking
 import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.market.ModuleAsset
 import com.app.market.domain.model.market.SearchPage
 import com.app.market.domain.model.today.TodayArticle
 import com.app.market.domain.model.today.TodayFeedPage
@@ -27,6 +28,14 @@ import kotlinx.coroutines.flow.Flow
 interface MarketSourceRepository {
     /** LSPosed 模块的 README 首图图标（搜索列表懒加载用）；其他来源返回 null。 */
     suspend fun lsposedIcon(packageName: String): String? = null
+
+    /** 本地已安装应用的图标（`file://` URL）：LSPosed 模块仓库接口不带图标，直接用设备上的。 */
+    suspend fun installedIcon(packageName: String): String? = null
+    /** 本地已安装应用的用户可见名称；未安装或平台不支持时返回 null。 */
+    suspend fun installedLabel(packageName: String): String? = null
+
+    /** README 里引用的文档原文（README_EN.md 等），供应用内查看。 */
+    suspend fun docText(url: String): String? = null
     suspend fun search(source: AppSource, keyword: String, page: Int = 0): SearchPage
 
     suspend fun categoryApps(
@@ -52,7 +61,22 @@ interface MarketSourceRepository {
 
     suspend fun sameDeveloperApps(source: AppSource, app: MarketAppInfo): List<MarketAppInfo>
 
-    suspend fun downloadMeta(source: AppSource, app: MarketAppInfo, keyword: String = app.displayName): DownloadMeta
+    suspend fun downloadMeta(
+        source: AppSource,
+        app: MarketAppInfo,
+        keyword: String = app.displayName,
+        /** LSPosed 等「一个版本多份附件」的来源：指定要下的附件名（null=自动挑最合适的一份）。 */
+        assetName: String? = null,
+    ): DownloadMeta
+
+    /** 一版多附件来源（目前只有 LSPosed）的附件列表；其余来源返回空表。 */
+    suspend fun moduleAssets(source: AppSource, app: MarketAppInfo): List<ModuleAsset> = emptyList()
+
+    /** LSPosed 模块的历史发布记录（新到旧）；其它来源为空。 */
+    suspend fun moduleReleases(
+        source: AppSource,
+        app: MarketAppInfo,
+    ): List<com.app.market.domain.model.market.ModuleRelease> = emptyList()
 
     suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta
 

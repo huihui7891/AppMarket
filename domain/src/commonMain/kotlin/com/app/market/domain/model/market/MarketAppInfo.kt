@@ -28,6 +28,10 @@ data class MarketAppInfo(
     val source: AppSource = AppSource.XIAOMI,
     val category: String = "",
     val downloadCount: Long = 0L,
+    /** 列表用的简介（LSPosed 模块仓库的 summary）。 */
+    val summaryText: String = "",
+    /** 列表用的更新时间文本，如「3天前」。 */
+    val releaseTimeText: String = "",
 )
 
 fun MarketAppInfo.hasInstalledSplits(): Boolean =

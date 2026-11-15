@@ -91,7 +91,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import com.app.market.ui.component.AppSpinnerPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -344,6 +345,15 @@ private fun GoogleIdentityPage(
                             )
                         }
                     }
+                    val gsfError = viewModel.googleGsfIdError.value
+                    if (gsfError.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = gsfError,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onErrorContainer,
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "身份 ID 是 Google Play 识别设备的编号，决定能看到哪些应用",
@@ -417,7 +427,7 @@ private fun DeviceProfileSourcePage(
                     source == ProfileSource.DEVICE && canUseDevice -> sourceItems.lastIndex
                     else -> 1
                 }
-                WindowDropdownPreference(
+                AppSpinnerPreference(
                     title = stringResource(Res.string.profile_source),
                     items = sourceItems,
                     selectedIndex = selectedIndex,
@@ -438,7 +448,7 @@ private fun DeviceProfileSourcePage(
         if (appSource == OPPO) {
             item(key = "oppo-store-region") {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    WindowDropdownPreference(
+                    AppSpinnerPreference(
                         title = stringResource(Res.string.profile_store_region),
                         items = listOf(chinaRegionLabel, globalRegionLabel),
                         selectedIndex = if (oppoStoreRegion == OppoStoreRegion.CHINA) 0 else 1,
@@ -463,7 +473,7 @@ private fun DeviceProfileSourcePage(
         if (appSource == SAMSUNG) {
             item(key = "samsung-store-region") {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    WindowDropdownPreference(
+                    AppSpinnerPreference(
                         title = stringResource(Res.string.profile_store_region),
                         items = listOf(chinaRegionLabel, globalRegionLabel),
                         selectedIndex = if (samsungStoreRegion == SamsungStoreRegion.CHINA) 0 else 1,

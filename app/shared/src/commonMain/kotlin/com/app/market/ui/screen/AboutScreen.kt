@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.market.resources.Res
 import com.app.market.resources.about_appharbor
+import com.app.market.resources.about_license_intro_dhizuku
 import com.app.market.resources.about_open_source_licenses
 import com.app.market.resources.about_fork_source
 import com.app.market.resources.about_original_upstream
@@ -80,7 +81,7 @@ import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.ColorBlendToken
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.component.blur.rememberBlurEnabled
-import com.app.market.ui.component.effect.BgEffectBackground
+import com.app.market.ui.component.effect.OsBackground
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
@@ -96,7 +97,7 @@ import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -237,12 +238,10 @@ private fun AboutContent(
         end = innerPadding.calculateEndPadding(layoutDirection),
     )
 
-    BgEffectBackground(
-        dynamicBackground = effectBackground,
+    OsBackground(
         modifier = Modifier.fillMaxSize(),
-        bgModifier = backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier,
-        effectBackground = effectBackground,
-        alpha = { 1f - scrollProgress.value },
+        // 彩色流光背景常驻：不随滚动淡出（滚动到任何位置都保持）
+        alpha = 1f,
     ) {
         Column(
             modifier = Modifier
@@ -373,8 +372,8 @@ private fun AboutContent(
                         )
                         ArrowPreference(
                             title = stringResource(Res.string.about_appharbor),
-                            summary = "github.com/BeiChen-CN/AppHarbor\n" + stringResource(Res.string.about_license_intro_appharbor),
-                            onClick = { onOpenUrl("https://github.com/BeiChen-CN/AppHarbor") },
+                            summary = "github.com/BeiChen-CN/Trove\n" + stringResource(Res.string.about_license_intro_appharbor),
+                            onClick = { onOpenUrl("https://github.com/BeiChen-CN/Trove") },
                         )
                         ArrowPreference(
                             title = stringResource(Res.string.about_fork_source),
@@ -385,11 +384,6 @@ private fun AboutContent(
                             title = stringResource(Res.string.about_original_upstream),
                             summary = "github.com/YXBwbWFya2V0/AppMarket",
                             onClick = { onOpenUrl("https://github.com/YXBwbWFya2V0/AppMarket") },
-                        )
-                        ArrowPreference(
-                            title = "Clash Meta (mihomo)",
-                            summary = "内置 Clash 内核\ngithub.com/MetaCubeX/mihomo",
-                            onClick = { onOpenUrl("https://github.com/MetaCubeX/mihomo") },
                         )
                     }
                     SectionTitle(text = stringResource(Res.string.about_open_source_licenses))
@@ -414,6 +408,12 @@ private fun AboutContent(
                             Color.Transparent,
                         ),
                     ) {
+                        LicenseRow(
+                            name = "Clash Meta",
+                            intro = "内置 Clash 内核",
+                            license = "GPL-3.0",
+                            onClick = { onOpenUrl("https://github.com/MetaCubeX/mihomo") },
+                        )
                         LicenseRow(
                             name = "miuix",
                             intro = stringResource(Res.string.about_license_intro_miuix),
@@ -485,6 +485,12 @@ private fun AboutContent(
                             intro = stringResource(Res.string.about_license_intro_shizuku),
                             license = "Apache-2.0",
                             onClick = { onOpenUrl("https://github.com/RikkaApps/Shizuku") },
+                        )
+                        LicenseRow(
+                            name = "Dhizuku",
+                            intro = stringResource(Res.string.about_license_intro_dhizuku),
+                            license = "GPL-3.0",
+                            onClick = { onOpenUrl("https://github.com/iamr0s/Dhizuku") },
                         )
                         LicenseRow(
                             name = "ComposeMediaPlayer",

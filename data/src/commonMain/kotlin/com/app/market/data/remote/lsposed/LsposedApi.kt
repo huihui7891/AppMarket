@@ -43,6 +43,9 @@ internal class LsposedApi(private val client: HttpClient) {
         return json.decodeFromString<LsposedModule>(body)
     }
 
+    /** README 里引用的其它文档（如 README_EN.md）：直接取原始文本，供应用内查看。 */
+    suspend fun rawText(url: String): String? = runCatching { getText(url, allowNotFound = true) }.getOrNull()
+
     private suspend fun getText(url: String, allowNotFound: Boolean = false): String? {
         val response = client.get(url) {
             header(HttpHeaders.UserAgent, USER_AGENT)
@@ -102,6 +105,7 @@ internal data class LsposedCollaborator(
 internal data class LsposedRelease(
     val name: String = "",
     val tagName: String = "",
+    val createdAt: String = "",
     val isDraft: Boolean = false,
     val isPrerelease: Boolean = false,
     val descriptionHTML: String = "",

@@ -28,6 +28,8 @@ interface UpdatePreferencesRepository {
     val stripAppNameSubtitle: StateFlow<Boolean>
     /** Google Play device source: false=preset, true=from device. */
     val googleDeviceSource: StateFlow<Boolean>
+    /** Google Play 商店地区：`auto` 或 ISO-3166 两位国家码。 */
+    val googleRegion: StateFlow<String>
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
     /** 评论来源；null 表示「跟随应用来源」（应用来源不支持评论时回退小米）。 */
@@ -65,6 +67,7 @@ interface UpdatePreferencesRepository {
     suspend fun setLastClipboardLink(value: String)
     suspend fun setStripAppNameSubtitle(value: Boolean)
     suspend fun setGoogleDeviceSource(value: Boolean)
+    suspend fun setGoogleRegion(value: String)
     suspend fun setHomePage(value: HomePage)
     suspend fun setSearchSources(value: Set<AppSource>)
     suspend fun setCommentSource(value: AppSource?)

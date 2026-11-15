@@ -16,7 +16,8 @@ fun formatSize(size: Long): String {
     val mb = size / 1024.0 / 1024.0
     val scaledMb = round(mb * 10).toLong()
     if (scaledMb < 10_000) return "${scaledMb / 10}.${scaledMb % 10}MB"
-    val scaledGb = round(mb / 1024 * 10).toLong()
+    // GB 档按「截断」显示，与小米商店一致：1748020KB(1.667GiB) 显示 1.6GB，而不是四舍五入成 1.7GB
+    val scaledGb = (mb / 1024 * 10).toLong()
     return "${scaledGb / 10}.${scaledGb % 10}GB"
 }
 

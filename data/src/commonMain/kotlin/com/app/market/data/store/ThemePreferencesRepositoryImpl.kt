@@ -4,6 +4,7 @@ import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.preferences.ThemePreferenceKeys
 import com.app.market.data.platform.ThemePlatformPreferences
 import com.app.market.data.platform.debugLog
+import com.app.market.domain.model.theme.DownloadSourceBadge
 import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.model.theme.ThemeColorSource
 import com.app.market.domain.model.theme.ThemeColorSpec
@@ -51,6 +52,8 @@ internal class ThemePreferencesRepositoryImpl(
     override val colorSpec: StateFlow<ThemeColorSpec> = _colorSpec.asStateFlow()
     private val _amoledDark = MutableStateFlow(false)
     override val amoledDark: StateFlow<Boolean> = _amoledDark.asStateFlow()
+    private val _downloadSourceBadge = MutableStateFlow(DownloadSourceBadge.BRAND)
+    override val downloadSourceBadge: StateFlow<DownloadSourceBadge> = _downloadSourceBadge.asStateFlow()
     private val _hiddenTabs = MutableStateFlow<Set<String>>(emptySet())
     override val hiddenTabs: StateFlow<Set<String>> = _hiddenTabs.asStateFlow()
 
@@ -91,6 +94,9 @@ internal class ThemePreferencesRepositoryImpl(
             observe("colorSpec", preferences.observe(ThemePreferenceKeys.ColorSpec)) {
                 _colorSpec.value = ThemeColorSpec.fromKey(it)
             },
+            observe("downloadSourceBadge", preferences.observe(ThemePreferenceKeys.DownloadSourceBadge)) {
+                _downloadSourceBadge.value = DownloadSourceBadge.fromKey(it)
+            },
             observe("amoledDark", preferences.observe(ThemePreferenceKeys.AmoledDark)) {
                 _amoledDark.value = it
             },
@@ -126,6 +132,9 @@ internal class ThemePreferencesRepositoryImpl(
         }
         return firstValue
     }
+
+    override suspend fun setDownloadSourceBadge(value: DownloadSourceBadge) =
+        preferences.put(ThemePreferenceKeys.DownloadSourceBadge, value.key)
 
     override suspend fun setEnableBlur(value: Boolean) = preferences.put(ThemePreferenceKeys.EnableBlur, value)
     override suspend fun setEnableFloatingBottomBar(value: Boolean) = preferences.put(ThemePreferenceKeys.EnableFloatingBottomBar, value)

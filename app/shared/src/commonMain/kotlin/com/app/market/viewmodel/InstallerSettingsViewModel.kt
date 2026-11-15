@@ -29,6 +29,9 @@ data class InstallerSettingsUiState(
     val multiThreadDownloadSupported: Boolean = false,
     val multiThreadDownloadEnabled: Boolean = false,
     val downloadConnections: Int = DEFAULT_DOWNLOAD_CONNECTIONS,
+    val dynamicPartCreationEnabled: Boolean = true,
+    val minPartSizeBytes: Long = 512L * 1024,
+    val partMaxRetries: Int = 10,
     val concurrentDownloads: Int = DEFAULT_CONCURRENT_DOWNLOADS,
     val focusNotificationSupported: Boolean = false,
     val xiaomiIslandSupported: Boolean = false,
@@ -90,6 +93,9 @@ class InstallerSettingsViewModel(
             multiThreadDownloadSupported = controller.multiThreadDownloadSupported(),
             multiThreadDownloadEnabled = controller.multiThreadDownloadEnabled(),
             downloadConnections = controller.downloadConnections(),
+            dynamicPartCreationEnabled = controller.dynamicPartCreationEnabled(),
+            minPartSizeBytes = controller.minPartSizeBytes(),
+            partMaxRetries = controller.partMaxRetries(),
             concurrentDownloads = controller.concurrentDownloads(),
             focusNotificationSupported = controller.focusNotificationSupported(),
             xiaomiIslandSupported = controller.xiaomiIslandSupported(),
@@ -186,6 +192,21 @@ class InstallerSettingsViewModel(
     fun setDownloadConnections(connections: Int) {
         _uiState.update { it.copy(downloadConnections = connections) }
         viewModelScope.launch { controller.setDownloadConnections(connections) }
+    }
+
+    fun setDynamicPartCreationEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(dynamicPartCreationEnabled = enabled) }
+        viewModelScope.launch { controller.setDynamicPartCreationEnabled(enabled) }
+    }
+
+    fun setMinPartSizeBytes(size: Long) {
+        _uiState.update { it.copy(minPartSizeBytes = size) }
+        viewModelScope.launch { controller.setMinPartSizeBytes(size) }
+    }
+
+    fun setPartMaxRetries(count: Int) {
+        _uiState.update { it.copy(partMaxRetries = count) }
+        viewModelScope.launch { controller.setPartMaxRetries(count) }
     }
 
     fun setConcurrentDownloads(count: Int) {

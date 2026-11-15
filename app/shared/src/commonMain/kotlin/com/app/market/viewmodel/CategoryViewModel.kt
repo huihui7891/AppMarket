@@ -57,17 +57,26 @@ data class CategoryKey(
     val ranking: GameRanking?,
     val gameSubCategory: GameSubCategory?,
     val option: String?,
+    /** 来源也进 key：否则切来源会直接命中上一个来源的缓存，看起来像「切了没反应」。 */
+    val source: AppSource? = null,
 )
 
-private fun sectionKey(category: AppCategory, selection: CategorySelection): CategoryKey = when (category) {
-    AppCategory.APPS -> CategoryKey(category, selection.appSubCategory, null, null, selection.appOption)
+private fun sectionKey(
+    category: AppCategory,
+    selection: CategorySelection,
+    source: AppSource,
+): CategoryKey = when (category) {
+    AppCategory.APPS -> CategoryKey(category, selection.appSubCategory, null, null, selection.appOption, source)
     AppCategory.GAMES ->
-        CategoryKey(category, null, selection.gameRanking, selection.gameSubCategory, selection.gameOption)
+        CategoryKey(category, null, selection.gameRanking, selection.gameSubCategory, selection.gameOption, source)
 }
 
 /** 取指定分区状态，尚未加载时为空状态。 */
-fun Map<CategoryKey, CategoryUiState>.of(category: AppCategory, selection: CategorySelection): CategoryUiState =
-    this[sectionKey(category, selection)] ?: CategoryUiState()
+fun Map<CategoryKey, CategoryUiState>.of(
+    category: AppCategory,
+    selection: CategorySelection,
+    source: AppSource,
+): CategoryUiState = this[sectionKey(category, selection, source)] ?: CategoryUiState()
 
 class CategoryViewModel(
     private val sources: MarketSourceRepository,
@@ -184,7 +193,8 @@ class CategoryViewModel(
         if (category == AppCategory.APPS) it.copy(appOption = id) else it.copy(gameOption = id)
     }
 
-    private fun keyOf(category: AppCategory) = sectionKey(category, _selection.value)
+    private fun keyOf(category: AppCategory) =
+        sectionKey(category, _selection.value, activeSource(category))
 
     /** 该来源提供动态选项（目前仅 OPPO）而本分区还没加载过选项。 */
     private fun needsOptions(category: AppCategory) =
@@ -215,6 +225,9 @@ class CategoryViewModel(
     }
 
     /** 首次进入分区时加载第一页；已有数据或正在加载则忽略。 */
+    /** 分区是否已经有状态（首次切到某分类时还没有，界面要沿用上一份列表而不是先清空）。 */
+    fun hasSection(category: AppCategory): Boolean = sections.value.containsKey(keyOf(category))
+
     fun ensureLoaded(category: AppCategory) {
         if (needsOptions(category)) {
             loadOptions(category)

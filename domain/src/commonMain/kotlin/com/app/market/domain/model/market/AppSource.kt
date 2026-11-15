@@ -307,11 +307,17 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
         /** 评论来源默认值；null 表示「跟随应用来源」（回退小米） */
     val DefaultCommentSource: AppSource? = null
 
+    /**
+     * 附加来源：GitHub / GitLab 只作为「Release 下载 + 关联仓库更新检查」的能力存在，
+     * 不在来源设置里给用户选择（列表太长了），但运行时链路完全保留。
+     */
+    val ExtraSources: Set<AppSource> = setOf(GITHUB, GITLAB)
+
     /** 已下架的来源：不再出现在搜索/更新来源选项里，枚举保留以便解析历史配置。 */
     val Disabled: Set<AppSource> = setOf(FDROID, IZZYONDROID, FDROID_TUNA, X360, HAIS, SHOUDJI)
 
     /** 提供原生分区内容的来源，仅这些值在分区来源设置中有意义。 */
-    val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO)
+    val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO, GOOGLE)
 /** 分区来源下拉的可选项。 */
     val CategorySourceOptions: List<AppSource> = CategorySources
     /** 评论来源下拉的可选项：提供评论接口的来源，null 表示「跟随应用来源」。 */
@@ -322,7 +328,8 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
         preferred ?: if (app.capabilities.supportsComments) app else XIAOMI
 
     /** 搜索来源下拉的可选项：全量来源（含 HAIS 应用存档）减去已下架项。 */
-    val SearchSourceOptions: List<AppSource> = entries.filterNot { it in Disabled }
+    val SearchSourceOptions: List<AppSource> =
+        entries.filterNot { it in Disabled || it in ExtraSources }
     /** 更新来源下拉的可选项。 */
     val UpdateSourceOptions: List<AppSource> =
         entries.filter { it.capabilities.supportsUpdates && it !in Disabled }

@@ -58,7 +58,16 @@ data class SearchUiState(
 }
 
 /** Cap pages fetched per load-more trigger so an all-duplicate tail can't spin indefinitely. */
-private const val MAX_PAGES_PER_LOAD = 5
+private const val MAX_PAGES_PER_LOAD = 4
+
+/** 每次加载希望凑到的条目数（铺满一屏），不够就继续翻页。 */
+private const val MinItemsPerLoad = 15
+
+/** 首屏补齐时最多多翻几页，避免慢源拖太久。 */
+private const val MaxFillPages = 3
+
+/** 一次补齐/加载的总时间预算：超了就收工，别让底部的加载圈转个没完。 */
+private const val FillBudgetMs = 12_000L
 
 class SearchViewModel(
     private val sources: MarketSourceRepository,
@@ -119,23 +128,22 @@ class SearchViewModel(
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
-                _uiState.update { state ->
-                    state.copy(
-                        results = state.results.map { item ->
-                            if (item.app.packageName != change.packageName) item
-                            else {
-                                val installedVersionCode = change.installedVersionCode ?: 0L
-                                val app = item.app.copy(
-                                    installedVersionCode = installedVersionCode,
-                                    installedVersionName = change.installedVersionName,
-                                )
-                                item.copy(
-                                    app = app,
-                                    actionKind = searchActionKind(app, installedVersionCode),
-                                )
-                            }
-                        }
-                    )
+                applyInstalledState(
+                    change.packageName,
+                    change.installedVersionCode ?: 0L,
+                    change.installedVersionName,
+                )
+                // 包变化广播里的版本号取自本地缓存快照，刚装完那一刻可能还是 0 或旧值；
+                // 再直查一次 PackageManager 纠正，避免「装完了按钮还写着安装」。
+                viewModelScope.launch {
+                    val fresh = runCatching { packages.freshInstalledVersionCode(change.packageName) }
+                        .getOrNull() ?: 0L
+                    if (fresh != (change.installedVersionCode ?: 0L)) {
+                        val name = runCatching { packages.installedVersionName(change.packageName) }
+                            .getOrNull()
+                            ?: change.installedVersionName
+                        applyInstalledState(change.packageName, fresh, name)
+                    }
                 }
             }
         }
@@ -284,13 +292,43 @@ class SearchViewModel(
                 _uiState.update { it.copy(loading = false, errorMessage = failure?.message ?: "Search failed") }
                 return@launch
             }
-            val items = toItems(mergeApps(emptyList(), orderedApps(all, keyword)), emptyList())
+            var currentApps = mergeApps(emptyList(), orderedApps(all, keyword))
+            var pagingNow = pagingOf(all, pages = sources.associateWith { 0 })
+            var items = toItems(currentApps, emptyList())
+            var fillAttempts = 0
+            val fillDeadline = System.currentTimeMillis() + FillBudgetMs
+            // 一屏铺满：精确搜索常常一页只命中 1~3 个，继续翻页补齐，别让首屏只有两三条
+            while (
+                items.size < MinItemsPerLoad &&
+                fillAttempts < MaxFillPages &&
+                System.currentTimeMillis() < fillDeadline &&
+                pagingNow.values.any { it.hasMore }
+            ) {
+                fillAttempts++
+                val nextPages = pagingNow.filterValues { it.hasMore }
+                    .mapValues { (_, state) -> state.page + 1 }
+                val more = fetchPages(keyword, nextPages)
+                if (more.values.none { it.isSuccess }) break
+                pagingNow = pagingNow + pagingOf(more, nextPages)
+                val merged = mergeApps(currentApps, orderedApps(more, keyword))
+                if (merged.size == currentApps.size) continue
+                currentApps = merged
+                items = toItems(currentApps, emptyList())
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        results = items,
+                        activeKeyword = keyword,
+                        paging = pagingNow,
+                    )
+                }
+            }
             _uiState.update {
                 it.copy(
                     loading = false,
                     results = items,
                     activeKeyword = keyword,
-                    paging = pagingOf(all, pages = sources.associateWith { 0 }),
+                    paging = pagingNow,
                     showNoResults = items.isEmpty(),
                     searchEpoch = it.searchEpoch + 1,
                 )
@@ -311,10 +349,15 @@ class SearchViewModel(
         viewModelScope.launch {
             fun superseded() = _uiState.value.let { it.activeKeyword != baseKeyword || it.searchEpoch != baseEpoch }
             var paging = snapshot.paging
-            var addedAny = false
+            var addedCount = 0
             var failed = false
             var attempts = 0
-            while (!addedAny && attempts < MAX_PAGES_PER_LOAD && paging.values.any { it.hasMore } && !superseded()) {
+            val loadDeadline = System.currentTimeMillis() + FillBudgetMs
+            // 一次尽量铺满一屏：只要还没凑够 [MinItemsPerLoad] 条且还有更多页，就继续翻（受时间预算约束）
+            while (addedCount < MinItemsPerLoad && attempts < MAX_PAGES_PER_LOAD &&
+                System.currentTimeMillis() < loadDeadline &&
+                paging.values.any { it.hasMore } && !superseded()
+            ) {
                 attempts++
                 val nextPages = paging.filterValues { it.hasMore }.mapValues { (_, state) -> state.page + 1 }
                 val fetched = fetchPages(baseKeyword, nextPages)
@@ -328,7 +371,7 @@ class SearchViewModel(
                 val before = _uiState.value
                 if (before.activeKeyword != baseKeyword || before.searchEpoch != baseEpoch) break
                 val mergedApps = mergeApps(before.results.map { it.app }, incoming)
-                addedAny = mergedApps.size > before.results.size
+                addedCount += (mergedApps.size - before.results.size).coerceAtLeast(0)
                 val resolved = toItems(mergedApps, before.results)
                 val committedPaging = paging
                 _uiState.update { state ->
@@ -336,6 +379,7 @@ class SearchViewModel(
                     else state.copy(results = resolved, paging = committedPaging)
                 }
             }
+            val addedAny = addedCount > 0
             // Stop the spinner; keep hasMore on a transient failure (retry), else end pagination when no new items.
             _uiState.update { state ->
                 when {
@@ -356,11 +400,12 @@ class SearchViewModel(
             pages.map { (source, page) ->
                 source to async {
                     val started = System.currentTimeMillis()
+                    val timeoutMs = timeoutFor(source)
                     val result = runCatchingCancellable {
-                        kotlinx.coroutines.withTimeoutOrNull(SOURCE_SEARCH_TIMEOUT_MS) {
+                        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                             searchSource(source, keyword, page)
                         } ?: SearchPage(emptyList(), hasMore = false).also {
-                            AppLog.log("Search: $source kw=$keyword -> TIMEOUT(${SOURCE_SEARCH_TIMEOUT_MS}ms)")
+                            AppLog.log("Search: $source kw=$keyword -> TIMEOUT(${timeoutMs}ms)")
                         }
                     }
                     result.onSuccess {
@@ -393,6 +438,11 @@ class SearchViewModel(
     /** 精确搜索豁免的严格检索源：Google Play/LSPosed/GitLab/GitHub 返回的本就按关键词命中，别名/翻译不误杀。 */
     private val ExactSearchExemptSources = setOf(AppSource.GOOGLE, AppSource.LSPOSED, AppSource.GITLAB, AppSource.GITHUB)
     private val SOURCE_SEARCH_TIMEOUT_MS = 12_000L
+    /** Google 首次搜索要现做分发器鉴权 + getItems 补图标 + 网页兜底，12 秒必然超时。 */
+    private val GOOGLE_SEARCH_TIMEOUT_MS = 30_000L
+
+    private fun timeoutFor(source: AppSource): Long =
+        if (source == AppSource.GOOGLE) GOOGLE_SEARCH_TIMEOUT_MS else SOURCE_SEARCH_TIMEOUT_MS
 
     /**
      * 按关键词相关性排序 + 过滤掉明显不相关的条目。
@@ -417,19 +467,27 @@ class SearchViewModel(
             val name = norm(app.displayName)
             val pkg = norm(app.packageName)
             val publisher = norm(app.publisherName)
+            // 只在精确搜索时给 Google 放宽：简介命中也算相关内容
+            val summary = if (app.source == AppSource.GOOGLE) norm(app.summaryText) else ""
             return when {
                 pkg == key || name == key -> 100
                 name.startsWith(key) -> 80
                 name.contains(key) -> 60
                 pkg.contains(key) -> 40
                 publisher.contains(key) -> 20
+                summary.isNotEmpty() && summary.contains(key) -> 30
                 else -> 0
             }
         }
         val scored = apps.map { it to score(it) }
-        // 精确搜索：作用于全部来源，仅豁免严格检索源（Google Play/LSPosed/GitLab/GitHub）
+        // 精确搜索：只接受「名称/包名命中」（≥40 分）。发行商命中、以及原本豁免的严格检索源，
+// 在用户主动开精确搜索时一并不放行——否则搜「微信」会被腾讯系应用和商店推荐位塞满。
         val base = if (exact) {
-            scored.filter { (app, s) -> s > 0 || app.source in ExactSearchExemptSources }
+            // 精确搜索对所有来源生效（包括 Google Play）：Google 额外承认「简介命中」（30 分），
+            // 因为它在网页结果里常把相关应用放在一起，标题未必直接含关键词。
+            scored.filter { (app, s) ->
+                s >= 40 || (app.source == AppSource.GOOGLE && s >= 30)
+            }
         } else {
             scored
         }
@@ -437,6 +495,32 @@ class SearchViewModel(
         return base
             .sortedByDescending { it.second }
             .map { it.first }
+    }
+
+    /** 把某个包的最新「已安装版本」写回搜索结果，并重算按钮动作（安装/更新/打开）。 */
+    private fun applyInstalledState(
+        packageName: String,
+        installedVersionCode: Long,
+        installedVersionName: String,
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                results = state.results.map { item ->
+                    if (item.app.packageName != packageName) {
+                        item
+                    } else {
+                        val app = item.app.copy(
+                            installedVersionCode = installedVersionCode,
+                            installedVersionName = installedVersionName,
+                        )
+                        item.copy(
+                            app = app,
+                            actionKind = searchActionKind(app, installedVersionCode),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     private fun pagingOf(

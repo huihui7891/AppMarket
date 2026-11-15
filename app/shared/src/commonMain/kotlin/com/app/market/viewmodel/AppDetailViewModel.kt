@@ -52,6 +52,27 @@ class AppDetailViewModel(
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
 
+    /** LSPosed 一版多附件：当前正式版可下载的 APK 列表（其余来源为空）。 */
+    private val _moduleAssets = MutableStateFlow<List<com.app.market.domain.model.market.ModuleAsset>>(emptyList())
+    val moduleAssets: StateFlow<List<com.app.market.domain.model.market.ModuleAsset>> = _moduleAssets.asStateFlow()
+
+    /** LSPosed 模块的历史发布（新到旧），用于「显示较早版本」。 */
+    private val _moduleReleases =
+        MutableStateFlow<List<com.app.market.domain.model.market.ModuleRelease>>(emptyList())
+    val moduleReleases: StateFlow<List<com.app.market.domain.model.market.ModuleRelease>> =
+        _moduleReleases.asStateFlow()
+
+    /** 用户在详情页选中的附件名；null 表示自动挑最合适的一份。 */
+    private val _selectedAssetName = MutableStateFlow<String?>(null)
+    val selectedAssetName: StateFlow<String?> = _selectedAssetName.asStateFlow()
+
+    /** 应用内查看 README 里的相对文档（README_EN.md 等）。 */
+    suspend fun loadDocText(url: String): String? = runCatching { sources.docText(url) }.getOrNull()
+
+    fun selectModuleAsset(name: String?) {
+        _selectedAssetName.value = name
+    }
+
     // Detail-page sections gated by user preference (all default off).
     val showComments: StateFlow<Boolean> = prefs.showAppComments
     val showSameDeveloper: StateFlow<Boolean> = prefs.showSameDeveloper
@@ -85,6 +106,7 @@ class AppDetailViewModel(
                     it.copy(loading = false, detail = detail, actionKind = detail.app.actionKind())
                 }
                 loadOptionalSections(source, detail)
+                loadModuleAssets(detail.app)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -153,6 +175,26 @@ class AppDetailViewModel(
         }
     }
 
+    /** LSPosed 模块：加载附件列表（一版多份 APK 时给用户选）。 */
+    private fun loadModuleAssets(app: MarketAppInfo) {
+        if (app.source != com.app.market.domain.model.market.AppSource.LSPOSED) {
+            _moduleAssets.value = emptyList()
+            _moduleReleases.value = emptyList()
+            _selectedAssetName.value = null
+            return
+        }
+        viewModelScope.launch {
+            val assets = runCatchingCancellable { sources.moduleAssets(app.source, app) }.getOrDefault(emptyList())
+            _moduleAssets.value = assets
+            // 默认选中当前 APK 同名的那份；找不到就保持 null（下载时自动挑）
+            _selectedAssetName.value = assets.firstOrNull()?.name
+        }
+        viewModelScope.launch {
+            _moduleReleases.value =
+                runCatchingCancellable { sources.moduleReleases(app.source, app) }.getOrDefault(emptyList())
+        }
+    }
+
     private fun refreshInstalledState(change: com.app.market.domain.model.installed.PackageChange) {
         val packageName = change.packageName
         val current = _uiState.value.detail ?: return
@@ -179,7 +221,9 @@ class AppDetailViewModel(
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {
-                runCatchingCancellable { downloadMeta(app, app.actionKind() == AppActionKind.UPDATE) }
+                runCatchingCancellable {
+                    downloadMeta(app, app.actionKind() == AppActionKind.UPDATE, _selectedAssetName.value)
+                }
                     .onSuccess { downloads.start(it) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
@@ -193,7 +237,7 @@ class AppDetailViewModel(
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {
-                runCatchingCancellable { downloadMeta(app, update = false) }
+                runCatchingCancellable { downloadMeta(app, update = false, assetName = _selectedAssetName.value) }
                     .onSuccess { downloads.start(it, installAfterDownload = false) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
@@ -202,9 +246,9 @@ class AppDetailViewModel(
         }
     }
 
-    private suspend fun downloadMeta(app: MarketAppInfo, update: Boolean) =
+    private suspend fun downloadMeta(app: MarketAppInfo, update: Boolean, assetName: String? = null) =
         if (update) sources.downloadUpdateMeta(app.source, app)
-        else sources.downloadMeta(app.source, app, app.displayName)
+        else sources.downloadMeta(app.source, app, app.displayName, assetName)
 
     fun openApp(app: MarketAppInfo) {
         // OPPO/三星/华为的 openLink 只是商店深链回退，不是已安装应用的启动目标

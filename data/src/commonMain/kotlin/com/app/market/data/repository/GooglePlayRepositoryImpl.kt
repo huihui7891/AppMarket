@@ -45,6 +45,11 @@ internal class GooglePlayRepositoryImpl(
         SearchPage(items = items.map(::toMarketAppInfo), hasMore = items.isNotEmpty())
     }
 
+    override suspend fun rankedApps(page: Int): SearchPage = withContext(Dispatchers.Default) {
+        val items = api.topChart(page)
+        SearchPage(items = items.map(::toMarketAppInfo), hasMore = items.size >= 20)
+    }
+
     override suspend fun appDetail(packageName: String): AppDetail = withContext(Dispatchers.Default) {
         val record = retryGoogle("应用详情") { api.details(packageName) }
         val app = toMarketAppInfo(record)
@@ -106,7 +111,7 @@ internal class GooglePlayRepositoryImpl(
                 .chunked(40)
                 .map { chunk ->
                     async {
-                        retryGoogle("更新检查") { api.getItems(chunk) }
+                        retryGoogle("更新检查") { api.getItems(chunk, fillSizes = false) }
                     }
                 }
                 .map { it.await() }
@@ -130,6 +135,16 @@ internal class GooglePlayRepositoryImpl(
                 )
             }
             .sortedBy { it.displayName }
+            // 体积只给真正有更新的几条补：delivery 一次请求，条数少不会拖慢检查
+            .map { app ->
+                if (app.apkSize > 0L) {
+                    app
+                } else {
+                    val size = runCatching { api.delivery(app.packageName, app.versionCode).size }
+                        .getOrDefault(0L)
+                    if (size > 0L) app.copy(apkSize = size) else app
+                }
+            }
     }
 
     private suspend fun buildMeta(local: MarketAppInfo): DownloadMeta {
@@ -172,6 +187,7 @@ private fun toMarketAppInfo(record: GoogleAppRecord): MarketAppInfo = MarketAppI
     apkSize = record.fileSize,
     ratingScore = record.ratingText.toDoubleOrNull() ?: 0.0,
     changeLog = record.recentChanges,
+    summaryText = record.description.take(400),
     source = AppSource.GOOGLE,
     category = "",
     downloadCount = record.downloadCountText.filter { it.isDigit() }.toLongOrNull() ?: 0L,

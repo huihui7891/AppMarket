@@ -103,6 +103,11 @@
     <string name="theme_section_startup">Startup page</string>
     <string name="theme_section_appearance">Appearance</string>
     <string name="theme_section_interaction">Interaction</string>
+    <string name="theme_download_source_badge">Source display</string>
+    <string name="theme_download_source_badge_summary">Source label on updates, downloads and history</string>
+    <string name="theme_download_source_badge_off">Off</string>
+    <string name="theme_download_source_badge_plain">Plain</string>
+    <string name="theme_download_source_badge_brand">Brand card</string>
     <string name="theme_dark_mode">Dark mode</string>
     <string name="theme_dark_mode_system">Follow system</string>
     <string name="theme_dark_mode_light">Light</string>
@@ -160,6 +165,7 @@
     <string name="category_sports">Sports</string>
     <string name="ranking_hot">Hot</string>
     <string name="ranking_new">New</string>
+    <string name="ranking_free">Top free</string>
     <string name="ranking_sell">Best sellers</string>
     <string name="game_category_all">All</string>
     <string name="game_category_strategy">Strategy</string>
@@ -242,6 +248,8 @@
     <string name="installer_mode_default">Standard installation</string>
     <string name="installer_mode_root">Root silent install</string>
     <string name="installer_mode_shizuku">Shizuku silent install</string>
+    <string name="installer_mode_dhizuku">Dhizuku silent install</string>
+    <string name="installer_mode_dhizuku_summary">Requires Dhizuku activated as device owner and permission granted</string>
     <string name="installer_mode_third_party">Third-party package installer</string>
     <string name="installer_mode_default_summary">System confirmation, silent when privileged</string>
     <string name="installer_mode_root_summary">Requires root permission</string>
@@ -293,6 +301,7 @@
     <string name="featured_offers">Featured offers</string>
     <string name="view_offer">View offer</string>
     <string name="open_link_failed">Failed to open link</string>
+    <string name="module_introduction">Module introduction</string>
     <string name="introduction">Description</string>
     <string name="change_log">What's new</string>
     <string name="app_info">App info</string>
@@ -360,7 +369,7 @@
     <string name="date_full">%2$d/%3$d/%1$d</string>
     <string name="about_project">About this project</string>
     <string name="about_github">GitHub repository</string>
-    <string name="about_appharbor">AppHarbor</string>
+    <string name="about_appharbor">Trove</string>
     <string name="about_fork_source">Fork source</string>
     <string name="about_original_upstream">Original upstream</string>
     <string name="about_license_intro_miuix">HyperOS-style Compose UI component library</string>
@@ -375,6 +384,7 @@
     <string name="about_license_intro_hiddenapi">Hidden API access bypass support</string>
     <string name="about_license_intro_hypernotification">System notification channel integration</string>
     <string name="about_license_intro_shizuku">Root-free silent install support</string>
+    <string name="about_license_intro_dhizuku">Borrows device owner rights for root-free silent installs</string>
     <string name="about_license_intro_composemedia">Media player component integration</string>
     <string name="about_license_intro_installerx">UI design language &amp; animation reference</string>
     <string name="about_license_intro_appharbor">Sibling fork, source settings reference</string>
@@ -429,8 +439,8 @@
     <string name="proxy_subscription_fetching">Fetching…</string>
     <string name="proxy_node">Node</string>
     <string name="proxy_node_manual">Manual</string>
-    <string name="proxy_clash_core">Built-in Clash core</string>
-    <string name="proxy_clash_core_summary">Runs local mihomo from your subscription and points the proxy at its mixed port</string>
+    <string name="proxy_clash_core">Proxy node</string>
+    <string name="proxy_clash_core_summary">In-house Kotlin AnyTLS client</string>
     <string name="proxy_clash_start">Start core</string>
     <string name="proxy_clash_stop">Stop core</string>
     <string name="proxy_clash_starting">Starting…</string>
@@ -453,4 +463,14 @@
     <string name="proxy_mode_blacklist">Blacklist</string>
     <string name="proxy_sources">Sources</string>
     <string name="proxy_sources_summary">Which sources the mode above applies to</string>
+    <string name="pull_refresh_pull">Pull down to refresh</string>
+    <string name="pull_refresh_release">Release to refresh</string>
+    <string name="pull_refresh_refreshing">Refreshing…</string>
+    <string name="pull_refresh_done">Refreshed</string>
+    <string name="nav_games_bang">Games</string>
+    <string name="nav_apps_bang">Apps</string>
+    <string name="nav_ranking">Ranking</string>
+    <string name="only_uninstalled">Only show not installed</string>
+    <string name="proxy_unreachable">Proxy is not running (port %1$s)</string>
+    <string name="proxy_unreachable_hint">Open Settings → Proxy and start the built-in core again, or change the port.</string>
 </resources>

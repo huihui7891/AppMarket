@@ -39,6 +39,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.border
+import top.yukonga.miuix.kmp.icon.extended.Back
+import com.app.market.ui.component.AppCompactButton
+import top.yukonga.miuix.kmp.icon.extended.Link
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -55,12 +62,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import com.app.market.ui.component.AppGlassDropdownMenu
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
@@ -239,6 +249,7 @@ fun AppDetailScreen(
     onBack: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
+    val uriHandler = LocalUriHandler.current
     LaunchedEffect(appId, packageName, externalQuery, source) {
         viewModel.load(appId, packageName, externalQuery, source)
     }
@@ -353,8 +364,10 @@ fun AppDetailScreen(
             CollapsibleMarketScaffold(
                 title = collapsedTitle,
                 onBack = onBack,
+                alwaysShowActions = current?.app?.source == AppSource.LSPOSED,
                 actions = {
-                    if (current != null && actionKind != null) {
+                    // LSPosed 模块：顶部不再放大图标/打开按钮，安装与更新都放在「版本」页签里
+                    if (current != null && actionKind != null && current.app.source != AppSource.LSPOSED) {
                         DetailActionButton(
                             packageName = current.app.packageName,
                             actionText = actionText,
@@ -380,7 +393,30 @@ fun AppDetailScreen(
                             minHeight = 32.dp,
                         )
                     }
-                    if (current != null) {
+                    if (current != null && current.app.source == AppSource.LSPOSED) {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(100.dp))
+                                .clickable {
+                                    // LSPosed 模块的「主页」指向 LSPosed 官方模块页（modules.lsposed.org），
+                                    // 不是 GitHub 仓库 —— GitHub 入口在「信息」页里已经有了
+                                    val repoUrl = "https://modules.lsposed.org/module/" + current.app.packageName
+                                    val url = if (current.app.packageName.isNotBlank()) repoUrl else current.homepageUrl.ifBlank { current.app.openLink }
+                                    if (url.isNotBlank()) runCatching { uriHandler.openUri(url) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Link,
+                                contentDescription = "打开主页",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                    if (current != null && current.app.source != AppSource.LSPOSED) {
                         DetailMoreMenu(
                             canOpenOtherAppStore = canOpenOtherAppStore,
                             canRedownload = canRedownload,
@@ -394,7 +430,7 @@ fun AppDetailScreen(
                     }
                 },
                 expandedContent = {
-                    if (current != null && actionKind != null) {
+                    if (current != null && actionKind != null && current.app.source != AppSource.LSPOSED) {
                         Box(Modifier.padding(bottom = 12.dp)) {
                             AppDetailHeading(
                                 detail = current,
@@ -573,6 +609,28 @@ private fun AppDetailContent(
     val introduction = current.introduction.ifBlank { current.brief }
     val stripNameSubtitle = LocalStripAppNameSubtitle.current
     val uriHandler = LocalUriHandler.current
+    // LSPosed 模块详情：自述文件 / 版本 / 信息 三个页签
+    var lspTab by rememberSaveable(current.app.appId) { mutableIntStateOf(0) }
+    var readmeDocUrl by rememberSaveable(current.app.appId) { mutableStateOf<String?>(null) }
+    val onOpenReadmeLink: (String) -> Unit = remember {
+        { url ->
+            val lower = url.lowercase()
+            // .md/.markdown/.txt：应用内打开；其它一律交给系统浏览器
+            if (lower.endsWith(".md") || lower.endsWith(".markdown") || lower.endsWith(".txt")) {
+                readmeDocUrl = url
+            } else {
+                runCatching { uriHandler.openUri(url) }
+            }
+        }
+    }
+    // README 里的 .md 链接：不弹窗，直接在当前页把正文换掉，返回键退回
+    val readmeBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = readmeBackState,
+        isBackEnabled = readmeDocUrl != null,
+        onBackCompleted = { readmeDocUrl = null },
+    )
+
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
     var showPromotionSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
     var promotionSheetIndex by rememberSaveable(current.app.appId) { mutableIntStateOf(0) }
@@ -587,6 +645,18 @@ private fun AppDetailContent(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        // LSPosed 模块没有真实评分/下载量（仓库接口不提供），把这一行整体省掉，
+        // 大小改到下面「应用信息」最底部显示
+        val isLsposedModule = current.app.source == AppSource.LSPOSED
+        if (isLsposedModule) {
+            item(key = "lspHeader") {
+                LsposedModuleHeader(current)
+            }
+            item(key = "lspTabs") {
+                LsposedModuleTabRow(selected = lspTab, onSelect = { lspTab = it })
+            }
+        }
+        if (!isLsposedModule) {
         item(key = "stats") {
             AppDetailStatsRow(
                 rating = formatRating(current.app.ratingScore),
@@ -606,9 +676,20 @@ private fun AppDetailContent(
                 },
             )
         }
+        }
 
         val showPromotionsSection = showPromotions && current.promotions.isNotEmpty()
-        if (showPromotionsSection || current.videos.isNotEmpty() || current.screenshots.isNotEmpty() || introduction.isNotBlank()) {
+        val showReadmeTab = !isLsposedModule || lspTab == 0
+        val openDocUrl = readmeDocUrl
+        if (showReadmeTab && openDocUrl != null) {
+            item(key = "readmeDoc") {
+                LsposedReadmeDoc(
+                    url = openDocUrl,
+                    viewModel = viewModel,
+                    onBack = { readmeDocUrl = null },
+                )
+            }
+        } else if (showReadmeTab && (showPromotionsSection || current.videos.isNotEmpty() || current.screenshots.isNotEmpty() || introduction.isNotBlank())) {
             item(key = "preview") {
                 PreviewAndIntroductionSection(
                     current = current,
@@ -624,6 +705,8 @@ private fun AppDetailContent(
                     playingVideoUrl = playingVideoUrl,
                     onVideoCardPositioned = onVideoCardPositioned,
                     introduction = introduction,
+                    introductionHtml = current.introductionHtml,
+                    onOpenReadmeLink = onOpenReadmeLink,
                     onOpenPromotion = {
                         promotionSheetIndex = it
                         showPromotionSheet = true
@@ -634,6 +717,14 @@ private fun AppDetailContent(
         }
 
         item(key = "appinfo") {
+            if (isLsposedModule && lspTab != 2) return@item
+            if (isLsposedModule) {
+                LsposedModuleInfo(
+                    detail = current,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+                return@item
+            }
             DetailSection(
                 title = appInfoTitle,
             ) {
@@ -678,8 +769,75 @@ private fun AppDetailContent(
                                 onValueClick = { onOpenHistory(current.app) },
                             )
                         }
+                        if (isLsposedModule) {
+                            // 模块详情不显示统计行，包大小放到应用信息最底下
+                            InfoLine(appSizeLabel, formatSize(current.app.apkSize).ifBlank { "--" })
+                        }
+                        if (isLsposedModule) {
+                            val assets by viewModel.moduleAssets.collectAsStateWithLifecycle()
+                            val selectedAsset by viewModel.selectedAssetName.collectAsStateWithLifecycle()
+                            if (assets.size > 1) {
+                                // 一版多附件（国内版/国际版、arm64/arm 等）：点这里选要下载哪一份
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "模块附件",
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    com.app.market.ui.widget.MiuixDropdown(
+                                        items = assets.map { "${it.name} · ${formatSize(it.size)}" },
+                                        selectedIndex = assets.indexOfFirst { it.name == selectedAsset }
+                                            .coerceAtLeast(0),
+                                        onSelectedIndexChange = { index ->
+                                            viewModel.selectModuleAsset(assets[index].name)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        if (isLsposedModule && lspTab == 1) {
+            item(key = "lspVersions") {
+                val moduleAction = current.app.actionKind()
+                val moduleDownloadState = remember(current.app.packageName) {
+                    derivedStateOf { downloadStates.value[current.app.packageName] }
+                }
+                val moduleActionText = when (moduleAction) {
+                    AppActionKind.INSTALL -> installText
+                    AppActionKind.UPDATE -> stringResource(Res.string.update)
+                    AppActionKind.OPEN -> stringResource(Res.string.open)
+                    AppActionKind.RESERVE -> reserveText
+                }
+                LsposedModuleVersions(
+                    current = current,
+                    viewModel = viewModel,
+                    actionText = moduleActionText,
+                    actionKind = moduleAction,
+                    downloadStateProvider = moduleDownloadState,
+                    onAction = {
+                        when (moduleAction) {
+                            AppActionKind.OPEN -> viewModel.openApp(current.app)
+                            AppActionKind.INSTALL, AppActionKind.UPDATE -> viewModel.install(current.app)
+                            AppActionKind.RESERVE -> Unit
+                        }
+                    },
+                    onInstallDownloaded = viewModel::installDownloaded,
+                    onCancel = viewModel::cancelDownload,
+                )
+            }
+        }
+
+        if (isLsposedModule && lspTab == 1) {
+            item(key = "lspHistory") {
+                LsposedReleaseHistory(viewModel = viewModel)
             }
         }
 
@@ -963,6 +1121,8 @@ private fun PreviewAndIntroductionSection(
     playingVideoUrl: String?,
     onVideoCardPositioned: (String, Rect?) -> Unit,
     introduction: String,
+    introductionHtml: String = "",
+    onOpenReadmeLink: (String) -> Unit = {},
     onOpenPromotion: (Int) -> Unit,
     onSaveImage: (String, String) -> Unit,
 ) {
@@ -1053,17 +1213,30 @@ private fun PreviewAndIntroductionSection(
         if (introduction.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallTitle(
-                    text = stringResource(Res.string.introduction),
+                    text = if (current.app.source == com.app.market.domain.model.market.AppSource.LSPOSED) {
+                        "\u6a21\u5757\u4ecb\u7ecd"
+                    } else {
+                        stringResource(Res.string.introduction)
+                    },
                     insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
                 )
                 if (showFullIntroduction) {
-                    // LSPosed 模块：README 全文直接展示（不折叠）
-                    Text(
-                        text = introduction,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 28.dp),
-                    )
+                    // LSPosed 模块：README 本来就是 Markdown（仓库给的是渲染好的 HTML），
+                    // 按标题/列表/代码块的结构渲染，而不是拍平成一大段纯文本。
+                    if (introductionHtml.isNotBlank()) {
+                        com.app.market.ui.component.ModuleReadmeText(
+                            html = introductionHtml,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                            onOpenLink = onOpenReadmeLink,
+                        )
+                    } else {
+                        Text(
+                            text = introduction,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                        )
+                    }
                 } else {
                     IntroductionSummary(
                         rawText = introduction,
@@ -1318,7 +1491,8 @@ private fun IntroductionSummary(
 ) {
     // 商店返回的简介是 HTML 片段，先把 <br> 之类转成换行，否则界面上会出现字面量标签
     val text = remember(rawText) { rawText.toPlainStoreText() }
-    var expanded by remember(text) { mutableStateOf(false) }
+    // 应用介绍默认展开，不再折叠成 3 行
+    var expanded by remember(text) { mutableStateOf(true) }
     var hasVisualOverflow by remember(text) { mutableStateOf(false) }
     val showMore = !expanded && hasVisualOverflow
     val descriptionStyle = MiuixTheme.textStyles.paragraph.copy(lineHeight = 22.sp)
@@ -1497,10 +1671,11 @@ private fun DetailMoreMenu(
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
     Box(modifier) {
         IconButton(
             onClick = { showMenu = true },
-            holdDownState = showMenu,
+            modifier = Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
             backgroundColor = MiuixTheme.colorScheme.secondaryVariant,
             cornerRadius = 100.dp,
             minHeight = 32.dp,
@@ -1513,67 +1688,20 @@ private fun DetailMoreMenu(
                 modifier = Modifier.size(20.dp),
             )
         }
-        OverlayListPopup(
-            show = showMenu,
-            popupPositionProvider = DropdownWithStartMarginProvider,
-            alignment = PopupPositionProvider.Align.End,
+        AppGlassDropdownMenu(
+            expanded = showMenu,
             onDismissRequest = { showMenu = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .widthIn(max = 288.dp)
-                    .clipToBounds()
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val cut = 10.dp.roundToPx()
-                        layout((placeable.width - cut * 2).coerceAtLeast(0), placeable.height) {
-                            placeable.place(-cut, 0)
-                        }
-                    }
-                    .background(MiuixTheme.colorScheme.surfaceContainer),
-            ) {
-                val optionSize =
-                    1 +
-                            (if (canOpenOtherAppStore) 1 else 0) +
-                            (if (canRedownload) 1 else 0)
-                var optionIndex = 0
-                DropdownImpl(
-                    text = stringResource(Res.string.share),
-                    optionSize = optionSize,
-                    isSelected = false,
-                    index = optionIndex++,
-                    onSelectedIndexChange = {
-                        showMenu = false
-                        onShare()
-                    },
-                )
+            anchorBounds = rowBounds,
+            items = buildList {
+                add(stringResource(Res.string.share) to onShare)
                 if (canOpenOtherAppStore) {
-                    DropdownImpl(
-                        text = stringResource(Res.string.open_in_other_app_store),
-                        optionSize = optionSize,
-                        isSelected = false,
-                        index = optionIndex++,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onOpenOtherAppStore()
-                        },
-                    )
+                    add(stringResource(Res.string.open_in_other_app_store) to onOpenOtherAppStore)
                 }
                 if (canRedownload) {
-                    DropdownImpl(
-                        text = stringResource(Res.string.reinstall),
-                        optionSize = optionSize,
-                        isSelected = false,
-                        index = optionIndex++,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onRedownload()
-                        },
-                    )
+                    add(stringResource(Res.string.reinstall) to onRedownload)
                 }
-            }
-        }
+            },
+        )
     }
 }
 
@@ -1650,47 +1778,26 @@ private fun SaveableImageBox(
     content: @Composable () -> Unit,
 ) {
     var showMenu by remember(url, fileName) { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
     Box(
-        modifier = Modifier.saveImageOnLongPress(
-            url = url,
-            fileName = fileName,
-            onClick = onClick,
-            onSave = { _, _ -> showMenu = true },
-        ),
+        modifier = Modifier
+            .saveImageOnLongPress(
+                url = url,
+                fileName = fileName,
+                onClick = onClick,
+                onSave = { _, _ -> showMenu = true },
+            )
+            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
     ) {
         content()
-        OverlayListPopup(
-            show = showMenu,
-            popupPositionProvider = DropdownWithStartMarginProvider,
-            alignment = PopupPositionProvider.Align.End,
+        AppGlassDropdownMenu(
+            expanded = showMenu,
             onDismissRequest = { showMenu = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .widthIn(max = 288.dp)
-                    .clipToBounds()
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val cut = 10.dp.roundToPx()
-                        layout((placeable.width - cut * 2).coerceAtLeast(0), placeable.height) {
-                            placeable.place(-cut, 0)
-                        }
-                    }
-                    .background(MiuixTheme.colorScheme.surfaceContainer),
-            ) {
-                DropdownImpl(
-                    text = stringResource(Res.string.save_image),
-                    optionSize = 1,
-                    isSelected = false,
-                    index = 0,
-                    onSelectedIndexChange = {
-                        showMenu = false
-                        onSaveImage(url, fileName)
-                    },
-                )
-            }
-        }
+            anchorBounds = rowBounds,
+            items = listOf(
+                stringResource(Res.string.save_image) to { onSaveImage(url, fileName) },
+            ),
+        )
     }
 }
 
@@ -1956,3 +2063,424 @@ private fun InfoLine(
 
 private fun formatRating(score: Double): String =
     ((score * 10).roundToInt() / 10.0).toString()
+/**
+ * LSPosed 模块详情头部：应用名 / 包名 / 已安装版本 / 需要更新（对齐 LSPosed Manager 的仓库页）。
+ */
+@Composable
+private fun LsposedModuleHeader(current: AppDetail) {
+    val app = current.app
+    val installed = app.installedVersionCode > 0L
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        cornerRadius = 18.dp,
+        insideMargin = PaddingValues(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = app.displayName,
+                style = MiuixTheme.textStyles.title2,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "包名：" + app.packageName,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (installed) {
+                    LsposedChip(
+                        text = "✓ " + "已安装 " + app.installedVersionName.ifBlank { app.installedVersionCode.toString() },
+                        highlight = false,
+                    )
+                }
+                if (installed && app.installedVersionCode < app.versionCode) {
+                    LsposedChip(text = "需要更新", highlight = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LsposedChip(text: String, highlight: Boolean) {
+    val shape = RoundedCornerShape(10.dp)
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote1,
+        color = if (highlight) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .clip(shape)
+            .then(
+                if (highlight) {
+                    Modifier.border(1.dp, MiuixTheme.colorScheme.primary, shape)
+                } else {
+                    Modifier.background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                },
+            )
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+/** 自述文件 / 版本 / 信息 三段页签。 */
+@Composable
+private fun LsposedModuleTabRow(selected: Int, onSelect: (Int) -> Unit) {
+    val titles = listOf("自述文件", "版本", "信息")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        titles.forEachIndexed { index, title ->
+            val isSelected = index == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (isSelected) {
+                            MiuixTheme.colorScheme.secondaryVariant
+                        } else {
+                            MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                        },
+                    )
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MiuixTheme.colorScheme.onSurface
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 版本页签：对齐 LSPosed Manager 的发布卡（版本号 / 日期 / What's Changed / 附件 / 下载按钮）。 */
+@Composable
+private fun LsposedModuleVersions(
+    current: AppDetail,
+    viewModel: AppDetailViewModel,
+    actionText: String,
+    actionKind: AppActionKind,
+    downloadStateProvider: State<DownloadState?>,
+    onAction: () -> Unit,
+    onInstallDownloaded: (String) -> Unit,
+    onCancel: (String) -> Unit,
+) {
+    val app = current.app
+    val assets by viewModel.moduleAssets.collectAsStateWithLifecycle()
+    val selectedAsset by viewModel.selectedAssetName.collectAsStateWithLifecycle()
+    val assetName = selectedAsset ?: assets.firstOrNull()?.name ?: (app.packageName + ".apk")
+    val assetSize = assets.firstOrNull { it.name == assetName }?.size ?: app.apkSize
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "v" + app.versionName.ifBlank { "--" },
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.weight(1f))
+                if (current.updateTime > 0L) {
+                    val date = localDateOf(current.updateTime)
+                    Text(
+                        text = stringResource(
+                            Res.string.date_full,
+                            date.year,
+                            date.month.number,
+                            date.day,
+                        ),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+            Text(
+                text = app.versionCode.toString() + "-" + app.versionName,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            if (current.changeLog.isNotBlank()) {
+                Text(
+                    text = "What's Changed",
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    text = current.changeLog,
+                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 22.sp),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .height(1.dp)
+                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.2f)),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = assetName,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = formatSize(assetSize).ifBlank { "--" },
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                DetailActionButton(
+                    packageName = app.packageName,
+                    actionText = actionText,
+                    actionKind = actionKind,
+                    downloadStateProvider = downloadStateProvider,
+                    enabled = actionKind == AppActionKind.OPEN || !app.isDownloadBlocked(),
+                    onAction = onAction,
+                    onResumeDownload = onAction,
+                    onInstallDownloaded = onInstallDownloaded,
+                    onCancel = onCancel,
+                    minHeight = 32.dp,
+                )
+            }
+            if (assets.size > 1) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "附件",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    com.app.market.ui.widget.MiuixDropdown(
+                        items = assets.map { it.name + " · " + formatSize(it.size) },
+                        selectedIndex = assets.indexOfFirst { it.name == assetName }.coerceAtLeast(0),
+                        onSelectedIndexChange = { index -> viewModel.selectModuleAsset(assets[index].name) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 较早版本：默认折叠，点「显示较早版本」展开成紧凑卡片。 */
+@Composable
+private fun LsposedReleaseHistory(viewModel: AppDetailViewModel) {
+    val releases by viewModel.moduleReleases.collectAsStateWithLifecycle()
+    val older = releases.drop(1)
+    if (older.isEmpty()) return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (expanded) "收起较早版本" else "显示较早版本",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        if (expanded) {
+            older.forEach { release ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                    insideMargin = PaddingValues(16.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "v" + release.name.ifBlank { release.tagName },
+                                style = MiuixTheme.textStyles.title3,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (release.publishedAt > 0L) {
+                                val date = localDateOf(release.publishedAt)
+                                Text(
+                                    text = stringResource(
+                                        Res.string.date_full,
+                                        date.year,
+                                        date.month.number,
+                                        date.day,
+                                    ),
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                        if (release.changeLog.isNotBlank()) {
+                            Text(
+                                text = release.changeLog,
+                                style = MiuixTheme.textStyles.body2.copy(lineHeight = 20.sp),
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                        release.assets.firstOrNull()?.let { asset ->
+                            Text(
+                                text = asset.name + " · " + formatSize(asset.size),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 信息页签：对齐 LSPosed Manager（主页链接 + 协作者）。 */
+@Composable
+private fun LsposedModuleInfo(
+    detail: AppDetail,
+    onOpenUrl: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (detail.homepageUrl.isNotBlank()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                cornerRadius = 16.dp,
+                insideMargin = PaddingValues(16.dp),
+                onClick = { onOpenUrl(detail.homepageUrl) },
+                showIndication = true,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "主页",
+                        style = MiuixTheme.textStyles.title3,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = detail.homepageUrl,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (detail.collaborators.isNotEmpty()) {
+            Text(
+                text = "协作者",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 28.dp),
+            )
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                cornerRadius = 16.dp,
+                insideMargin = PaddingValues(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    detail.collaborators.forEach { person ->
+                        Column {
+                            Text(
+                                text = person.name.ifBlank { person.login },
+                                style = MiuixTheme.textStyles.title3,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            if (person.login.isNotBlank()) {
+                                Text(
+                                    text = person.login,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** README 里 .md 链接的应用内查看器：直接替换当前页面内容，返回键/返回箭头退回 README。 */
+@Composable
+private fun LsposedReadmeDoc(
+    url: String,
+    viewModel: AppDetailViewModel,
+    onBack: () -> Unit,
+) {
+    var text by remember(url) { mutableStateOf<String?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        val loaded = viewModel.loadDocText(url)
+        if (loaded == null) failed = true else text = loaded
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .clickable { onBack() }
+                .padding(vertical = 4.dp, horizontal = 4.dp),
+        ) {
+            Icon(
+                imageVector = MiuixIcons.Back,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "返回 · " + url.substringAfterLast('/'),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            text = text ?: if (failed) "无法加载该文档" else "加载中…",
+            style = MiuixTheme.textStyles.body2.copy(
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 20.sp,
+            ),
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}

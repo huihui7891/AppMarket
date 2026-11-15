@@ -10,6 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.fillMaxSize
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -43,10 +52,53 @@ import kotlin.math.roundToInt
  * 仅把尾部 Check 图标槽位换成 ≡ 拖动手柄；整行长按、或直接按住 ≡ 均可拖动排序。
  * 关闭即保存（与下拉选择即生效一致）。
  */
+/** 与其他玻璃下拉同一套外壳：窗口级承载（无全局变灰蒙层）+ GlassDropdownPopup 弹出动画，锚定到设置行。 */
+@Composable
+private fun GlassWindowListPopup(
+    show: Boolean,
+    anchorBounds: Rect,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val mounted = remember { mutableStateOf(false) }
+    val anchor = rememberGlassPopupAnchor()
+    LaunchedEffect(show) {
+        if (show) {
+            mounted.value = true
+        } else if (mounted.value) {
+            delay(700)
+            mounted.value = false
+        }
+    }
+    if (mounted.value) {
+        MiuixPopupUtils.PopupLayout(
+            visible = mounted,
+            enableWindowDim = false,
+            enableBackHandler = true,
+            enterTransition = EnterTransition.None,
+            exitTransition = ExitTransition.None,
+            renderInRootScaffold = false,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                GlassDropdownPopup(
+                    show = show,
+                    onDismissRequest = onDismissRequest,
+                    anchorBounds = anchorBounds,
+                    backdrop = null,
+                    anchor = anchor,
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun UpdateSourcePriorityPicker(
     show: Boolean,
     order: List<AppSource>,
+    anchorBounds: Rect,
     onCommit: (List<AppSource>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
@@ -83,14 +135,13 @@ fun UpdateSourcePriorityPicker(
     }
 
     // 与 WindowDropdownPopup 的组装逐项一致（默认锚点/默认 200dp 最小宽度/Align.End）
-    WindowListPopup(
+    GlassWindowListPopup(
         show = show,
-        alignment = PopupPositionProvider.Align.End,
+        anchorBounds = anchorBounds,
         onDismissRequest = {
             onCommit(localOrder.toList())
             onDismissRequest()
         },
-        onDismissFinished = {},
     ) {
         ListPopupColumn {
             localOrder.forEach { source ->

@@ -107,14 +107,9 @@ fun TodayTab(
     val currentState by rememberUpdatedState(state)
     val pendingUpdates =
         if (updateState != null && !updateState.loading) updateState.updates else emptyList()
-    val showUpdatesCard = pendingUpdates.isNotEmpty()
+    // 今日页不再展示「应用待更新」卡片（更新统一去「更新」页看）
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
 
-    LaunchedEffect(showUpdatesCard) {
-        if (listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) {
-            listState.requestScrollToItem(0)
-        }
-    }
 
     LaunchedEffect(listState, viewModel) {
         snapshotFlow {
@@ -173,26 +168,6 @@ fun TodayTab(
                     )
                 }
             }
-                if (showUpdatesCard) {
-                    item(
-                        key = "updates",
-                        span = { GridItemSpan(maxLineSpan) },
-                    ) {
-                        var pendingCardVisible by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) { pendingCardVisible = true }
-                        AnimatedVisibility(
-                            visible = pendingCardVisible,
-                            enter = fadeIn(tween(220)) +
-                                    expandVertically(tween(300), expandFrom = Alignment.Top),
-                        ) {
-                            PendingUpdatesCard(
-                                updates = pendingUpdates,
-                                onClick = onClickViewUpdates,
-                                modifier = Modifier.padding(bottom = 20.dp),
-                            )
-                        }
-                    }
-                }
                 items(state.feed.items, key = { "feed-${it.rId.ifBlank { it.articleLink }}" }) { item ->
                     FeaturedArticleCard(
                         item = item,
@@ -590,7 +565,7 @@ private fun EditorialFeatureContent(
     item: TodayFeaturedItem,
     modifier: Modifier = Modifier,
 ) {
-    val label = item.awardName.ifBlank { stringResource(Res.string.golden_award) }
+    val label = item.awardName.ifBlank { "今日推荐" }
     val appName = (item.app ?: item.apps.singleOrNull())?.displayName
     Column(
         modifier = modifier

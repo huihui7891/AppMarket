@@ -131,14 +131,20 @@ class TodayViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(article = null, articleLoading = true, articleError = "") }
             runCatchingCancellable {
-                sources.todayArticle(source, topicId).also { article ->
-                    check(article.hasRenderableContent()) { "Today article $topicId has no content" }
-                }
+                sources.todayArticle(source, topicId)
             }.onSuccess { article ->
                 if (source != activeSource || generation != sourceGeneration) return@onSuccess
-                articleCache[cacheKey] = article
+                // 没有图文内容也算正常返回：给友好提示，不要当错误页
+                val renderable = article.hasRenderableContent()
+                if (renderable) articleCache[cacheKey] = article
                 if (loadingArticleId == cacheKey) {
-                    _uiState.update { it.copy(article = article, articleLoading = false) }
+                    _uiState.update {
+                        it.copy(
+                            article = article,
+                            articleLoading = false,
+                            articleError = if (renderable) "" else "该推荐暂无图文内容",
+                        )
+                    }
                 }
             }.onFailure { error ->
                 if (source == activeSource && generation == sourceGeneration && loadingArticleId == cacheKey) {

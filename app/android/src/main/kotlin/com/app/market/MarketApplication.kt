@@ -104,6 +104,8 @@ class MarketApplication : Application(), KoinComponent {
         val applicationModule = module {
             single<Context> { this@MarketApplication.applicationContext }
         }
+        // data 模块读本地应用图标时需要 Context（LSPosed 模块仓库/更新列表用）
+        com.app.market.data.platform.AppIconContextHolder.context = applicationContext
         CrashLogger.log("before startKoin")
         startKoin {
             modules(
@@ -154,6 +156,10 @@ class MarketApplication : Application(), KoinComponent {
                     // 记录代理状态：上次开着才自动恢复内核；用户手动关过就保持关闭
                     if (url.isNotBlank() && repository.enabled.value) {
                         CrashLogger.log("auto proxy core: start with saved subscription")
+                        // 随机端口开关：开=内核随机分配；关=固定用保存的端口
+                        if (!repository.randomPort.value) {
+                            clash.setMixedPort(repository.mixedPort.value.toIntOrNull() ?: 0)
+                        }
                         clash.start(url)
                         // 端口留空时内核会随机分配，必须写回设置，否则代理页看到的端口与内核实际不一致
                         val actualPort = clash.mixedPort.value

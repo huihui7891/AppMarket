@@ -20,9 +20,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.util.lerp
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +48,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -63,6 +75,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -95,6 +108,10 @@ import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
 import com.app.market.resources.nav_updates
 import com.app.market.resources.no_change_log
+import com.app.market.resources.pull_refresh_done
+import com.app.market.resources.pull_refresh_pull
+import com.app.market.resources.pull_refresh_refreshing
+import com.app.market.resources.pull_refresh_release
 import com.app.market.resources.no_updates
 import com.app.market.resources.num_updates_pending
 import com.app.market.resources.update
@@ -105,15 +122,19 @@ import com.app.market.resources.updates_title
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.component.SourceTag
+import com.app.market.ui.component.rememberDownloadSourceBadge
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.LoadingBox
+import com.app.market.ui.component.ModuleReadmeText
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.APP_MARKET_LABEL
 import com.app.market.ui.util.appSourceBrandBrush
+import com.app.market.domain.model.theme.DownloadSourceBadge
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
@@ -121,6 +142,7 @@ import com.app.market.ui.util.appMarketBrandBrush
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.formatSize
+import com.app.market.ui.util.markdownToHtml
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
@@ -130,6 +152,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
@@ -198,17 +222,35 @@ fun UpdatesTab(
                     uiPlatform = uiPlatform,
                 )
 
-                UpdatesContent.Error -> UpdatesHint(
-                    stringResource(Res.string.update_check_failed),
-                    listPadding
+                // 「全部已是最新」和「检查失败」两个空态也要能下拉重新检查：
+                // 之前只有卡片列表包了 PullToRefresh，没有更新时下拉完全没反应
+                UpdatesContent.Error -> RefreshableHint(
+                    text = stringResource(Res.string.update_check_failed),
+                    padding = listPadding,
+                    refreshing = state.loading,
+                    onRefresh = { viewModel.refresh() },
                 )
 
-                UpdatesContent.Empty -> UpdatesHint(
-                    stringResource(Res.string.no_updates),
-                    listPadding
+                UpdatesContent.Empty -> RefreshableHint(
+                    text = stringResource(Res.string.no_updates),
+                    padding = listPadding,
+                    refreshing = state.loading,
+                    onRefresh = { viewModel.refresh() },
                 )
 
                 UpdatesContent.Cards -> Column(Modifier.fillMaxSize()) {
+                    val pullToRefreshState = rememberPullToRefreshState()
+                    PullToRefresh(
+                        // 检测中的进度只看卡片顶部那条进度（「检查更新中 x/y」），
+                        // 不再让下拉刷新头部弹那个转圈动画；下拉手势仍然可用（松手就收回去）
+                        isRefreshing = false,
+                        onRefresh = { viewModel.refresh() },
+                        pullToRefreshState = pullToRefreshState,
+                        contentPadding = PaddingValues(),
+                        // 下拉只作为「重新检查」的触发手势：不显示任何刷新文案，
+                        // 进度统一由卡片顶部的检查进度条表达
+                        refreshTexts = listOf("", "", "", ""),
+                    ) {
                     UpdatesCardList(
                         updates = state.updates,
                         downloadStates = downloadStates,
@@ -224,6 +266,7 @@ fun UpdatesTab(
                             .overScrollVertical()
                             .nestedScroll(scrollBehavior.nestedScrollConnection)
                     )
+                    }
                 }
             }
         }
@@ -250,6 +293,8 @@ private fun UpdatesCardList(
     val totalUpdateSize = remember(updates) {
         updates.sumOf { app -> app.deltaSize.takeIf { it > 0 } ?: app.apkSize }
     }
+    val sourceBadge = rememberDownloadSourceBadge()
+    val sourceBranded = sourceBadge == DownloadSourceBadge.BRAND
     LazyColumn(
         state = listState,
         modifier = modifier,
@@ -281,48 +326,75 @@ private fun UpdatesCardList(
                                 ),
                         )
                     }
+                    val checking = checkTotal > 0 && checkDone < checkTotal
+                    // 检查完成：标题「向下 + 变大 + 平移居中」一个连续动画；检查中保持原样
+                    val titleAnim by animateFloatAsState(
+                        targetValue = if (checking) 0f else 1f,
+                        animationSpec = tween(durationMillis = 400, easing = EaseInOutCubic),
+                    )
+                    val titleColor = if (filling) Color.White else MiuixTheme.colorScheme.onSurface
+                    val subColor = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text(
-                                stringResource(Res.string.num_updates_pending, updates.size),
-                                color = if (filling) Color.White else MiuixTheme.colorScheme.onSurface,
-                                style = MiuixTheme.textStyles.headline1.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 22.sp,
-                                ),
+                        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                            val titleText = stringResource(Res.string.num_updates_pending, updates.size)
+                            // 高度仅由 titleAnim 一条动画驱动（不要再叠 animateContentSize，双动画会打架抽搐）
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = lerp(72f, 38f, titleAnim).dp),
+                            ) {
+                                // 居中组只含「待更新」标题 + 检查进度行：这两行的中间 = 内容区中心
+                                Column {
+                                    Text(
+                                        text = titleText,
+                                        color = titleColor,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 26.sp,
+                                    )
+                                    if (checking) {
+                                        Text(
+                                            text = stringResource(Res.string.update_check_progress, checkDone, checkTotal),
+                                            color = subColor,
+                                            style = MiuixTheme.textStyles.body2.copy(lineHeight = 16.sp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppButton(
+                                text = stringResource(Res.string.update_all),
+                                onClick = { viewModel.downloadAll(updates) },
+                                cornerRadius = 100.dp,
+                                minHeight = 34.dp,
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
                             )
-                            Text(
-                                formatSize(totalUpdateSize),
-                                color = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
-                            )
-                            if (checkTotal > 0 && checkDone < checkTotal) {
-                                // 检测提示并入汇总卡，与应用更新卡片的副标题同一套排版
+                            // 更新总大小：常显在「全部更新」下方（原来挂在检查进度里，检查完会消失）
+                            if (totalUpdateSize > 0L) {
                                 Text(
-                                    text = stringResource(Res.string.update_check_progress, checkDone, checkTotal),
-                                    color = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
+                                    text = formatSize(totalUpdateSize),
+                                    color = subColor,
+                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 14.sp),
+                                    modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
                         }
-                        AppButton(
-                            text = stringResource(Res.string.update_all),
-                            onClick = { viewModel.downloadAll(updates) },
-                            cornerRadius = 100.dp,
-                            minHeight = 34.dp,
-                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        )
                     }
                 }
             }
         }
         itemsIndexed(updates, key = { _, app -> app.packageName }) { index, app ->
             val packageName = app.packageName
+            // LSPosed 模块：用本地已安装图标的 PNG 覆盖（仓库接口不带图标）
+            val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
+            val rowApp = iconOverrides[packageName]?.let { app.copy(icon = it) } ?: app
             val downloadState by remember(packageName, app.versionCode) {
                 derivedStateOf {
                     // 换源后旧来源的 DownloadState 仍按 packageName 留在 map 里，
@@ -337,30 +409,44 @@ private fun UpdatesCardList(
                 modifier = Modifier.animateItem(placementSpec = null),
                 horizontalPadding = 0.dp,
                 // 自更新走 AppMarket 品牌渐变；Google Play 用图标四色渐变；其余来源铺单色品牌底
-                containerBrush = run {
-                    val base = CardDefaults.defaultColors().color
-                    if (app.appId == SELF_UPDATE_APP_ID) {
-                        appMarketBrandBrush(base)
-                    } else {
-                        appSourceBrandBrush(app.source, base)
+                containerBrush = if (!sourceBranded) {
+                    null
+                } else {
+                    run {
+                        val base = CardDefaults.defaultColors().color
+                        if (app.appId == SELF_UPDATE_APP_ID) {
+                            appMarketBrandBrush(base)
+                        } else {
+                            appSourceBrandBrush(app.source, base)
+                        }
                     }
                 },
-                containerColor = run {
-                    val base = CardDefaults.defaultColors().color
-                    if (app.appId == SELF_UPDATE_APP_ID || appSourceBrandBrush(app.source, base) != null) {
-                        null
-                    } else {
-                        lerp(base, appSourceBrandColor(app.source), 0.22f)
+                containerColor = if (!sourceBranded) {
+                    CardDefaults.defaultColors().color
+                } else {
+                    run {
+                        val base = CardDefaults.defaultColors().color
+                        if (app.appId == SELF_UPDATE_APP_ID || appSourceBrandBrush(app.source, base) != null) {
+                            null
+                        } else {
+                            lerp(base, appSourceBrandColor(app.source), 0.22f)
+                        }
                     }
                 },
             ) {
                 UpdateItemRow(
-                    app = app,
+                    app = rowApp,
                     downloadState = downloadState,
                     onOpenDetail = { if (app.appId != SELF_UPDATE_APP_ID) onOpenDetail(app) },
                     onAction = { viewModel.download(app) },
                     onInstallDownloaded = viewModel::installDownloaded,
-                    showSource = true,
+                    showSource = sourceBranded,
+                    sourceBranded = sourceBranded,
+                    sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
+                        appSourceLabel(app.source)
+                    } else {
+                        null
+                    },
                     onCancel = viewModel::cancelDownload,
                     onIgnoreOnce = { viewModel.ignoreOnce(app) },
                     onIgnorePermanent = { viewModel.ignorePermanently(app) },
@@ -412,6 +498,10 @@ private fun UpdatesHeader(onBack: () -> Unit) {
 }
 
 // 也被更新历史页复用：折叠态把日志空白压平成单行
+/** 更新卡片展开/收起的统一动画：正文高度变化与操作行出入场共用一个时长。 */
+private val changeLogExpandSpec = tween<IntSize>(durationMillis = 220)
+private val changeLogFadeSpec = tween<Float>(durationMillis = 220)
+
 internal val WhitespaceRegex = Regex("\\s+")
 
 @Composable
@@ -426,6 +516,8 @@ private fun UpdateItemRow(
     onIgnoreOnce: () -> Unit,
     onIgnorePermanent: () -> Unit,
     showSource: Boolean = true,
+    sourceBranded: Boolean = true,
+    sourceLabelTag: String? = null,
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
     val changeLog = app.changeLog.toPlainStoreText().ifBlank { stringResource(Res.string.no_change_log) }
@@ -436,6 +528,8 @@ private fun UpdateItemRow(
     // 「展开」除了展开日志还负责露出忽略操作，因此折叠态始终显示，不做溢出检测
     val showMore = !expanded
     val changeLogStyle = MiuixTheme.textStyles.body2
+    val isSelfUpdate = app.appId == SELF_UPDATE_APP_ID
+    val uriHandler = LocalUriHandler.current
     // 品牌水印：来源名放大铺在卡片右下角，14% 透明度压在品牌底色上；showSource=false 时隐藏
     // 自更新不来自任何市场源，水印直接写品牌名，避免出现「小米」
     val brandText = when {
@@ -444,17 +538,17 @@ private fun UpdateItemRow(
         else -> appSourceLabel(app.source)
     }
     // 水印色：自更新用品牌蓝，其余来源用各自品牌色
-    val brandColor = if (app.appId == SELF_UPDATE_APP_ID) {
-        AppMarketBrandColor
-    } else {
-        appSourceBrandColor(app.source)
+    val brandColor = when {
+        !sourceBranded -> MiuixTheme.colorScheme.onSurfaceVariantActions
+        app.appId == SELF_UPDATE_APP_ID -> AppMarketBrandColor
+        else -> appSourceBrandColor(app.source)
     }
     val textMeasurer = rememberTextMeasurer()
     // Google Play 的水印用 Play 图标那种四色连续渐变（蓝→绿→黄→红）的混色，
     // 不是单色 —— 单色铺上去就是一团蓝，跟品牌识别对不上。
     val dark = MiuixTheme.colorScheme.onBackground.luminance() > 0.5f
-    val letterColors = appSourceLetterColors(app.source, dark)
-    val isGooglePlay = app.appId != SELF_UPDATE_APP_ID && app.source == AppSource.GOOGLE
+    val letterColors = if (sourceBranded) appSourceLetterColors(app.source, dark) else null
+    val isGooglePlay = sourceBranded && app.appId != SELF_UPDATE_APP_ID && app.source == AppSource.GOOGLE
     // 彩色（渐变/逐字母）比单色更容易被底色吃掉，透明度给得更高一档
     val brandAlpha = if (isGooglePlay || letterColors != null) 0.30f else 0.14f
     val brandTextLayout = remember(brandText, letterColors) {
@@ -527,9 +621,9 @@ private fun UpdateItemRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -538,17 +632,28 @@ private fun UpdateItemRow(
                     contentDescription = appDisplayName(app.displayName, app.source),
                     size = 48.dp,
                 )
-                Column(Modifier.width(195.dp)) {
-                    Text(
-                        text = appDisplayName(app.displayName, app.source),
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MiuixTheme.textStyles.headline1.copy(
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 22.sp,
-                        ),
-                    )
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = appDisplayName(app.displayName, app.source),
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MiuixTheme.textStyles.headline1.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 22.sp,
+                            ),
+                        )
+                        if (!sourceLabelTag.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            // 来源标签自己限宽+省略，绝不把应用名挤掉
+                            SourceTag(
+                                text = sourceLabelTag,
+                                modifier = Modifier.widthIn(max = 96.dp),
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(Res.string.version_transition_label),
@@ -591,22 +696,35 @@ private fun UpdateItemRow(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             )
         }
+        // 展开/收起统一用同一个时长：正文高度动画和操作行的出入场同步，
+        // 原来正文走 animateContentSize 的默认弹簧、操作行是硬出现，看起来一快一慢
         Box(
             Modifier
                 .fillMaxWidth()
-                .animateContentSize(),
+                .animateContentSize(animationSpec = changeLogExpandSpec),
         ) {
             SelectionContainer(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (expanded) changeLog else collapsedChangeLog,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 44.dp),
-                    maxLines = if (expanded) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Clip,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                    style = changeLogStyle,
-                )
+                if (isSelfUpdate && expanded) {
+                    // 自更新日志一般就是 .md 写的发布说明：展开后按 Markdown 渲染
+                    ModuleReadmeText(
+                        html = remember(changeLog) { markdownToHtml(changeLog) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 44.dp),
+                        onOpenLink = { url -> runCatching { uriHandler.openUri(url) } },
+                    )
+                } else {
+                    Text(
+                        text = if (expanded) changeLog else collapsedChangeLog,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 44.dp),
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Clip,
+                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        style = changeLogStyle,
+                    )
+                }
             }
             if (showMore) {
                 Row(
@@ -626,7 +744,13 @@ private fun UpdateItemRow(
                 }
             }
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = changeLogExpandSpec, expandFrom = Alignment.Top) +
+                fadeIn(animationSpec = changeLogFadeSpec),
+            exit = shrinkVertically(animationSpec = changeLogExpandSpec, shrinkTowards = Alignment.Top) +
+                fadeOut(animationSpec = changeLogFadeSpec),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -711,6 +835,33 @@ private fun UpdatesCheckingProgress(done: Int, total: Int, modifier: Modifier = 
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         UpdateCheckProgressBar(done = done, total = total, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** 空态提示 + 下拉刷新：提示文案本身不可滚动，套一层 verticalScroll 才能把下拉手势交给 PullToRefresh。 */
+@Composable
+private fun RefreshableHint(
+    text: String,
+    padding: PaddingValues,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val pullToRefreshState = rememberPullToRefreshState()
+    PullToRefresh(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        pullToRefreshState = pullToRefreshState,
+        contentPadding = PaddingValues(),
+        refreshTexts = listOf("", "", "", ""),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center,
+        ) {
+            UpdatesHint(text, padding)
+        }
     }
 }
 

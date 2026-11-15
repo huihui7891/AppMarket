@@ -182,6 +182,9 @@ fun AppButtonText(
     modifier: Modifier = Modifier,
     color: Color? = null,
     textAlign: TextAlign = TextAlign.Start,
+    autoSize: Boolean = true,
+    // 百分比这类文本宁可溢出也不压成「96…」，所以允许调用方改成 Visible
+    overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     val style = MiuixTheme.textStyles.body2
     val maxFontSize = style.fontSize.takeUnless { it == TextUnit.Unspecified } ?: 14.sp
@@ -191,12 +194,28 @@ fun AppButtonText(
         modifier = modifier,
         color = color ?: Color.Unspecified,
         textAlign = textAlign,
-        autoSize = DescendingSpAutoSize(minFontSize = minFontSize, maxFontSize = maxFontSize),
+        // 自适应字号只用于「长文案塞进固定按钮」；百分比这类逐帧变化的文本必须关掉，
+        // 否则每次数字变化都可能触发缩字号，字号来回跳变成抖动
+        autoSize = if (autoSize) {
+            DescendingSpAutoSize(minFontSize = minFontSize, maxFontSize = maxFontSize)
+        } else {
+            FixedSpAutoSize(maxFontSize)
+        },
         style = style,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Ellipsis,
+        overflow = overflow,
     )
+}
+
+/** 固定字号（不缩放）：用于逐帧变化的文本（百分比等），避免 autoSize 反复重算造成字号抖动。 */
+private data class FixedSpAutoSize(
+    val size: TextUnit,
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(
+        constraints: Constraints,
+        text: AnnotatedString,
+    ): TextUnit = size
 }
 
 private data class DescendingSpAutoSize(
@@ -348,14 +367,8 @@ fun AppActionButton(
                             else -> stringResource(Res.string.downloading_short)
                         },
                         percentMode = downloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
-                        fixedLabelWidth = if (
-                            (downloadState.phase == DownloadPhase.DOWNLOADING && percent != null) ||
-                                downloadState.phase == DownloadPhase.INSTALLING
-                        ) {
-                            ProgressLabelFixedWidth
-                        } else {
-                            null
-                        },
+                        // 不再固定宽度：按钮尺寸与「更新」按钮一致，「80%」「100%」「安装中」都不会把按钮撑大
+                        fixedLabelWidth = null,
                         fraction = if (installing) 1f else (percent ?: 0f).coerceIn(0f, 100f) / 100f,
                         onClick = {
                             if (installing) {
@@ -427,17 +440,19 @@ fun AppActionButton(
         return
     }
 
+    // 安装已经成功（actionKind 变成 OPEN）时，残留的「下载完成待安装」状态必须让位：
+    // 否则按钮会一直停在「安装」，用户手快点两下就会重复触发安装器。
+    val pendingInstall = downloadState?.isComplete == true && actionKind != AppActionKind.OPEN
     val buttonText = when {
         // Downloaded and waiting for the user to install it.
-        downloadState?.isComplete == true -> stringResource(Res.string.install)
+        pendingInstall -> stringResource(Res.string.install)
         else -> actionText
     }
-    val click: () -> Unit =
-        if (downloadState?.isComplete == true) ({ onInstallDownloaded(packageName) }) else onAction
+    val click: () -> Unit = if (pendingInstall) ({ onInstallDownloaded(packageName) }) else onAction
     // "Open" (already installed) keeps the neutral look; install/更新 use outline style
     // (colored border + colored text, no fill): install green, update primary blue.
-    val isInstallAction = actionKind == AppActionKind.INSTALL || downloadState?.isComplete == true
-    val neutral = downloadState == null && actionKind == AppActionKind.OPEN
+    val isInstallAction = actionKind == AppActionKind.INSTALL || pendingInstall
+    val neutral = actionKind == AppActionKind.OPEN
     val outlineColor = when {
         isInstallAction -> AppInstallGreen
         actionKind == AppActionKind.UPDATE -> MiuixTheme.colorScheme.primary
@@ -495,6 +510,8 @@ private fun DownloadProgressButton(
     val shownFraction = animatedFraction.value
     Box(
         modifier = modifier
+            // 百分比模式下按钮宽度写死：否则「9%」和「100%」内容宽度不同，框会随数字抖动
+            .then(if (percentMode) Modifier.width(ProgressButtonWidth) else Modifier)
             .widthIn(min = ButtonDefaults.MinWidth)
             .heightIn(min = minHeight)
             .squircleSurface(color = base, cornerRadius = 100.dp)
@@ -524,9 +541,11 @@ private fun DownloadProgressButton(
             color = baseTextColor,
             // 固定宽度时文字居中，避免百分比数字向左偏移
             textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
-            modifier = Modifier
-                .then(fixedLabelWidth?.let { Modifier.width(it) } ?: Modifier)
-                .padding(insideMargin),
+            // 百分比逐帧变化：固定字号，避免 autoSize 反复缩放造成抖动
+            autoSize = !percentMode,
+            // 宽度已经由按钮外框固定，文字不再限宽，宁可溢出也不省略成「96…」
+            overflow = if (percentMode) TextOverflow.Visible else TextOverflow.Ellipsis,
+            modifier = Modifier.padding(insideMargin),
         )
         // Same label in the fill-contrast color, clipped to the filled region so it covers the
         // base label only where the fill has reached.
@@ -544,14 +563,17 @@ private fun DownloadProgressButton(
                 text = displayLabel,
                 color = fillTextColor,
                 textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier
-.then(fixedLabelWidth?.let { Modifier.width(it) } ?: Modifier)
-                    .padding(insideMargin),
+                autoSize = !percentMode,
+                overflow = if (percentMode) TextOverflow.Visible else TextOverflow.Ellipsis,
+                modifier = Modifier.padding(insideMargin),
             )
 }
     }
 }
 private val ProgressLabelFixedWidth = 64.dp
+
+/** 进度按钮固定宽度：放得下「100%」，且不会随数字变化抖动。 */
+private val ProgressButtonWidth = 68.dp
 /** 取消（✕）入口：视觉尺寸与颜色收紧，触控范围保持不变。 */
 private val ActionCancelIconSize = 14.dp
 private val ActionCancelTouchSize = 28.dp

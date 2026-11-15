@@ -3,6 +3,7 @@ package com.app.market.ui.navigation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import com.app.market.ui.component.DownloadStatusButton
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -64,12 +67,14 @@ import com.app.market.resources.nav_downloads
 import com.app.market.resources.nav_today
 import com.app.market.resources.nav_updates
 import com.app.market.resources.nav_apps
+import com.app.market.resources.nav_ranking
 import com.app.market.resources.nav_games
 import com.app.market.ui.component.FloatingBottomBar
 import com.app.market.ui.component.FloatingBottomBarItem
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.screen.CategoryTab
+import com.app.market.ui.screen.RankingTab
 import com.app.market.ui.screen.DownloadingAppsScreen
 import com.app.market.ui.screen.SearchTab
 import com.app.market.ui.screen.SettingsTab
@@ -102,6 +107,9 @@ import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.NavigationRailValue
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -118,11 +126,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
 // 主页签集合按平台能力裁剪：桌面端（无法扫描已装应用 / 安装）不含「更新」。
-private enum class MainTab { Today, Games, Apps, Updates, Search, Downloads, Settings }
+private enum class MainTab { Today, Ranking, Updates, Search, Downloads, Settings }
 private fun MainTab.barTabKey(): String? = when (this) {
     MainTab.Today -> BottomBarTab.TODAY.key
-    MainTab.Games -> BottomBarTab.GAMES.key
-    MainTab.Apps -> BottomBarTab.APPS.key
+    MainTab.Ranking -> BottomBarTab.RANKING.key
     MainTab.Updates -> BottomBarTab.UPDATES.key
     MainTab.Search -> BottomBarTab.SEARCH.key
     MainTab.Downloads -> BottomBarTab.DOWNLOADS.key
@@ -158,10 +165,8 @@ fun MainPage(
     val tabs = remember(appManagementSupported, hiddenTabs) {
         buildList {
             add(MainTab.Today)
-            add(MainTab.Games)
-            add(MainTab.Apps)
+            add(MainTab.Ranking)
             if (appManagementSupported) add(MainTab.Updates)
-            add(MainTab.Downloads)
             add(MainTab.Search)
             add(MainTab.Settings)
         }.filterNot { it.barTabKey() in hiddenTabs }
@@ -257,24 +262,20 @@ fun MainPage(
                     bottomPadding = bottomPadding,
                     onClickViewUpdates = { tabs.indexOf(MainTab.Updates).takeIf { it >= 0 }?.let(mainPagerState::animateToPage) },
                     onClickArticle = { article ->
-                        navigator.push(Route.TodayArticle(article.rId))
+                        // 今日页条目一律先进卡片页（小米/ TapTap 的图文推荐、好游快爆的应用推荐都一样），
+                        // 卡片里再点应用才进详情，行为统一。
+                        if (article.rId.isNotBlank()) {
+                            navigator.push(Route.TodayArticle(article.rId))
+                        }
                     },
                 )
 
-                MainTab.Games -> CategoryTab(
-                    category = AppCategory.GAMES,
+                // 游戏与应用合并成一个「榜单」页：页内切换游戏榜 / 软件榜
+                MainTab.Ranking -> RankingTab(
                     viewModel = categoryViewModel,
                     bottomPadding = bottomPadding,
                     onOpenDetail = openDetail,
-                    isCurrentPage = selectedPage == tabs.indexOf(MainTab.Games),
-                )
-
-                MainTab.Apps -> CategoryTab(
-                    category = AppCategory.APPS,
-                    viewModel = categoryViewModel,
-                    bottomPadding = bottomPadding,
-                    onOpenDetail = openDetail,
-                    isCurrentPage = selectedPage == tabs.indexOf(MainTab.Apps),
+                    isCurrentPage = selectedPage == tabs.indexOf(MainTab.Ranking),
                 )
 
                 MainTab.Updates -> UpdatesTab(
@@ -376,7 +377,7 @@ fun MainPage(
             modifier = Modifier.fillMaxSize(),
             bottomBar = {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    if (!enableFloatingBottomBar) {
+                    val classicBar: @Composable () -> Unit = {
                         BlurredBar(backdrop = blurBackdrop, blurActive = blurActive) {
                             NavigationBar(color = barColor) {
                                 tabs.forEachIndexed { index, tab ->
@@ -391,50 +392,30 @@ fun MainPage(
                                 }
                             }
                         }
+                    }
+                    // 低版本（< Android 13）无 RenderEffect，玻璃栏不可用时回退经典栏
+                    if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
+                        classicBar()
                     } else {
-                        FloatingBottomBar(
-                            modifier = Modifier
-                                .padding(
-                                    bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues()
-                                        .calculateBottomPadding(),
-                                ),
-                            selectedIndex = mainPagerState.selectedPage,
-                            onSelected = { index -> onTabClick(index, tabs[index]) },
-                            backdrop = glassBackdrop,
-                            tabsCount = tabs.size,
-                            isBlurEnabled = enableFloatingBottomBarBlur,
+                        // OS4 glass 悬浮底栏（miuix-glass）：玻璃胶囊 + GlassMotion 动画；宽度按 tab 数收拢，不撑满全屏
+                        Box(
+                            modifier = Modifier.width(
+                                (if (tabs.size > 4) 56.dp else 76.dp) * tabs.size + 16.dp,
+                            ),
                         ) {
-                            tabs.forEachIndexed { index, tab ->
-                                val label = stringResource(tab.labelRes)
-                                FloatingBottomBarItem(
-                                    modifier = Modifier.defaultMinSize(minWidth = if (tabs.size > 4) 56.dp else 76.dp),
-                                    selected = mainPagerState.selectedPage == index,
-                                    onClick = { onTabClick(index, tab) },
-                                ) {
-                                    val badge = navigationBadge(tab, updatesState.updates.size)
-                                    val icon: @Composable () -> Unit = {
-                                        Icon(
-                                            modifier = Modifier.size(22.dp),
-                                            imageVector = tab.icon,
-                                            contentDescription = null,
-                                        )
-                                    }
-                                    if (badge != null) {
-                                        BadgedBox(badge = { badge() }) { icon() }
-                                    } else {
-                                        icon()
-                                    }
-                                    Text(
-                                        text = label,
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                            GlassNavigationBar(
+                            items = tabs.map { tab ->
+                                GlassNavigationItem(
+                                    icon = tab.icon,
+                                    label = stringResource(tab.labelRes),
+                                    contentDescription = stringResource(tab.labelRes),
+                                    badge = navigationBadge(tab, updatesState.updates.size),
+                                )
+                            },
+                            selectedIndex = mainPagerState.selectedPage,
+                            onSelect = { index -> onTabClick(index, tabs[index]) },
+                            backdrop = if (enableFloatingBottomBarBlur) glassBackdrop else null,
+                            )
                         }
                     }
                 }
@@ -457,6 +438,20 @@ fun MainPage(
                         ),
                     padding.calculateBottomPadding(),
                 )
+                // 右上角下载入口（原底栏「下载」标签移到这里）：图标 + 环形进度 + 总速度
+                val downloadStates by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        // 整体再往上挪一点；右侧多留一点空间给速度文字
+                        .padding(top = 0.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
+                ) {
+                    DownloadStatusButton(
+                        states = downloadStates.values,
+                        onClick = { navigator.push(Route.DownloadingApps) },
+                    )
+                }
             }
         }
     }
@@ -465,8 +460,7 @@ fun MainPage(
 
 private fun HomePage.toTab(): MainTab = when (this) {
     HomePage.TODAY -> MainTab.Today
-    HomePage.GAMES -> MainTab.Games
-    HomePage.APPS -> MainTab.Apps
+    HomePage.RANKING -> MainTab.Ranking
     HomePage.UPDATES -> MainTab.Updates
     HomePage.SEARCH -> MainTab.Search
     HomePage.DOWNLOADS -> MainTab.Downloads
@@ -476,9 +470,8 @@ private fun HomePage.toTab(): MainTab = when (this) {
 private val MainTab.icon
     get() = when (this) {
         MainTab.Today -> MiuixIcons.Create
-        MainTab.Games -> MiuixIcons.Play
+        MainTab.Ranking -> MiuixIcons.Play
         // 应用列表用宫格图标，与「今日」的 Create 区分开
-        MainTab.Apps -> MiuixIcons.GridView
         MainTab.Updates -> MiuixIcons.Update
         MainTab.Search -> MiuixIcons.Search
         MainTab.Downloads -> MiuixIcons.Download
@@ -488,8 +481,7 @@ private val MainTab.icon
 private val MainTab.labelRes
     get() = when (this) {
         MainTab.Today -> Res.string.nav_today
-        MainTab.Games -> Res.string.nav_games
-        MainTab.Apps -> Res.string.nav_apps
+        MainTab.Ranking -> Res.string.nav_ranking
         MainTab.Updates -> Res.string.nav_updates
         MainTab.Search -> Res.string.nav_search
         MainTab.Downloads -> Res.string.nav_downloads

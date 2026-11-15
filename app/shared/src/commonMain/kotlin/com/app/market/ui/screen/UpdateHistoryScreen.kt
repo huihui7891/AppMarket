@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +54,13 @@ import com.app.market.resources.update_history_first_install
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.HistoryRecordRow
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.util.appDisplayName
+import com.app.market.ui.util.appSourceLabel
+import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.currentLocalDate
 import com.app.market.ui.util.formatTimeHm
 import com.app.market.ui.util.localDateOf
@@ -207,45 +211,21 @@ private fun HistoryRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpenDetail(entry) }
-            .padding(16.dp),
+            .clickable { onOpenDetail(entry) },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIcon(
-                url = entry.icon,
-                contentDescription = appDisplayName(entry.displayName, entry.source),
-                size = 48.dp,
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = appDisplayName(entry.displayName, entry.source),
-                    style = MiuixTheme.textStyles.headline1,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    if (entry.previousVersionName.isEmpty()) {
-                        stringResource(Res.string.update_history_first_install, entry.versionName)
-                    } else {
-                        "${entry.previousVersionName} → ${entry.versionName}"
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Text(
-                formatTimeHm(entry.installedAt),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
+        HistoryRecordRow(
+            icon = entry.icon,
+            title = appDisplayName(entry.displayName, entry.source),
+            subtitle = if (entry.previousVersionName.isEmpty()) {
+                stringResource(Res.string.update_history_first_install, entry.versionName)
+            } else {
+                "${entry.previousVersionName} → ${entry.versionName}"
+            },
+            time = formatTimeHm(entry.installedAt),
+            sourceLabel = entry.source?.let { appSourceLabel(it) },
+            sourceColor = entry.source?.let { appSourceBrandColor(it) } ?: MiuixTheme.colorScheme.primary,
+        )
         val entryLog = entry.changeLog.toPlainStoreText()
     if (entryLog.isNotBlank()) {
             var expanded by rememberSaveable(entry.packageName, entry.installedAt) { mutableStateOf(false) }
@@ -257,7 +237,12 @@ private fun HistoryRow(
                 entryLog.replace(WhitespaceRegex, " ").trim()
             }
             val changeLogStyle = MiuixTheme.textStyles.body2
-            Box(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .animateContentSize(),
+            ) {
                 Text(
                     text = if (expanded) entryLog else collapsedChangeLog,
                     style = changeLogStyle,
@@ -301,6 +286,8 @@ private fun HistoryRow(
                     text = stringResource(Res.string.collapse_change_log),
                     modifier = Modifier
                         .align(Alignment.End)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp)
                         .clickable(interactionSource = null, indication = null) {
                             expanded = false
                         },

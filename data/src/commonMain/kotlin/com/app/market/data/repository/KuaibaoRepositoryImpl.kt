@@ -21,6 +21,11 @@ internal class KuaibaoRepositoryImpl(
         api.appDetail(appId)
     }
 
+    override suspend fun article(rId: String): com.app.market.domain.model.today.TodayArticle =
+        withContext(Dispatchers.Default) {
+            api.article(rId)
+        }
+
     override suspend fun recommendations(page: Int): com.app.market.domain.model.today.TodayFeedPage =
         withContext(Dispatchers.Default) {
             api.recommendations(page)

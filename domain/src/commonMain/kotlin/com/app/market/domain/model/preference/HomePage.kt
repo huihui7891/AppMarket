@@ -3,8 +3,7 @@ package com.app.market.domain.model.preference
 /** The tab opened on launch and returned to by Back. */
 enum class HomePage(val token: String) {
     TODAY("today"),
-    GAMES("games"),
-    APPS("apps"),
+    RANKING("ranking"),
     UPDATES("updates"),
     SEARCH("search"),
     DOWNLOADS("downloads"),

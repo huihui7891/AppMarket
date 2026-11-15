@@ -38,6 +38,7 @@ import com.app.market.resources.home_page_settings
 import com.app.market.resources.home_page_summary
 import com.app.market.resources.theme_section_startup
 import com.app.market.domain.model.theme.BottomBarTab
+import com.app.market.domain.model.theme.DownloadSourceBadge
 import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.model.theme.ThemeColorSource
 import com.app.market.domain.model.theme.ThemeColorSpec
@@ -45,7 +46,13 @@ import com.app.market.domain.model.theme.ThemePaletteStyle
 import com.app.market.platform.isBlurSettingSupported
 import com.app.market.platform.isPredictiveBackSupported
 import com.app.market.resources.Res
+import com.app.market.resources.theme_download_source_badge
+import com.app.market.resources.theme_download_source_badge_brand
+import com.app.market.resources.theme_download_source_badge_off
+import com.app.market.resources.theme_download_source_badge_plain
+import com.app.market.resources.theme_download_source_badge_summary
 import com.app.market.resources.nav_apps
+import com.app.market.resources.nav_ranking
 import com.app.market.resources.nav_downloads
 import com.app.market.resources.nav_games
 import com.app.market.resources.nav_search
@@ -104,8 +111,7 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import com.app.market.ui.component.AppSpinnerPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -141,6 +147,7 @@ fun ThemeSettingsScreen(
         onPaletteStyle = viewModel::setPaletteStyle,
         onColorSpec = viewModel::setColorSpec,
         onAmoledDark = viewModel::setAmoledDark,
+        onDownloadSourceBadge = viewModel::setDownloadSourceBadge,
         blurSupported = isBlurSettingSupported(),
         predictiveBackSupported = isPredictiveBackSupported(),
         modifier = modifier,
@@ -150,8 +157,7 @@ fun ThemeSettingsScreen(
 @Composable
 private fun bottomBarTabTitle(tab: BottomBarTab): String = when (tab) {
     BottomBarTab.TODAY -> stringResource(Res.string.nav_today)
-    BottomBarTab.GAMES -> stringResource(Res.string.nav_games)
-    BottomBarTab.APPS -> stringResource(Res.string.nav_apps)
+    BottomBarTab.RANKING -> stringResource(Res.string.nav_ranking)
     BottomBarTab.UPDATES -> stringResource(Res.string.nav_updates)
     BottomBarTab.SEARCH -> stringResource(Res.string.nav_search)
     BottomBarTab.DOWNLOADS -> stringResource(Res.string.nav_downloads)
@@ -177,6 +183,7 @@ private fun ThemeSettingsContent(
     onPaletteStyle: (ThemePaletteStyle) -> Unit,
     onColorSpec: (ThemeColorSpec) -> Unit,
     onAmoledDark: (Boolean) -> Unit,
+    onDownloadSourceBadge: (DownloadSourceBadge) -> Unit,
     blurSupported: Boolean,
     predictiveBackSupported: Boolean,
     modifier: Modifier = Modifier,
@@ -215,7 +222,7 @@ private fun ThemeSettingsContent(
                 val homePageOptions = HomePage.entries
                     .filterNot { it.barTabKey() in hiddenTabs }
                 CardSegmentContainer(isFirst = true, isLast = true, horizontalPadding = 0.dp) {
-                    WindowDropdownPreference(
+                    AppSpinnerPreference(
                         items = homePageOptions.map { stringResource(it.labelRes) },
                         selectedIndex = homePageOptions.indexOf(homePage).coerceAtLeast(0),
                         title = stringResource(Res.string.home_page),
@@ -235,7 +242,7 @@ private fun ThemeSettingsContent(
             val monetEnabled = state.colorSource != ThemeColorSource.DEFAULT
             item(key = "dark-mode") {
                 CardSegmentContainer(isFirst = true, isLast = false, horizontalPadding = 0.dp) {
-                    OverlayDropdownPreference(
+                    AppSpinnerPreference(
                         items = listOf(
                             stringResource(Res.string.theme_dark_mode_system),
                             stringResource(Res.string.theme_dark_mode_light),
@@ -255,6 +262,20 @@ private fun ThemeSettingsContent(
                         title = stringResource(Res.string.theme_amoled),
                         checked = state.amoledDark,
                         onCheckedChange = onAmoledDark,
+                    )
+                }
+            }
+            item(key = "download-source-badge") {
+                CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
+                    AppSpinnerPreference(
+                        items = DownloadSourceBadge.entries.map { stringResource(downloadSourceBadgeRes(it)) },
+                        selectedIndex = DownloadSourceBadge.entries.indexOf(state.downloadSourceBadge)
+                            .coerceAtLeast(0),
+                        title = stringResource(Res.string.theme_download_source_badge),
+                        summary = stringResource(Res.string.theme_download_source_badge_summary),
+                        onSelectedIndexChange = { index ->
+                            onDownloadSourceBadge(DownloadSourceBadge.entries[index])
+                        },
                     )
                 }
             }
@@ -278,7 +299,7 @@ private fun ThemeSettingsContent(
             if (monetEnabled) {
                 item(key = "palette-style") {
                     CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
-                        OverlayDropdownPreference(
+                        AppSpinnerPreference(
                             items = ThemePaletteStyle.entries.map { stringResource(paletteStyleRes(it)) },
                             selectedIndex = ThemePaletteStyle.entries.indexOf(state.paletteStyle),
                             title = stringResource(Res.string.theme_palette_style),
@@ -291,7 +312,7 @@ private fun ThemeSettingsContent(
                 }
                 item(key = "color-spec") {
                     CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
-                        OverlayDropdownPreference(
+                        AppSpinnerPreference(
                             items = listOf(
                                 stringResource(Res.string.theme_color_spec_2021),
                                 stringResource(Res.string.theme_color_spec_2025),
@@ -492,6 +513,12 @@ internal fun colorSpecIndex(spec: ThemeColorSpec): Int = ThemeColorSpec.entries.
 internal fun colorSpecAt(index: Int): ThemeColorSpec =
     ThemeColorSpec.entries[index.coerceIn(0, ThemeColorSpec.entries.lastIndex)]
 
+internal fun downloadSourceBadgeRes(style: DownloadSourceBadge): StringResource = when (style) {
+    DownloadSourceBadge.OFF -> Res.string.theme_download_source_badge_off
+    DownloadSourceBadge.PLAIN -> Res.string.theme_download_source_badge_plain
+    DownloadSourceBadge.BRAND -> Res.string.theme_download_source_badge_brand
+}
+
 internal fun paletteStyleRes(style: ThemePaletteStyle): StringResource = when (style) {
     ThemePaletteStyle.TONAL_SPOT -> Res.string.theme_palette_tonal_spot
     ThemePaletteStyle.NEUTRAL -> Res.string.theme_palette_neutral
@@ -529,8 +556,7 @@ private fun PaletteDots(modifier: Modifier = Modifier) {
 /** 首页候选项与底栏页签的对应关系；null 表示该页签不可被隐藏（如设置）。 */
 internal fun HomePage.barTabKey(): String? = when (this) {
     HomePage.TODAY -> BottomBarTab.TODAY.key
-    HomePage.GAMES -> BottomBarTab.GAMES.key
-    HomePage.APPS -> BottomBarTab.APPS.key
+    HomePage.RANKING -> BottomBarTab.RANKING.key
     HomePage.UPDATES -> BottomBarTab.UPDATES.key
     HomePage.SEARCH -> BottomBarTab.SEARCH.key
     HomePage.DOWNLOADS -> BottomBarTab.DOWNLOADS.key
@@ -540,8 +566,7 @@ internal fun HomePage.barTabKey(): String? = when (this) {
 internal val HomePage.labelRes
     get() = when (this) {
         HomePage.TODAY -> Res.string.nav_today
-        HomePage.GAMES -> Res.string.home_page_games
-        HomePage.APPS -> Res.string.home_page_apps
+        HomePage.RANKING -> Res.string.nav_ranking
         HomePage.UPDATES -> Res.string.nav_updates
         HomePage.SEARCH -> Res.string.nav_search
         HomePage.DOWNLOADS -> Res.string.home_page_downloads

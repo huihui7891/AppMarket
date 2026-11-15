@@ -56,6 +56,7 @@ import com.app.market.resources.Res
 import com.app.market.resources.back
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.progressiveBarBlur
+import com.app.market.ui.component.effect.OsBackground
 import com.app.market.ui.component.blur.progressiveBottomBarBlur
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.util.rememberIsWideScreen
@@ -124,6 +125,7 @@ fun CollapsibleContentTopAppBar(
     color: Color = MiuixTheme.colorScheme.surface,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    alwaysShowActions: Boolean = false,
     expandedContentBehindToolbar: Boolean = false,
     applyWindowInsets: Boolean = true,
     expandedContent: @Composable () -> Unit,
@@ -196,7 +198,7 @@ fun CollapsibleContentTopAppBar(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (compactContentVisible) actions()
+                    if (compactContentVisible || alwaysShowActions) actions()
                 }
             }
             Box(
@@ -320,6 +322,7 @@ fun CollapsibleMarketScaffold(
     title: String,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
+    alwaysShowActions: Boolean = false,
     expandedContentBehindToolbar: Boolean = false,
     expandedNavigationIconTint: Color = MiuixTheme.colorScheme.onSurface,
     showNavigationIcon: Boolean = true,
@@ -368,6 +371,7 @@ fun CollapsibleMarketScaffold(
                         }
                     },
                     actions = actions,
+                    alwaysShowActions = alwaysShowActions,
                     expandedContentBehindToolbar = expandedContentBehindToolbar,
                     applyWindowInsets = applyWindowInsets,
                     expandedContent = expandedContent,
@@ -404,6 +408,7 @@ fun MarketScaffold(
     val blurActive = backdrop != null
     val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
 
+    OsBackground {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -433,6 +438,7 @@ fun MarketScaffold(
     ) { innerPadding ->
         val backdropModifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier
         content(innerPadding, backdropModifier, scrollBehavior)
+    }
     }
 }
 

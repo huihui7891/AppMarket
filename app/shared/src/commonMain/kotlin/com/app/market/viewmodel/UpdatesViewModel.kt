@@ -25,6 +25,7 @@ import com.app.market.resources.update_available_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -94,6 +97,9 @@ class UpdatesViewModel(
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
 
+    /** LSPosed 条目的本地图标覆盖：仓库接口不给图标，模块已装在设备上，直接读 PackageManager。 */
+    val iconOverrides = MutableStateFlow<Map<String, String>>(emptyMap())
+
     // Separate flow (not in [uiState]) so the pager can read the seeded value synchronously.
     val homePage: StateFlow<HomePage> = prefs.homePage
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
@@ -154,19 +160,21 @@ class UpdatesViewModel(
     private var latestSelfUpdate: SelfUpdate? = null
 
     init {
-        // Seed the last result for an instant warm launch — reconciled against the installed set so
-        // out-of-band updates don't flash a stale row. Only while the live check hasn't returned yet.
+        // 更新列表里的 LSPosed 模块：懒加载本地图标（未安装的拿不到，保持空白）
         viewModelScope.launch {
-            val selectedSource = prefs.updateSource.value
-            // The legacy cache is Xiaomi-owned. Never show it while a non-Xiaomi update source is selected.
-            val cached = if (selectedSource == AppSource.XIAOMI || selectedSource == null) {
-                sources.loadReconciledCachedUpdates()
-            } else {
-                emptyList()
-            }
-            if (cached.isNotEmpty()) {
-                _raw.update { if (it.all.isEmpty()) it.copy(all = cached) else it }
-            }
+            uiState
+                .map { state -> state.updates.filter { it.source == AppSource.LSPOSED }.map { it.packageName } }
+                .distinctUntilChanged()
+                .collect { packagesToLoad ->
+                    packagesToLoad
+                        .filter { it !in iconOverrides.value }
+                        .forEach { pkg ->
+                            launch {
+                                val url = sources.installedIcon(pkg) ?: return@launch
+                                iconOverrides.update { current -> current + (pkg to url) }
+                            }
+                        }
+                }
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
@@ -253,6 +261,9 @@ class UpdatesViewModel(
     val showUpdateSource: StateFlow<Boolean> = prefs.showUpdateSource
     fun setShowUpdateSource(value: Boolean) = persist { prefs.setShowUpdateSource(value) }
 
+    /** 下拉刷新：重新跑一遍更新检查。 */
+    fun refresh() = runCheck()
+
     fun startInitialCheck() {
         if (initialCheckStarted) return
         initialCheckStarted = true
@@ -274,6 +285,19 @@ class UpdatesViewModel(
         checkJob = viewModelScope.launch {
             // 本轮检查因超时被跳过的来源，检查结束后统一提示
             val timedOut = mutableListOf<AppSource>()
+            // 下拉刷新时列表里已有内容：中间结果先不往 UI 推（否则每来一个来源就把列表刷成一小撮，
+            // 用户看到的就是「缓存被清空了」），等全部来源跑完一次性替换。
+            val keepPrevious = _raw.value.all.isNotEmpty()
+            // 单来源结果推 UI：刷新中只更新内存里的最终值，不动列表
+            fun publish(list: List<MarketAppInfo>) {
+                if (keepPrevious) return
+                _raw.update { current ->
+                    current.copy(
+                        all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(list))),
+                        appListPermissionRequired = false,
+                    )
+                }
+            }
             try {
                 val selectedSource = prefs.updateSource.value
                 var latestLiveUpdates: List<MarketAppInfo>? = null
@@ -292,6 +316,11 @@ class UpdatesViewModel(
                                 try {
                                     // 卡住的来源（lsposed / GitHub / GitLab 等自建源常见）不能拖住整体：
                                     // 超时即视为该源失败，进度条推进，最后统一提示哪几个源跳过了。
+                                    // 关键：整段检查放到 Default 线程。
+                                    // viewModelScope 默认跑在 Main，一旦用户进设置页（大量包管理查询/重组），
+                                    // 主线程被占满，检查的续体迟迟拿不到线程，wall-clock 超时就会先到 —— 表现为
+                                    // 「检查更新时打开设置就提示检查超时」。放到 Default 后与 UI 线程解耦。
+                                    withContext(Dispatchers.Default) {
                                     withTimeoutOrNull(checkTimeoutMillis()) {
                                     sources.checkUpdatesFlow(source).collect { updates ->
                                         perSourceResults[source] = updates
@@ -301,15 +330,11 @@ class UpdatesViewModel(
                                             prefs.updateSourcePriority.value,
                                         )
                                         latestLiveUpdates = merged
-                                        _raw.update { current ->
-                                            current.copy(
-                                                all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(merged))),
-                                                appListPermissionRequired = false,
-                                            )
-                                        }
+                                        publish(merged)
                                     }
                                     completed = true
                                     succeededSources++
+                                    }
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
@@ -339,17 +364,14 @@ class UpdatesViewModel(
                     _raw.update { it.copy(checkTotal = 1, checkDone = 0) }
                     var completed = false
                     try {
+                        withContext(Dispatchers.Default) {
                         withTimeoutOrNull(checkTimeoutMillis()) {
                         sources.checkUpdatesFlow(selectedSource).collect { updates ->
                             latestLiveUpdates = updates
-                            _raw.update { current ->
-                                current.copy(
-                                    all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(updates))),
-                                    appListPermissionRequired = false,
-                                )
-                            }
+                            publish(updates)
                         }
                         completed = true
+                        }
                         }
                     } finally {
                         if (!completed && latestLiveUpdates == null) {
@@ -373,11 +395,7 @@ class UpdatesViewModel(
                         all = orderedUpdates,
                     )
                 }
-                // 空结果不覆盖缓存：市场接口偶发返回空时保住暖启动列表（已装上的行会在对账时被剔除），
-                // 避免一次静默的空响应把更新列表“洗没”且重启后依然为空
-                if ((selectedSource == AppSource.XIAOMI || selectedSource == null) && finalUpdates.isNotEmpty()) {
-                    prefs.saveCachedUpdates(orderedUpdates)
-                }
+                // 更新缓存不再落盘：退出后缓存即失效，重进更新页从全新检查开始，不闪老结果
                 // 有来源因超时被跳过：提示用户（不阻断其他来源的检查结果）
                 if (timedOut.isNotEmpty()) {
                     _skippedSources.value = timedOut.distinct()

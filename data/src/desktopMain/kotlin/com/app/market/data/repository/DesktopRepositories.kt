@@ -54,6 +54,12 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
     override suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {}
     override suspend fun downloadConnections(): Int = 1
     override suspend fun setDownloadConnections(connections: Int) {}
+    override suspend fun dynamicPartCreationEnabled(): Boolean = false
+    override suspend fun setDynamicPartCreationEnabled(enabled: Boolean) {}
+    override suspend fun minPartSizeBytes(): Long = 512L * 1024
+    override suspend fun setMinPartSizeBytes(size: Long) {}
+    override suspend fun partMaxRetries(): Int = 10
+    override suspend fun setPartMaxRetries(count: Int) {}
     override suspend fun concurrentDownloads(): Int = 3
     override suspend fun setConcurrentDownloads(count: Int) {}
     override suspend fun deltaFallbackNoticeEnabled(): Boolean = false

@@ -65,6 +65,8 @@ import com.app.market.resources.clear_history
 import com.app.market.resources.confirm
 import com.app.market.resources.nav_search
 import com.app.market.resources.no_results
+import com.app.market.resources.proxy_unreachable
+import com.app.market.resources.proxy_unreachable_hint
 import com.app.market.resources.source_unreachable
 import com.app.market.resources.open
 import com.app.market.resources.reserve
@@ -131,7 +133,11 @@ fun SearchTab(
         snapshotFlow {
             val info = listState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible >= 0 && info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+            // 只在「用户正在滚动」时判触底：切页面回来/列表刷新后停在底部不算，避免每次进页面都自动加载下一页
+            listState.isScrollInProgress &&
+                lastVisible >= 0 &&
+                info.totalItemsCount > 0 &&
+                lastVisible >= info.totalItemsCount - 3
         }
             .distinctUntilChanged()
             .collect { atBottom -> if (atBottom) viewModel.loadMore() }
@@ -366,13 +372,28 @@ private fun SearchResultsList(
                     "timeout", "timed out", "connect", "unable to resolve", "unknownhost",
                     "ssl", "connection", "refused", "unreachable", "network",
                 ).any { raw.contains(it, ignoreCase = true) }
+                // 连的是本机代理端口却连不上 → 几乎都是「代理内核没启动 / 端口变了」，
+                // 直接说人话，别让用户对着 Failed to connect 发懵
+                val localProxyPort = Regex("""(?:127\.0\.0\.1|localhost|::1)[:/](\d{2,5})""")
+                    .find(raw)?.groupValues?.getOrNull(1)
                 Column {
                     Text(
-                        if (networkIssue) stringResource(Res.string.source_unreachable) else raw,
+                        when {
+                            localProxyPort != null -> stringResource(Res.string.proxy_unreachable, localProxyPort)
+                            networkIssue -> stringResource(Res.string.source_unreachable)
+                            else -> raw
+                        },
                         color = MiuixTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
-                    if (networkIssue) {
+                    if (localProxyPort != null) {
+                        Text(
+                            stringResource(Res.string.proxy_unreachable_hint),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.footnote1,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    } else if (networkIssue) {
                         Text(
                             raw,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

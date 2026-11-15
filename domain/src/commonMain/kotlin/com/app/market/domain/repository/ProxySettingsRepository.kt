@@ -43,6 +43,8 @@ interface ProxySettingsRepository {
     val blacklist: StateFlow<Set<AppSource>>
     /** 内置内核的本地混合端口，允许自定义（默认 7890）。 */
     val mixedPort: StateFlow<String>
+    /** 混合端口是否每次启动随机分配（关=固定用保存的端口）。 */
+    val randomPort: StateFlow<Boolean>
 
     val subscriptionUrl: StateFlow<String>
 
@@ -59,6 +61,7 @@ interface ProxySettingsRepository {
     suspend fun setHost(value: String)
     suspend fun setPort(value: String)
     suspend fun setMixedPort(value: String)
+    suspend fun setRandomPort(value: Boolean)
     suspend fun setMode(value: ProxyMode)
     suspend fun setSourceIncluded(source: AppSource, included: Boolean)
     suspend fun setSubscriptionUrl(value: String)
