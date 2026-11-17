@@ -29,6 +29,8 @@ interface MarketRepository {
     suspend fun sameDeveloperApps(appId: Long): List<MarketAppInfo>
     suspend fun downloadMeta(app: MarketAppInfo, keyword: String): DownloadMeta
     suspend fun downloadUpdateMeta(app: MarketAppInfo): DownloadMeta
+    /** 直接读未对账的缓存（毫秒级），用于首屏秒开；随后再用 loadReconciledCachedUpdates 对账。 */
+    suspend fun loadRawCachedUpdates(): List<MarketAppInfo>
     suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo>
     suspend fun checkManualUpdate(request: ManualUpdateRequest): ManualUpdateResult
     fun checkUpdatesFlow(): Flow<List<MarketAppInfo>>

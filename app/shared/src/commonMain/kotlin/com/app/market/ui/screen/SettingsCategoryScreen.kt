@@ -1,5 +1,12 @@
 package com.app.market.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +35,8 @@ import com.app.market.resources.Res
 import com.app.market.resources.check_timeout
 import com.app.market.resources.check_timeout_summary
 import com.app.market.resources.check_timeout_value
+import com.app.market.resources.receive_prerelease
+import com.app.market.resources.receive_prerelease_summary
 import com.app.market.resources.about
 import com.app.market.resources.about_summary
 import com.app.market.resources.app_detail
@@ -158,6 +167,7 @@ fun SettingsCategoryScreen(
     onNavigateAbout: () -> Unit,
     onNavigateProxy: () -> Unit,
     onNavigateMisc: () -> Unit,
+    onNavigateTranslation: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val releaseToken = koinInject<ReleaseTokenRepository>()
@@ -215,9 +225,9 @@ fun SettingsCategoryScreen(
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     when (category) {
                         SettingsCategories.SOURCES -> {
-                            // GitHub / GitLab 只是附加来源，不进来源设置
+                            // 更新来源：含 GitHub / GitLab（Release 仓库源，能参与更新比对）
                             val updateSourceOptions =
-                                AppSource.UpdateSourceOptions.filterNot { it in AppSource.ExtraSources }
+                                AppSource.UpdateSourceOptions
                             // 评论来源：提供评论接口的来源，可选「跟随应用来源」（null）
                             val commentSourceOptions = AppSource.CommentSources
                             // 下拉首项固定为「跟随应用来源」；索引用可变状态，点选即时反馈
@@ -231,10 +241,12 @@ fun SettingsCategoryScreen(
                                 )
                             }
                             val todaySourceOptions = AppSource.entries
+                                // 今日流只给「原生提供今日内容」的来源；GitHub / GitLab 没有今日概念
+                                // （它们只是回退到小米今日），不能出现在这里给用户选
                                 .filter { it.capabilities.supportsTodayFeed && it !in AppSource.ExtraSources }
                             val categorySourceOptions = AppSource.CategorySourceOptions
                             val searchSourceOptions =
-                                AppSource.SearchSourceOptions.filterNot { it in AppSource.ExtraSources }
+                                AppSource.SearchSourceOptions
                             AppSpinnerPreference(
                                 title = stringResource(Res.string.today_source),
                                 summary = stringResource(Res.string.today_source_summary),
@@ -335,6 +347,14 @@ fun SettingsCategoryScreen(
                                     updatesViewModel.setCheckTimeoutSeconds(timeoutOptions[index])
                                 },
                             )
+                            val includePrerelease by updatesViewModel.includePrereleaseUpdates
+                                .collectAsStateWithLifecycle()
+                            SwitchPreference(
+                                title = "包含预览版更新",
+                                summary = "GitHub / LSPosed 来源把 prerelease、beta、rc 版本也算作新版本",
+                                checked = includePrerelease,
+                                onCheckedChange = updatesViewModel::setIncludePrereleaseUpdates,
+                            )
                             SwitchPreference(
                                 title = stringResource(Res.string.show_system_apps),
                                 summary = stringResource(Res.string.show_system_apps_summary),
@@ -348,13 +368,18 @@ fun SettingsCategoryScreen(
                                     checked = installerState.deltaUpdateEnabled,
                                     onCheckedChange = installerSettingsViewModel::setDeltaUpdateEnabled,
                                 )
-                                if (installerState.deltaUpdateEnabled) {
+                                AnimatedVisibility(
+                                    visible = installerState.deltaUpdateEnabled,
+                                    enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+                                ) {
                                     SwitchPreference(
                                         title = stringResource(Res.string.installer_delta_fallback_notice),
                                         summary = stringResource(Res.string.installer_delta_fallback_notice_summary),
                                         checked = installerState.deltaFallbackNoticeEnabled,
                                         onCheckedChange = installerSettingsViewModel::setDeltaFallbackNoticeEnabled,
                                     )
+                                
                                 }
                             }
                             ArrowPreference(
@@ -444,7 +469,12 @@ fun SettingsCategoryScreen(
                                     checked = installerState.multiThreadDownloadEnabled,
                                     onCheckedChange = installerSettingsViewModel::setMultiThreadDownloadEnabled,
                                 )
-                                if (installerState.multiThreadDownloadEnabled) {
+                                AnimatedVisibility(
+                                    visible = installerState.multiThreadDownloadEnabled,
+                                    enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
                                     AppSpinnerPreference(
                                         title = stringResource(Res.string.download_connections),
                                         summary = stringResource(Res.string.download_connections_summary),
@@ -489,6 +519,8 @@ fun SettingsCategoryScreen(
                                             installerSettingsViewModel.setPartMaxRetries(partRetryOptions[it])
                                         },
                                     )
+                                
+                                    }
                                 }
                             }
                             if (installerState.installationSupported) {
@@ -498,18 +530,26 @@ fun SettingsCategoryScreen(
                                     onClick = onNavigateInstaller,
                                 )
                                 if (installerState.focusNotificationSupported) {
-                                    SwitchPreference(
-                                        // OS3 带岛胶囊称「超级岛」，OS2 仅焦点通知
-                                        title = stringResource(
-                                            if (installerState.xiaomiIslandSupported) {
-                                                Res.string.xiaomi_island_optimization
-                                            } else {
-                                                Res.string.focus_notification_optimization
-                                            }
-                                        ),
-                                        summary = stringResource(Res.string.xiaomi_island_optimization_summary),
-                                        checked = installerState.xiaomiIslandOptimizationEnabled,
-                                        onCheckedChange = installerSettingsViewModel::setXiaomiIslandOptimizationEnabled,
+                                    val styleValues = listOf("off", "normal", "live", "island")
+                                    val styleLabels = listOf("关闭", "普通", "实时通知", "小米超级岛")
+                                    val styleIndex = styleValues
+                                        .indexOf(installerState.downloadNotificationStyle)
+                                        .coerceAtLeast(0)
+                                    // 副标题跟着当前选项走：岛那档沿用原来的白名单提示
+                                    val styleSummary = when (styleValues[styleIndex]) {
+                                        "off" -> "关闭下载与安装过程中的通知"
+                                        "normal" -> "普通进度通知"
+                                        "live" -> "安卓原生实时活动通知"
+                                        else -> stringResource(Res.string.xiaomi_island_optimization_summary)
+                                    }
+                                    AppSpinnerPreference(
+                                        title = "下载通知",
+                                        summary = styleSummary,
+                                        items = styleLabels,
+                                        selectedIndex = styleIndex,
+                                        onSelectedIndexChange = {
+                                            installerSettingsViewModel.setDownloadNotificationStyle(styleValues[it])
+                                        },
                                     )
                                 }
                             }
@@ -545,6 +585,11 @@ fun SettingsCategoryScreen(
                                 title = "杂项",
                                 summary = "名称精简、剪贴板识别、日志",
                                 onClick = onNavigateMisc,
+                            )
+                            ArrowPreference(
+                                title = "翻译",
+                                summary = "翻译引擎、AI接口地址与密钥",
+                                onClick = onNavigateTranslation,
                             )
                             ArrowPreference(
                                 title = stringResource(Res.string.device_profile),

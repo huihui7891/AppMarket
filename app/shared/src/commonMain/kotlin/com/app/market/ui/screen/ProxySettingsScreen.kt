@@ -93,7 +93,6 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.app.market.ui.component.AppSpinnerPreference
-import com.app.market.ui.widget.MiuixNodeDropdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -143,8 +142,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     // 当前生效模式对应的那份名单
     val activeSources = if (mode == ProxyMode.WHITELIST) whitelist else blacklist
     // 已选中的排在最前，其余按来源顺序
-    // 已下架的来源（F-Droid / IzzyOnDroid / 清华镜像 / 360）不再出现在代理来源列表
-    val availableSources = AppSource.entries.filterNot { it in AppSource.Disabled }
+    val availableSources = AppSource.entries
     val orderedSources = availableSources.sortedByDescending { it in activeSources }
 
     /** 起内核并把系统代理指向它（端口由内核决定，可能随机）。 */
@@ -287,20 +285,32 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                                 )
                             }
                         }
-                        // 节点切换：下拉里带延迟；「自动选择」是内核里的 url-test 组
+                        // 节点切换：与「来源设置」等其它下拉完全同一套写法（AppSpinnerPreference →
+                        // miuix GlassDropdownPreference），位置/动画/尺寸全由组件决定，不自绘弹层。
+                        // 延迟与超时只作为选项文字的一部分（组件只接受纯字符串）。
                         val nodeNames = clashNodes.distinct()
-                        MiuixNodeDropdown(
+                        // miuix 的选项行按 216dp 截断，整串超长时会把尾巴（延迟）吃掉。
+                        // 所以先按「显示宽度」把名称收短（名称才允许被挤压），再拼延迟 / 超时。
+                        val nodeItems = nodeNames.map { name ->
+                            val ms = delays[name]
+                            when {
+                                ms != null -> "${nodeLabelBudget(name, 9.0)} · ${ms}ms"
+                                name in timeouts -> "${nodeLabelBudget(name, 10.0)} · 超时"
+                                else -> name
+                            }
+                        }
+                        AppSpinnerPreference(
+                            items = nodeItems,
+                            selectedIndex = nodeNames.indexOf(currentNode).coerceAtLeast(0),
                             title = stringResource(Res.string.proxy_node),
-                            value = currentNode,
-                            nodes = nodeNames,
-                            delays = delays,
-                            timeouts = timeouts,
-                            selected = currentNode,
-                            onSelect = { name ->
-                                scope.launch {
-                                    runCatching { clash.selectNode(name) }
-                                        .onSuccess { repository.setSelectedNode(name) }
-                                        .onFailure { switchError = it.message ?: it.toString() }
+                            onSelectedIndexChange = { index ->
+                                val target = nodeNames.getOrNull(index)
+                                if (target != null) {
+                                    scope.launch {
+                                        runCatching { clash.selectNode(target) }
+                                            .onSuccess { repository.setSelectedNode(target) }
+                                            .onFailure { switchError = it.message ?: it.toString() }
+                                    }
                                 }
                             },
                         )
@@ -371,6 +381,27 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
 }
 
 /** 「12/87 · 最快 96 · 平均 143 ms」；只测到一半也照样显示。 */
+/**
+ * 按「显示宽度」截断节点名，给延迟腾出位置。
+ *
+ * 中日韩/全角字符算 1 个单位，ASCII 算 0.5 个单位（大致等于 body1 字号的宽度比）；
+ * 超出 [budget] 就用省略号收尾，保证拼上「 · 1155ms」后整串不会被 miuix 的 216dp 上限截掉。
+ */
+private fun nodeLabelBudget(name: String, budget: Double): String {
+    var units = 0.0
+    val sb = StringBuilder()
+    for (ch in name) {
+        val w = if (ch.code < 0x2E80) 0.5 else 1.0
+        if (units + w > budget) {
+            sb.append('…')
+            return sb.toString()
+        }
+        sb.append(ch)
+        units += w
+    }
+    return name
+}
+
 private fun delaySummary(delays: Map<String, Int>, total: Int): String {
     if (delays.isEmpty()) return ""
     val sorted = delays.values.sorted()

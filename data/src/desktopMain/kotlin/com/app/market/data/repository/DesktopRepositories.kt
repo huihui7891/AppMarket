@@ -68,6 +68,18 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
     override fun xiaomiIslandSupported(): Boolean = false
     override suspend fun xiaomiIslandOptimizationEnabled(): Boolean = false
     override suspend fun setXiaomiIslandOptimizationEnabled(enabled: Boolean) {}
+    override suspend fun downloadNotificationStyle(): String = "island"
+    override suspend fun setDownloadNotificationStyle(style: String) {}
+    override suspend fun installerSourceMode(): String = "google_play"
+    override suspend fun setInstallerSourceMode(mode: String) {}
+    override suspend fun customInstallerSource(): String = ""
+    override suspend fun setCustomInstallerSource(packageName: String) {}
+    override suspend fun manualDexoptEnabled(): Boolean = false
+    override suspend fun setManualDexoptEnabled(enabled: Boolean) {}
+    override suspend fun dexoptMode(): String = "speed-profile"
+    override suspend fun setDexoptMode(mode: String) {}
+    override suspend fun dexoptForceEnabled(): Boolean = false
+    override suspend fun setDexoptForceEnabled(enabled: Boolean) {}
 }
 
 class DesktopInstallerDiscoveryRepositoryImpl : InstallerDiscoveryRepository {

@@ -8,6 +8,10 @@ private const val Namespace = "installer_prefs"
 internal object InstallerPreferenceKeys {
     val Mode = StringPreferenceKey(Namespace, "mode")
     val ThirdPartyInstallerPackage = StringPreferenceKey(Namespace, "custom_pkg")
+    /** Root 提权命令（默认 su，可改成 ksud/apatch 等）。 */
+    val PrivilegeCommand = StringPreferenceKey(Namespace, "privilege_command")
+    /** 安装完成后自动删除安装包（默认开）；安装包默认存放在 Download/AppMarket。 */
+    val DeletePackageAfterInstall = BooleanPreferenceKey(Namespace, "delete_package_after_install", default = true)
     val SaveToDownloads = BooleanPreferenceKey(Namespace, "save_to_downloads", default = false)
     val SaveToDownloadsMigrated = BooleanPreferenceKey(Namespace, "save_to_downloads_migrated")
     val LegacyDeleteAfterInstall = BooleanPreferenceKey(Namespace, "delete_after_install")
@@ -24,5 +28,15 @@ internal object InstallerPreferenceKeys {
     val PartMaxRetries = StringPreferenceKey(Namespace, "part_max_retries")
     val ConcurrentDownloads = StringPreferenceKey(Namespace, "concurrent_downloads")
     val XiaomiIslandOptimization = BooleanPreferenceKey(Namespace, "xiaomi_island_optimization")
+
+    /** 下载通知样式四档：off（关闭）/ normal（普通）/ live（实时通知）/ island（小米超级岛）。 */
+    val DownloadNotificationStyle = StringPreferenceKey(Namespace, "download_notification_style")
     val AutoCheckUpdates = BooleanPreferenceKey(Namespace, "auto_check_updates", default = true)
+    /** 安装来源三档：default（按来源自动）/ google_play / custom；仅 Root/Shizuku 生效。 */
+    val InstallerSourceMode = StringPreferenceKey(Namespace, "installer_source_mode")
+    val CustomInstallerSource = StringPreferenceKey(Namespace, "custom_installer_source")
+    /** 安装后手动触发 dex2oat（pm compile）；仅 Root/Shizuku 生效。 */
+    val ManualDexopt = BooleanPreferenceKey(Namespace, "manual_dexopt", default = false)
+    val DexoptMode = StringPreferenceKey(Namespace, "dexopt_mode")
+    val DexoptForce = BooleanPreferenceKey(Namespace, "dexopt_force", default = false)
 }

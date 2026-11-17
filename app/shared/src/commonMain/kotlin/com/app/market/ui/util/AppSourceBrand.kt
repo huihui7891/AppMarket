@@ -22,11 +22,8 @@ fun appSourceBrandColor(source: AppSource): Color = when (source) {
     AppSource.TENCENT -> Color(0xFF00A4FF) // 应用宝蓝
     AppSource.BOX7723 -> Color(0xFF3EB575) // 7723 绿
     AppSource.FDROID -> Color(0xFF1976D2) // F-Droid 蓝
-    AppSource.IZZYONDROID -> Color(0xFF00897B) // Izzy 青绿
-    AppSource.FDROID_TUNA -> Color(0xFF64B5F6) // 清华镜像浅蓝
-    AppSource.X360 -> Color(0xFF2BA24C) // 360 绿
-    AppSource.SHOUDJI -> Color(0xFFE64A19) // 手机乐园橙红
-    AppSource.HAIS -> Color(0xFF0097A7) // 海狮青
+    AppSource.APKPURE -> Color(0xFF2CB472) // APKPure 绿
+    AppSource.APTOIDE -> Color(0xFFFD6A00) // Aptoide 橙
     AppSource.GITHUB -> Color(0xFF24292F) // GitHub 墨黑
     AppSource.LSPOSED -> Color(0xFFD32F2F) // LSPosed 红
     AppSource.GITLAB -> Color(0xFFFC6D26) // GitLab 橙

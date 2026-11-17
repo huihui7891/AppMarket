@@ -10,6 +10,12 @@ package com.app.market.data.remote.google
  */
 var GoogleDevicePropertiesOverrides: Map<String, String> = emptyMap()
 
+/**
+ * 用户在「设备信息 → Google Play」里手动编辑的字段覆盖（合并链最后，用户优先）。
+ * 设备信息页写入，随偏好持久化。
+ */
+var GoogleDeviceUserOverrides: Map<String, String> = emptyMap()
+
 /** 商店地区：`auto` 跟随出口 IP；其余为 ISO-3166 两位国家码（由设置写入）。 */
 var GoogleRegion: String = "auto"
 
@@ -67,13 +73,23 @@ internal val GoogleDevicePropertiesDefaults: Map<String, String> = mapOf(
 /** 本机 Build 字段（桌面端为空）。 */
 internal expect fun localDeviceBuildProperties(): Map<String, String>
 
+/**
+ * 本机下发定向字段（桌面端为空）：ABI / 屏幕密度与分辨率 / 语言 / 系统版本。
+ * 这些字段决定 Play 下发的 split 集，永远跟真机——不是真机就会发出不兼容的 APKs
+ * （32 位机拿 arm64 so、旧系统被发高 minSdk 版本、dpi 切片对不上）。
+ * 搜索已改网页抓取，Play 侧只承担下发，不再要求与预置 Vending 环境保持一致。
+ */
+internal expect fun localDeviceDeliveryConfig(): Map<String, String>
+
 internal val GoogleDeviceProperties: Map<String, String>
     get() {
         val useSystem = GoogleDeviceSourceFromSystem && !GoogleDevicePropsPresetFallback
         // 关键字段缺失（非 ASCII 机型名、拿不到 Build）时不用本机指纹，
         // 否则 Play 会把它当成未知设备，搜索/详情全空。
         val fromSystem = if (useSystem) validatedDeviceBuildProperties(localDeviceBuildProperties()) else emptyMap()
-        return GoogleDevicePropertiesDefaults + fromSystem + GoogleDevicePropertiesOverrides
+        // 下发定向字段（ABI/屏幕/语言/系统版本）恒定取真机值；身份字段仍按指纹来源开关
+        return GoogleDevicePropertiesDefaults + localDeviceDeliveryConfig() + fromSystem +
+            GoogleDevicePropertiesOverrides + GoogleDeviceUserOverrides
     }
 
 /** 只保留 ASCII 且关键字段齐全的本机指纹；不满足就丢空表（继续用预置指纹）。 */

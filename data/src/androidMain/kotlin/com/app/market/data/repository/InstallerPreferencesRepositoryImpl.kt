@@ -32,6 +32,122 @@ internal class InstallerPreferencesRepositoryImpl(
         preferences.put(InstallerPreferenceKeys.ThirdPartyInstallerPackage, packageName)
     }
 
+    override suspend fun privilegeCommand(): String {
+        val stored = preferences.read(InstallerPreferenceKeys.PrivilegeCommand).orEmpty().ifBlank { "su" }
+        com.app.market.data.install.RootPrivilegeCommand.command = stored
+        return stored
+    }
+
+    override suspend fun installerPrivileges(): com.app.market.domain.model.installer.InstallerPrivileges =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val command = runCatching { privilegeCommand() }.getOrDefault("su")
+            val root = runCatching {
+                val process = ProcessBuilder(command, "-c", "id")
+                    .redirectErrorStream(true)
+                    .start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+                process.destroy()
+                output.contains("uid=0")
+            }.getOrDefault(false)
+            val rootManager = if (!root) "" else detectRootManager(command)
+            val shizuku = runCatching {
+                val cls = Class.forName("rikka.shizuku.Shizuku")
+                cls.getMethod("pingBinder").invoke(null) as Boolean
+            }.getOrDefault(false)
+            val dhizuku = runCatching {
+                val cls = Class.forName("com.rosan.dhizuku.api.Dhizuku")
+                cls.getMethod("isUserManagerReady").invoke(null) as Boolean
+            }.getOrDefault(false)
+            val system = runCatching {
+                val info = context.packageManager.getApplicationInfo(context.packageName, 0)
+                val isSystemApp = (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                val hasPermission = context.checkSelfPermission("android.permission.INSTALL_PACKAGES") ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                isSystemApp || hasPermission
+            }.getOrDefault(false)
+            com.app.market.domain.model.installer.InstallerPrivileges(
+                rootAvailable = root,
+                rootManager = rootManager,
+                shizukuAvailable = shizuku,
+                dhizukuAvailable = dhizuku,
+                systemAvailable = system,
+            )
+        }
+
+    /**
+     * 识别 root 管理器。
+     *
+     * 参考 InstallerX-Revived：靠包名匹配不可靠（KernelSU Next / SukiSU / Magisk Delta
+     * 都换了包名），改成在 su shell 里直接试跑各家的命令行工具：
+     * `ksud -V`（KernelSU 系）、`magisk -v`（Magisk 系）、`apd -V`（APatch）。
+     * 二进制探不到再退回 /data/adb 目录与包名兜底。
+     */
+    private fun detectRootManager(privilegeCommand: String): String {
+        fun probe(command: String): String? = runCatching {
+            val process = ProcessBuilder(
+                privilegeCommand,
+                "-c",
+                "export PATH=\$PATH:$ROOT_DETECTION_PATH && $command",
+            ).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroy()
+                return@runCatching null
+            }
+            if (process.exitValue() == 0) output else null
+        }.getOrNull()
+
+        probe("ksud -V")?.let { return kernelSuVariant() + versionSuffix(it) }
+        probe("magisk -v")?.let { output ->
+            val variant = when {
+                output.contains("DELTA", ignoreCase = true) -> "Magisk Delta"
+                output.contains("KITSUNE", ignoreCase = true) -> "Magisk Kitsune"
+                output.contains("ALPHA", ignoreCase = true) -> "Magisk Alpha"
+                else -> "Magisk"
+            }
+            return variant + versionSuffix(output)
+        }
+        probe("apd -V")?.let { return "APatch" + versionSuffix(it) }
+
+        // 二进制不在 PATH 里（自定义 su / 精简过的 root 实现）：退回目录与包名
+        return when {
+            probe("[ -d /data/adb/ksu ]") != null -> kernelSuVariant()
+            probe("[ -d /data/adb/ap ]") != null -> "APatch"
+            probe("[ -d /data/adb/magisk ]") != null -> "Magisk"
+            isPackageInstalled("com.topjohnwu.magisk") || isPackageInstalled("io.github.vvb2060.magisk") -> "Magisk"
+            else -> "Root"
+        }
+    }
+
+    /** KernelSU 系的三家实现共用 ksud，靠包名再细分一下。 */
+    private fun kernelSuVariant(): String = when {
+        isPackageInstalled("com.sukisu.ultra") -> "SukiSU Ultra"
+        isPackageInstalled("com.rifsxd.ksunext") -> "KernelSU Next"
+        else -> "KernelSU"
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
+
+    /** 从 `magisk -v`（27.0:MAGISK）或 `ksud -V` 之类输出里抠出版本号。 */
+    private fun versionSuffix(output: String): String =
+        VERSION_REGEX.find(output)?.value?.let { " $it" }.orEmpty()
+
+    override suspend fun setPrivilegeCommand(command: String) {
+        val value = command.trim().ifBlank { "su" }
+        com.app.market.data.install.RootPrivilegeCommand.command = value
+        preferences.put(InstallerPreferenceKeys.PrivilegeCommand, value)
+    }
+
+    override suspend fun deletePackageAfterInstall(): Boolean = runCatching {
+        preferences.read(InstallerPreferenceKeys.DeletePackageAfterInstall)
+    }.getOrDefault(true)
+
+    override suspend fun setDeletePackageAfterInstall(value: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DeletePackageAfterInstall, value)
+    }
+
     override suspend fun saveToDownloads(): Boolean {
         migrateSavePreference()
         return preferences.read(InstallerPreferenceKeys.SaveToDownloads)
@@ -72,6 +188,39 @@ internal class InstallerPreferencesRepositoryImpl(
         preferences.read(InstallerPreferenceKeys.AutoCheckUpdates)
     override suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
         preferences.put(InstallerPreferenceKeys.AutoCheckUpdates, enabled)
+    }
+    override suspend fun installerSourceMode(): String =
+        preferences.read(InstallerPreferenceKeys.InstallerSourceMode)
+            ?.takeIf { it in INSTALLER_SOURCE_MODES } ?: DEFAULT_INSTALLER_SOURCE_MODE
+    override suspend fun setInstallerSourceMode(mode: String) {
+        preferences.put(
+            InstallerPreferenceKeys.InstallerSourceMode,
+            if (mode in INSTALLER_SOURCE_MODES) mode else DEFAULT_INSTALLER_SOURCE_MODE,
+        )
+    }
+    override suspend fun customInstallerSource(): String =
+        preferences.read(InstallerPreferenceKeys.CustomInstallerSource).orEmpty()
+    override suspend fun setCustomInstallerSource(packageName: String) {
+        preferences.put(InstallerPreferenceKeys.CustomInstallerSource, packageName)
+    }
+    override suspend fun manualDexoptEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.ManualDexopt)
+    override suspend fun setManualDexoptEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.ManualDexopt, enabled)
+    }
+    override suspend fun dexoptMode(): String =
+        preferences.read(InstallerPreferenceKeys.DexoptMode)?.takeIf { it in DEXOPT_MODES }
+            ?: DEFAULT_DEXOPT_MODE
+    override suspend fun setDexoptMode(mode: String) {
+        preferences.put(
+            InstallerPreferenceKeys.DexoptMode,
+            if (mode in DEXOPT_MODES) mode else DEFAULT_DEXOPT_MODE,
+        )
+    }
+    override suspend fun dexoptForceEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.DexoptForce)
+    override suspend fun setDexoptForceEnabled(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.DexoptForce, enabled)
     }
     override suspend fun downloadConnections(): Int =
         preferences.read(InstallerPreferenceKeys.DownloadConnections)
@@ -142,10 +291,27 @@ internal class InstallerPreferencesRepositoryImpl(
         HyperOsFocusCapability.isIslandMode(context)
 
     override suspend fun xiaomiIslandOptimizationEnabled(): Boolean =
-        preferences.read(InstallerPreferenceKeys.XiaomiIslandOptimization)
+        // 用户从没改过这个开关时，按设备能力给默认值：支持的机型默认开岛，
+        // 避免「装完没岛 → 去设置里拨一下才有 → 重进又没了」这种凭空消失。
+        // 未设置过时默认开启：设备真不支持时 resolveFocus 的探测会拿到 mode=null，自动降级回普通通知，
+        // 所以这里默认 true 不会误报岛，但能避免「装完没岛 → 去设置里拨一下才有」。
+        preferences.readNullable(InstallerPreferenceKeys.XiaomiIslandOptimization) ?: true
 
     override suspend fun setXiaomiIslandOptimizationEnabled(enabled: Boolean) {
         preferences.put(InstallerPreferenceKeys.XiaomiIslandOptimization, enabled)
+    }
+
+    override suspend fun downloadNotificationStyle(): String {
+        preferences.read(InstallerPreferenceKeys.DownloadNotificationStyle)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        // 从未选过：按旧开关兼容。旧开关关过（=false）说明用户想要原生通知，其余情况默认给岛。
+        val legacy = preferences.readNullable(InstallerPreferenceKeys.XiaomiIslandOptimization)
+        return if (legacy == false) "live" else "island"
+    }
+
+    override suspend fun setDownloadNotificationStyle(style: String) {
+        preferences.put(InstallerPreferenceKeys.DownloadNotificationStyle, style)
     }
 
     private suspend fun migrateSavePreference() = migrationMutex.withLock {
@@ -177,5 +343,13 @@ internal class InstallerPreferencesRepositoryImpl(
         const val DEFAULT_PART_MAX_RETRIES = 10
         val CONCURRENT_DOWNLOADS_RANGE = 1..8
         const val DEFAULT_CONCURRENT_DOWNLOADS = 3
-}
+        val DEXOPT_MODES = setOf("verify", "speed-profile", "speed", "everything")
+        const val DEFAULT_DEXOPT_MODE = "speed-profile"
+        val INSTALLER_SOURCE_MODES = setOf("default", "google_play", "custom")
+/** 默认选中 Google Play：直接解决「此应用并非来自 Google Play」检查。 */
+        const val DEFAULT_INSTALLER_SOURCE_MODE = "google_play"
+        /** root 管理器检测时补进 PATH 的目录：ksud / apd / magisk 都在各自的 bin 下。 */
+        const val ROOT_DETECTION_PATH = "/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk/bin"
+        val VERSION_REGEX = Regex("""\d+(?:\.\d+)+""")
+    }
 }

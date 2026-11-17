@@ -194,62 +194,13 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             reportsDeltaSize = false,
             supportsTodayFeed = false,
             todayFullCoverOverlay = false,
-            // P2 起基于仓库索引（index-v2）做本地更新比对；仅推签名指纹兼容的条目
+            // 基于仓库索引（index-v2）做本地更新比对；仅推签名指纹兼容的条目
             supportsUpdates = true,
             supportsHistoricalVersions = true,
         ),
     ),
-    IZZYONDROID(
-        "izzyondroid",
-        SourceCapabilities(
-            supportsComments = false, supportsSameDeveloperApps = false,
-            prefersOpenLinkLaunch = false, reportsDeltaSize = false,
-            supportsTodayFeed = false, todayFullCoverOverlay = false,
-            supportsUpdates = true, supportsHistoricalVersions = true,
-        ),
-    ),
-    FDROID_TUNA(
-        "fdroid_tuna",
-        SourceCapabilities(
-            supportsComments = false, supportsSameDeveloperApps = false,
-            prefersOpenLinkLaunch = false, reportsDeltaSize = false,
-            supportsTodayFeed = false, todayFullCoverOverlay = false,
-            supportsUpdates = true, supportsHistoricalVersions = true,
-        ),
-    ),
-    X360(
-        "360",
-        SourceCapabilities(
-            // 移动版 /message/index 返回结构化评论数组；分页参数未暴露，单次取首屏
-            supportsComments = true,
-            supportsSameDeveloperApps = false,
-            prefersOpenLinkLaunch = false,
-            reportsDeltaSize = false,
-            supportsTodayFeed = false,
-            todayFullCoverOverlay = false,
-            // 无批量更新协议，仅作为搜索/下载/评论来源
-            supportsUpdates = false,
-        ),
-    ),
-
-    // 手机乐园：网页端站内搜索 / 详情 / 下载直链
-    SHOUDJI(
-        "shouji",
-        SourceCapabilities(
-            // 评论接口位于 tj.shouji.com.cn，详情页未注入 objType/objID，评论不可用
-            supportsComments = false,
-            supportsSameDeveloperApps = false,
-            prefersOpenLinkLaunch = false,
-            reportsDeltaSize = false,
-            supportsTodayFeed = false,
-            todayFullCoverOverlay = false,
-            supportsUpdates = false,
-        ),
-    ),
-
-    // 安卓盒 apk.hais.pw：APK 归档站，多来源变体 + 官方历史版本直链，无评论
-    HAIS(
-        "hais",
+    APKPURE(
+        "apkpure",
         SourceCapabilities(
             supportsComments = false,
             supportsSameDeveloperApps = false,
@@ -257,8 +208,21 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             reportsDeltaSize = false,
             supportsTodayFeed = false,
             todayFullCoverOverlay = false,
+            // 网页端没有批量版本接口，更新检查与手动更新回退小米商店
             supportsUpdates = false,
-            supportsHistoricalVersions = true,
+        ),
+    ),
+    APTOIDE(
+        "aptoide",
+        SourceCapabilities(
+            supportsComments = false,
+            supportsSameDeveloperApps = false,
+            prefersOpenLinkLaunch = false,
+            reportsDeltaSize = false,
+            supportsTodayFeed = false,
+            todayFullCoverOverlay = false,
+            // WebServices v7 逐包 getApp 比对版本
+            supportsUpdates = true,
         ),
     ),
     GITHUB(
@@ -308,31 +272,39 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     val DefaultCommentSource: AppSource? = null
 
     /**
-     * 附加来源：GitHub / GitLab 只作为「Release 下载 + 关联仓库更新检查」的能力存在，
-     * 不在来源设置里给用户选择（列表太长了），但运行时链路完全保留。
+     * 附加来源：GitHub / GitLab 这类只提供 Release 包的仓库源。
+     * 只提供 Release 包的仓库源：搜索/更新来源下拉照常可见，
+     * 但今日流不提供内容（不能出现在今日来源里）。
      */
     val ExtraSources: Set<AppSource> = setOf(GITHUB, GITLAB)
 
-    /** 已下架的来源：不再出现在搜索/更新来源选项里，枚举保留以便解析历史配置。 */
-    val Disabled: Set<AppSource> = setOf(FDROID, IZZYONDROID, FDROID_TUNA, X360, HAIS, SHOUDJI)
+    /** 以「仓库 release」为单位的来源：详情页按 README + 发布列表展示，不显示评分/下载量/大小。 */
+    val RepositorySources: Set<AppSource> = setOf(LSPOSED, GITHUB)
+
+    /**
+     * 不再作为商店来源暴露的条目。
+     * GitLab 只保留在枚举里给「App 自更新」标记来源用（自更新包走 GitLab Release），
+     * 不进入搜索/更新/今日任何下拉。
+     */
+    val HiddenSources: Set<AppSource> = setOf(GITLAB)
+
 
     /** 提供原生分区内容的来源，仅这些值在分区来源设置中有意义。 */
     val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO, GOOGLE)
 /** 分区来源下拉的可选项。 */
     val CategorySourceOptions: List<AppSource> = CategorySources
     /** 评论来源下拉的可选项：提供评论接口的来源，null 表示「跟随应用来源」。 */
-    val CommentSources: List<AppSource> = entries.filter { it.capabilities.supportsComments && it !in Disabled }
+    val CommentSources: List<AppSource> = entries.filter { it.capabilities.supportsComments }
 
     /** 解析最终用于取评论的来源：优先取用户偏好，否则跟随应用来源（不支持则回退小米）。 */
     fun effectiveCommentSource(preferred: AppSource?, app: AppSource): AppSource =
         preferred ?: if (app.capabilities.supportsComments) app else XIAOMI
 
-    /** 搜索来源下拉的可选项：全量来源（含 HAIS 应用存档）减去已下架项。 */
-    val SearchSourceOptions: List<AppSource> =
-        entries.filterNot { it in Disabled || it in ExtraSources }
-    /** 更新来源下拉的可选项。 */
+    /** 搜索来源下拉的可选项：全量来源，排除已下架的 GitLab。 */
+    val SearchSourceOptions: List<AppSource> = entries.filterNot { it in HiddenSources }
+    /** 更新来源下拉的可选项：所有声明了 supportsUpdates 的来源。 */
     val UpdateSourceOptions: List<AppSource> =
-        entries.filter { it.capabilities.supportsUpdates && it !in Disabled }
+        entries.filter { it.capabilities.supportsUpdates && it !in HiddenSources }
         /** 更新来源默认值；须为声明了 [SourceCapabilities.supportsUpdates] 的源。 */
         val DefaultUpdateSource: AppSource = XIAOMI
 

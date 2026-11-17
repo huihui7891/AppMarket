@@ -47,6 +47,21 @@ class AndroidUiPlatform(
         return if (runCatching { context.startActivity(chooser) }.isSuccess) ShareResult.Shared else ShareResult.Failed
     }
 
+    override suspend fun exportLogFile(fileName: String, content: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // 失败日志落到 Download/AppMarket/logs，用户直接从文件管理器取走
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "AppMarket/logs",
+                )
+                dir.mkdirs()
+                val file = File(dir, fileName)
+                file.writeText(content)
+                file.absolutePath
+            }.getOrNull()
+        }
+
     override fun showToast(message: String) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()

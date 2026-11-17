@@ -90,6 +90,7 @@ internal class InstallHistoryRepositoryImpl(
                 apkSize = o.num("apkSize"),
                 source = AppSource.fromToken(o.str("source")),
                 appId = o.num("appId"),
+                installerMode = o.str("installerMode"),
             )
         }
     }
@@ -108,6 +109,7 @@ internal class InstallHistoryRepositoryImpl(
                         put("timestamp", e.timestamp)
                         put("detail", e.detail)
                         e.source?.let { put("source", it.token) }
+                        if (e.installerMode.isNotBlank()) put("installerMode", e.installerMode)
                         if (e.apkSize > 0L) put("apkSize", e.apkSize)
                         if (e.appId != 0L) put("appId", e.appId)
                     },

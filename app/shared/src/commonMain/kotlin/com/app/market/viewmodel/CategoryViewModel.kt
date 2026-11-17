@@ -345,6 +345,7 @@ class CategoryViewModel(
                     if (update) sources.downloadUpdateMeta(app.source, app)
                     else sources.downloadMeta(app.source, app)
                 }
+                    // 下载完成即自动安装
                     .onSuccess { downloads.start(it) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {

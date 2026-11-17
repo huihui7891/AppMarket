@@ -17,6 +17,7 @@ import com.app.market.domain.repository.InstalledPackagesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.GlobalScope
@@ -27,6 +28,9 @@ internal class GooglePlayRepositoryImpl(
     private val api: GooglePlayApi,
     private val installedPackages: InstalledPackagesRepository,
 ) : GooglePlayRepository {
+    override fun devicePropertiesSnapshot(): Map<String, String> =
+        com.app.market.data.remote.google.GoogleDeviceProperties
+
     override fun currentGsfId(): String? = api.currentGsfId()
     override fun setGsfId(id: String) = api.setGsfId(id)
 
@@ -106,7 +110,7 @@ internal class GooglePlayRepositoryImpl(
         // 已装应用动辄几百个，按 40 个一批分块请求。
         // 关键：这些批次必须并发 —— 串行时 8 批 × (请求 + 最多 2 次重试)
         // 叠加起来轻易超过更新检查的总超时，表现就是「Google 总是检查超时」。
-        val records = coroutineScope {
+        val fetched = coroutineScope {
             installed.keys
                 .chunked(40)
                 .map { chunk ->
@@ -117,6 +121,38 @@ internal class GooglePlayRepositoryImpl(
                 .map { it.await() }
                 .flatten()
         }
+        // 同包名可能出现在多个批次里，按最大 versionCode 去重
+        val byPackage = LinkedHashMap<String, GoogleAppRecord>()
+        fetched.forEach { record ->
+            val key = record.packageName.lowercase()
+            val old = byPackage[key]
+            if (old == null || record.versionCode > old.versionCode) byPackage[key] = record
+        }
+        // Google 自家应用（Google / Chrome / Play 服务这些）在 Play 上是按 ABI、按账号分批发布的：
+        // 匿名批量接口偶尔只给出较低分支的 versionCode，而本机装的是更高分支，
+        // 于是一比就被当成「已是最新版」。这几条改用登录通道的 details 再核一次，取更大的一边。
+        val suspects = byPackage.values.filter { record ->
+            val local = installed[record.packageName.lowercase()] ?: return@filter false
+            needsVersionRecheck(record.packageName) && record.versionCode <= local.versionCode
+        }
+        if (suspects.isNotEmpty()) {
+            // 条数少（十几条），限制并发避免把详情通道打到限流
+            suspects.chunked(3).forEach { chunk ->
+                val resolved = coroutineScope {
+                    chunk.map { record ->
+                        async {
+                            runCatching { api.details(record.packageName) }.getOrNull()
+                        }
+                    }.awaitAll()
+                }
+                resolved.filterNotNull().forEach { detail ->
+                    val key = detail.packageName.lowercase()
+                    val old = byPackage[key]
+                    if (old == null || detail.versionCode > old.versionCode) byPackage[key] = detail
+                }
+            }
+        }
+        val records = byPackage.values.toList()
         records
             .filter { record ->
                 val local = installed[record.packageName.lowercase()] ?: return@filter false
@@ -147,6 +183,22 @@ internal class GooglePlayRepositoryImpl(
             }
     }
 
+    /**
+     * 需要复核版本号的应用：这类在 Play 上按 ABI / 地区 / 账号多分支发布，
+     * 匿名批量接口给出的 versionCode 可能低于本机所装分支，会被误判成「已是最新版」。
+     */
+    private fun needsVersionRecheck(packageName: String): Boolean {
+        val pkg = packageName.lowercase()
+        return pkg.startsWith("com.google.") ||
+            pkg.startsWith("com.android.chrome") ||
+            pkg.startsWith("com.android.vending") ||
+            pkg.startsWith("com.android.gms") ||
+            pkg.startsWith("com.twitter.android") ||
+            pkg.startsWith("com.facebook.") ||
+            pkg.startsWith("com.whatsapp") ||
+            pkg.startsWith("com.instagram.android")
+    }
+
     private suspend fun buildMeta(local: MarketAppInfo): DownloadMeta {
         val delivery = retryGoogle("下载地址获取") {
             api.delivery(local.packageName, local.versionCode)
@@ -172,6 +224,8 @@ internal class GooglePlayRepositoryImpl(
             installedBaseApkPath = local.installedBaseApkPath,
             icon = local.icon,
             changeLog = local.changeLog,
+            // 不写 source 会落到默认值 XIAOMI，安装时 installer 会被写成小米商店
+            source = AppSource.GOOGLE,
         )
     }
 }

@@ -36,6 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.viewmodel.UpdatesViewModel
+import org.koin.compose.viewmodel.koinViewModel
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
@@ -370,6 +374,15 @@ private fun AboutContent(
                             summary = "gitlab.com/FengGuan/AppMarket",
                             onClick = { onOpenUrl("https://gitlab.com/FengGuan/AppMarket") },
                         )
+                        // 「接收测试版」原来在「更新」分类里，收纳到 AppMarket（关于自身）这一块
+                        val selfUpdateVm: UpdatesViewModel = koinViewModel()
+                        val receivePrerelease by selfUpdateVm.receivePrerelease.collectAsStateWithLifecycle()
+                        SwitchPreference(
+                            title = "接收测试版",
+                            summary = "是否接收 GitLab 预发布（Upcoming Release）的测试版本",
+                            checked = receivePrerelease,
+                            onCheckedChange = selfUpdateVm::setReceivePrerelease,
+                        )
                         ArrowPreference(
                             title = stringResource(Res.string.about_appharbor),
                             summary = "github.com/BeiChen-CN/Trove\n" + stringResource(Res.string.about_license_intro_appharbor),
@@ -408,12 +421,6 @@ private fun AboutContent(
                             Color.Transparent,
                         ),
                     ) {
-                        LicenseRow(
-                            name = "Clash Meta",
-                            intro = "内置 Clash 内核",
-                            license = "GPL-3.0",
-                            onClick = { onOpenUrl("https://github.com/MetaCubeX/mihomo") },
-                        )
                         LicenseRow(
                             name = "miuix",
                             intro = stringResource(Res.string.about_license_intro_miuix),

@@ -38,6 +38,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -144,3 +146,66 @@ private val ActivePhases = listOf(
     DownloadPhase.INSTALLING,
     DownloadPhase.AWAITING_USER_ACTION,
 )
+
+
+/**
+ * 顶栏右上角的搜索入口：与下载入口同尺寸的无水波纹图标按钮。
+ */
+@Composable
+fun TopRightSearchButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            // 点击时不出现灰色水波纹遮罩，与下载入口一致
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .width(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = MiuixIcons.Search,
+            contentDescription = "搜索",
+            tint = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+
+/**
+ * 多选模式右上角的「全选」图标按钮：与搜索入口同规格的无水波纹图标按钮。
+ */
+@Composable
+fun TopRightSelectAllButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+) {
+    Column(
+        modifier = modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .width(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = MiuixIcons.SelectAll,
+            contentDescription = "全选",
+            // 未全选用普通色，全部选中后才变主题蓝
+            tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}

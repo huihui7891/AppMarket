@@ -8,22 +8,26 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -44,10 +48,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,10 +71,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +90,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +126,7 @@ import com.app.market.resources.pull_refresh_refreshing
 import com.app.market.resources.pull_refresh_release
 import com.app.market.resources.no_updates
 import com.app.market.resources.num_updates_pending
+import com.app.market.resources.test_version
 import com.app.market.resources.update
 import com.app.market.resources.update_all
 import com.app.market.resources.update_check_failed
@@ -139,7 +152,6 @@ import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.appMarketBrandBrush
-import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.formatSize
 import com.app.market.ui.util.markdownToHtml
@@ -160,6 +172,13 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.basic.Checkbox
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
 
 @Composable
 fun UpdatesTab(
@@ -295,6 +314,11 @@ private fun UpdatesCardList(
     }
     val sourceBadge = rememberDownloadSourceBadge()
     val sourceBranded = sourceBadge == DownloadSourceBadge.BRAND
+    val multiSelectMode by viewModel.multiSelect.collectAsStateWithLifecycle()
+    val multiSelected by viewModel.multiSelected.collectAsStateWithLifecycle()
+    // 自更新卡片是否来自 GitLab 预发布（Upcoming Release）：是的话打「测试版」标签
+    val selfUpdateUi by viewModel.selfUpdateState.collectAsStateWithLifecycle()
+    val selfUpdatePrerelease = selfUpdateUi.update?.prerelease == true
     LazyColumn(
         state = listState,
         modifier = modifier,
@@ -302,6 +326,7 @@ private fun UpdatesCardList(
         contentPadding = listPadding,
     ) {
         item(key = "summary") {
+            var cardLeftX by remember { mutableStateOf(0f) }
             // 与刚进更新页弹出的检测进度条同一口径：已拉取到的更新来源 / 更新来源总数
             val batchProgress = if (checkTotal > 0) checkDone.toFloat() / checkTotal else 0f
             // 进度色块：检测期间蓝色铺底，满了回到白卡
@@ -311,7 +336,11 @@ private fun UpdatesCardList(
                     .padding(bottom = 20.dp)
                     .fillMaxWidth(),
             ) {
-                Box(Modifier.fillMaxWidth()) {
+BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth().onGloballyPositioned { cardLeftX = it.localToWindow(Offset.Zero).x },
+                ) {
+                    // 进度块只从左侧铺到 batchProgress 位置：这个宽度就是「蓝色已经盖到哪里」
+                    val barWidth = maxWidth * batchProgress.coerceIn(0f, 1f)
                     if (filling) {
                         Box(
                             Modifier
@@ -332,8 +361,15 @@ private fun UpdatesCardList(
                         targetValue = if (checking) 0f else 1f,
                         animationSpec = tween(durationMillis = 400, easing = EaseInOutCubic),
                     )
-                    val titleColor = if (filling) Color.White else MiuixTheme.colorScheme.onSurface
-                    val subColor = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    // 文字颜色只做黑白两色：被蓝色进度块盖住的部分画白字，没盖住的部分画常规字色。
+                    // 具体哪些字被盖住按是否被蓝块盖过大半决定（不做补色混合，也不叠图）。
+                    val onFillColor = Color.White
+                    val normalColor = MiuixTheme.colorScheme.onSurface
+                    val normalSubColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    val density = LocalDensity.current
+                    // 蓝块右缘在窗口坐标系里的 x：每段文字自己量出自己的 x，两者相减就是
+                    // 「这段文字被蓝块盖住了多少像素」——不依赖 16dp 内距或列宽推算。
+                    val barEndX = cardLeftX + with(density) { barWidth.toPx() }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -350,17 +386,25 @@ private fun UpdatesCardList(
                             ) {
                                 // 居中组只含「待更新」标题 + 检查进度行：这两行的中间 = 内容区中心
                                 Column {
-                                    Text(
+                                    ToneText(
                                         text = titleText,
-                                        color = titleColor,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        lineHeight = 26.sp,
+                                        baseColor = normalColor,
+                                        fillColor = onFillColor,
+                                        barEndX = barEndX,
+                                        active = checking,
+                                        style = MiuixTheme.textStyles.body1.copy(
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            lineHeight = 26.sp,
+                                        ),
                                     )
                                     if (checking) {
-                                        Text(
+                                        ToneText(
                                             text = stringResource(Res.string.update_check_progress, checkDone, checkTotal),
-                                            color = subColor,
+                                            baseColor = normalSubColor,
+                                            fillColor = onFillColor,
+                                            barEndX = barEndX,
+                                            active = checking,
                                             style = MiuixTheme.textStyles.body2.copy(lineHeight = 16.sp),
                                         )
                                     }
@@ -378,11 +422,14 @@ private fun UpdatesCardList(
                             )
                             // 更新总大小：常显在「全部更新」下方（原来挂在检查进度里，检查完会消失）
                             if (totalUpdateSize > 0L) {
-                                Text(
+                                Spacer(Modifier.height(6.dp))
+                                ToneText(
                                     text = formatSize(totalUpdateSize),
-                                    color = subColor,
-                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 14.sp),
-                                    modifier = Modifier.padding(top = 6.dp),
+                                    baseColor = normalSubColor,
+                                    fillColor = onFillColor,
+                                    barEndX = barEndX,
+                                    active = checking,
+                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 16.sp),
                                 )
                             }
                         }
@@ -442,7 +489,12 @@ private fun UpdatesCardList(
                     onInstallDownloaded = viewModel::installDownloaded,
                     showSource = sourceBranded,
                     sourceBranded = sourceBranded,
-                    sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
+                    // 自更新拿到的是 GitLab 预发布 → 打黄色「测试版」标签
+                    testVersion = app.appId == SELF_UPDATE_APP_ID && selfUpdatePrerelease,
+                    // 自更新不属于任何商店来源，不能打「小米」这类来源标签
+                    sourceLabelTag = if (app.appId == SELF_UPDATE_APP_ID) {
+                        null
+                    } else if (sourceBadge == DownloadSourceBadge.PLAIN) {
                         appSourceLabel(app.source)
                     } else {
                         null
@@ -451,6 +503,16 @@ private fun UpdatesCardList(
                     onIgnoreOnce = { viewModel.ignoreOnce(app) },
                     onIgnorePermanent = { viewModel.ignorePermanently(app) },
                     actionText = updateActionText,
+                    multiSelectMode = multiSelectMode,
+                    multiSelected = app.packageName in multiSelected,
+                    onToggleSelect = { viewModel.toggleMultiSelected(app.packageName) },
+                    onLongPress = {
+                        if (!multiSelectMode) {
+                            viewModel.enterMultiSelect(app.packageName)
+                        } else {
+                            viewModel.toggleMultiSelected(app.packageName)
+                        }
+                    },
                 )
             }
         }
@@ -498,9 +560,13 @@ private fun UpdatesHeader(onBack: () -> Unit) {
 }
 
 // 也被更新历史页复用：折叠态把日志空白压平成单行
-/** 更新卡片展开/收起的统一动画：正文高度变化与操作行出入场共用一个时长。 */
-private val changeLogExpandSpec = tween<IntSize>(durationMillis = 220)
-private val changeLogFadeSpec = tween<Float>(durationMillis = 220)
+/** 更新卡片展开动画：正文高度变化与操作行出入场共用一个时长。 */
+private val changeLogExpandSpec = tween<IntSize>(durationMillis = 200)
+private val changeLogFadeSpec = tween<Float>(durationMillis = 200)
+
+/** 收起只有一段：卡片高度从「忽略」那一行起平滑向上收缩，不再有第二次跳变。 */
+private val changeLogCollapseSpec = tween<IntSize>(durationMillis = 260, easing = FastOutSlowInEasing)
+private val changeLogCollapseFadeSpec = tween<Float>(durationMillis = 200)
 
 internal val WhitespaceRegex = Regex("\\s+")
 
@@ -515,11 +581,19 @@ private fun UpdateItemRow(
     onCancel: (String) -> Unit,
     onIgnoreOnce: () -> Unit,
     onIgnorePermanent: () -> Unit,
+    multiSelectMode: Boolean = false,
+    multiSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onLongPress: () -> Unit = {},
     showSource: Boolean = true,
     sourceBranded: Boolean = true,
     sourceLabelTag: String? = null,
+    /** 该条目是测试版（GitLab 预发布自更新）：应用名右侧打黄色「测试版」标签。 */
+    testVersion: Boolean = false,
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
+    // 测试版标签的黄色：浅色主题用深黄保对比度，深色主题用亮黄
+    val testVersionTagColor = if (isSystemInDarkTheme()) Color(0xFFFDD663) else Color(0xFFB06000)
     val changeLog = app.changeLog.toPlainStoreText().ifBlank { stringResource(Res.string.no_change_log) }
     // 折叠态把换行等空白压平成单行连续文字，避免首行只是「新增」之类的小标题
     val collapsedChangeLog = remember(changeLog) {
@@ -611,11 +685,25 @@ private fun UpdateItemRow(
             }
         }
         }
+    // 多选模式下收紧行内边距：卡片本体缩小时卡片间距也一起缩
+    val rowPadding by animateDpAsState(
+        targetValue = if (multiSelectMode) 10.dp else 16.dp,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "rowPadding",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpenDetail)
-            .padding(16.dp),
+            // 长按进入多选；多选模式下点击卡片即勾选
+            .combinedClickable(
+                onClick = { if (multiSelectMode) onToggleSelect() else onOpenDetail() },
+                onLongClick = onLongPress,
+            )
+            .padding(rowPadding)
+            // 整张卡的高度统一由这一处动画驱动：正文与操作行不再各自动高度互相抢
+            .animateContentSize(
+                animationSpec = if (expanded) changeLogExpandSpec else changeLogCollapseSpec,
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
@@ -645,6 +733,15 @@ private fun UpdateItemRow(
                                 lineHeight = 22.sp,
                             ),
                         )
+                        if (testVersion) {
+                            Spacer(Modifier.width(6.dp))
+                            // 测试版标签：和来源标签同一套胶囊样式，黄色区分
+                            SourceTag(
+                                text = stringResource(Res.string.test_version),
+                                color = testVersionTagColor,
+                                modifier = Modifier.widthIn(max = 72.dp),
+                            )
+                        }
                         if (!sourceLabelTag.isNullOrBlank()) {
                             Spacer(Modifier.width(6.dp))
                             // 来源标签自己限宽+省略，绝不把应用名挤掉
@@ -683,29 +780,44 @@ private fun UpdateItemRow(
                     )
                 }
             }
-            AppActionButton(
-                packageName = app.packageName,
-                actionText = actionText,
-                actionKind = AppActionKind.UPDATE,
-                downloadState = downloadState,
-                onAction = onAction,
-                onResumeDownload = onAction,
-                onInstallDownloaded = onInstallDownloaded,
-                onCancel = onCancel,
-                minHeight = 34.dp,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            )
+            if (multiSelectMode) {
+                // 多选模式：更新按钮变成勾选框
+                Checkbox(
+                    state = if (multiSelected) ToggleableState.On else ToggleableState.Off,
+                    onClick = { onToggleSelect() },
+                    modifier = Modifier.padding(end = 16.dp),
+                )
+            } else {
+                AppActionButton(
+                    packageName = app.packageName,
+                    actionText = actionText,
+                    actionKind = AppActionKind.UPDATE,
+                    downloadState = downloadState,
+                    onAction = onAction,
+                    onResumeDownload = onAction,
+                    onInstallDownloaded = onInstallDownloaded,
+                    onCancel = onCancel,
+                    minHeight = 34.dp,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
         }
-        // 展开/收起统一用同一个时长：正文高度动画和操作行的出入场同步，
-        // 原来正文走 animateContentSize 的默认弹簧、操作行是硬出现，看起来一快一慢
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .animateContentSize(animationSpec = changeLogExpandSpec),
-        ) {
-            SelectionContainer(modifier = Modifier.fillMaxWidth()) {
-                if (isSelfUpdate && expanded) {
-                    // 自更新日志一般就是 .md 写的发布说明：展开后按 Markdown 渲染
+        // 展开有动画；收起是瞬时的，不等正文淡出，卡片白底立刻收掉
+        Box(Modifier.fillMaxWidth()) {
+            Crossfade(
+                targetState = expanded,
+                // 正文切换要瞬时：一是收起时不能先淡出（淡出期间高度不变 = 分段感），
+                // 二是高度统一由根布局的 animateContentSize 驱动，只剩一段平滑收缩
+                animationSpec = if (expanded) {
+                    tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                } else {
+                    snap()
+                },
+                label = "changeLogContent",
+            ) { isExpanded ->
+                // 不加 SelectionContainer：长按卡片应该进多选，不该弹出选词/选择文本
+                if (isSelfUpdate && isExpanded) {
+                    // 只有展开后才按 Markdown 渲染整篇发布说明；收起时和普通卡片一样只留一行
                     ModuleReadmeText(
                         html = remember(changeLog) { markdownToHtml(changeLog) },
                         modifier = Modifier
@@ -715,11 +827,11 @@ private fun UpdateItemRow(
                     )
                 } else {
                     Text(
-                        text = if (expanded) changeLog else collapsedChangeLog,
+                        text = if (isExpanded) changeLog else collapsedChangeLog,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(end = 44.dp),
-                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Clip,
                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
                         style = changeLogStyle,
@@ -746,10 +858,9 @@ private fun UpdateItemRow(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(animationSpec = changeLogExpandSpec, expandFrom = Alignment.Top) +
-                fadeIn(animationSpec = changeLogFadeSpec),
-            exit = shrinkVertically(animationSpec = changeLogExpandSpec, shrinkTowards = Alignment.Top) +
-                fadeOut(animationSpec = changeLogFadeSpec),
+            enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+            // 退出必须瞬时：fadeOut 期间这一行仍占高度，卡片要等它结束才能收缩 → 就是那个「分段」
+            exit = ExitTransition.None,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -908,5 +1019,44 @@ private fun AppListPermissionRequiredState(
             cornerRadius = 100.dp,
             colors = ButtonDefaults.buttonColorsPrimary(),
         )
+    }
+}
+
+/**
+ * 逐像素反色文字：常规色把整句画出来，再用同一句白字「只画被蓝块盖住的那一段宽度」
+ * （裁剪是硬边界，颜色就是纯 White，不经任何混合、渐变、蒙版插值）。
+ *
+ * 两层是同一个字符串、同一套排版，位置完全重合，所以不会错位也不会变虚。
+ * 被盖住多少像素 = 蓝块右缘的窗口 x - 这段文字自己的窗口 x。
+ */
+@Composable
+private fun ToneText(
+    text: String,
+    baseColor: Color,
+    fillColor: Color,
+    barEndX: Float,
+    active: Boolean,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    var selfX by remember { mutableStateOf(0f) }
+    Box(modifier = modifier.onGloballyPositioned { selfX = it.localToWindow(Offset.Zero).x }) {
+        BasicText(text = text, style = style.copy(color = baseColor), maxLines = 1)
+        val right = barEndX - selfX
+        if (active && right > 0f) {
+            BasicText(
+                text = text,
+                style = style.copy(color = fillColor),
+                maxLines = 1,
+                modifier = Modifier.drawWithContent {
+                    val content = this
+                    if (right >= size.width) {
+                        drawContent()
+                    } else {
+                        clipRect(0f, 0f, right, size.height) { content.drawContent() }
+                    }
+                },
+            )
+        }
     }
 }

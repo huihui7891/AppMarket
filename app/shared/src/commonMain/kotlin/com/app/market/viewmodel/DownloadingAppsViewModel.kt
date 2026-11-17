@@ -41,7 +41,8 @@ class DownloadingAppsViewModel(
                 runCatchingCancellable {
                     sources.downloadMeta(source, state.toAppInfo(source), state.displayName)
                 }
-                    .onSuccess { downloads.start(it) }
+                    // 保留原任务意图：「安装」两段式只续传下载，不改变安装策略
+                    .onSuccess { downloads.start(it, installAfterDownload = state.installAfterDownload) }
                     .onFailure { error ->
                         uiPlatform.showToast(error.message ?: getString(Res.string.download_failed))
                     }

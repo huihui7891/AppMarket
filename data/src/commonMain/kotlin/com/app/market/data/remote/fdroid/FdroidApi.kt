@@ -37,20 +37,7 @@ internal data class FdroidApiConfig(
     val indexedSearch: Boolean = false,
 )
 
-internal val IzzyApiConfig = FdroidApiConfig(
-    siteBase = "https://apt.izzysoft.de/fdroid",
-    repoBase = "https://apt.izzysoft.de/fdroid/repo",
-    archiveBase = "https://apt.izzysoft.de/fdroid/repo",
-    source = AppSource.IZZYONDROID,
-    indexedSearch = true,
-)
 
-internal val TunaApiConfig = FdroidApiConfig(
-    repoBase = "https://mirrors.tuna.tsinghua.edu.cn/fdroid/repo",
-    archiveBase = "https://mirrors.tuna.tsinghua.edu.cn/fdroid/archive",
-    source = AppSource.FDROID_TUNA,
-    indexedSearch = true,
-)
 
 internal const val FdroidApiUserAgent = "AppMarket (F-Droid source; +https://github.com/YXBwbWFya2V0/AppMarket)"
 
@@ -572,8 +559,7 @@ internal class FdroidApi(
         this?.displayName?.takeIf { it.isNotBlank() } ?: packageName
 
     private fun sitePage(packageName: String): String =
-        if (config.source == AppSource.IZZYONDROID) "${config.siteBase.trimEnd('/')}/index/apk/$packageName"
-        else "${config.siteBase.trimEnd('/')}/en/packages/$packageName"
+        "${config.siteBase.trimEnd('/')}/en/packages/$packageName"
 
     // endregion
 

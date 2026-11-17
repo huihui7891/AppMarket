@@ -7,6 +7,7 @@ import com.app.market.data.remote.releases.ReleaseApi
 import com.app.market.data.remote.releases.ReleaseApkInspector
 import com.app.market.data.remote.releases.ReleaseAsset
 import com.app.market.data.remote.releases.ReleaseRepositoryRef
+import com.app.market.data.remote.releases.ReleaseSearchHit
 import com.app.market.data.remote.releases.parseReleaseRepository
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
@@ -14,6 +15,8 @@ import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.market.ModuleAsset
+import com.app.market.domain.model.market.ModuleRelease
 import com.app.market.domain.model.market.SearchPage
 import com.app.market.domain.model.update.ManualUpdateRequest
 import com.app.market.domain.model.update.ManualUpdateResult
@@ -21,6 +24,9 @@ import com.app.market.domain.model.update.ManualUpdateStatus
 import com.app.market.domain.repository.InstalledPackagesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,7 +41,7 @@ internal class ReleaseSourceRepository(
 ) {
     private data class Resolved(val detail: AppDetail, val asset: ReleaseAsset, val fetchedAt: Long)
     private val mutex = Mutex()
-    private val cache = mutableMapOf<ReleaseRepositoryRef, Resolved>()
+    private val cache = mutableMapOf<String, Resolved>()
     private val refsById = mutableMapOf<Pair<AppSource, Long>, ReleaseRepositoryRef>()
 
     suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage {
@@ -44,13 +50,55 @@ internal class ReleaseSourceRepository(
         if (keyword.trim().contains("://") && direct == null) throw MarketException("请填写该来源的公开仓库链接")
         val (refs, hasMore) = if (direct != null) {
             if (page > 0) return SearchPage(emptyList(), false)
-            listOf(direct) to false
+            listOf(ReleaseSearchHit(direct)) to false
         } else api.search(source, keyword, page)
-        val results = parallel(refs) { ref -> resolve(ref) }
+        val results = parallel(refs) { hit -> resolve(hit.ref, hit = hit) }
         val resolved = results.mapNotNull { it.getOrNull() }
         if (resolved.isEmpty()) results.firstOrNull { it.isFailure }?.getOrThrow()
-        if (direct != null && resolved.isEmpty()) throw MarketException("该仓库没有可用的正式版 APK Release")
+        if (direct != null && resolved.isEmpty()) {
+            if (!api.repoExists(direct)) throw MarketException("仓库 ${direct.path} 不存在，请检查 owner/仓库名拼写")
+            throw MarketException("该仓库没有可用的正式版 APK Release")
+        }
+        if (refs.isNotEmpty() && resolved.isEmpty()) {
+            throw MarketException("搜到的 ${refs.size} 个仓库都没有正式版 APK Release，换个关键词试试")
+        }
         return SearchPage(resolved.map { it.detail.app }, hasMore)
+    }
+
+    /**
+     * 增量搜索：先拿仓库列表（一次请求），再逐个解析 APK 信息，**每解析出一个就产出一次**，
+     * 不用等所有仓库都解析完才上屏（GitHub 上每个仓库都要读一次 releases，慢的会拖很久）。
+     */
+    fun searchIncremental(source: AppSource, keyword: String, page: Int): Flow<SearchPage> = channelFlow {
+        if (keyword.isBlank()) {
+            send(SearchPage(emptyList(), false))
+            return@channelFlow
+        }
+        val (hits, hasMore) = api.search(source, keyword, page)
+        if (hits.isEmpty()) {
+            send(SearchPage(emptyList(), false))
+            return@channelFlow
+        }
+        val accumulated = mutableListOf<MarketAppInfo>()
+        val lock = Mutex()
+        hits.chunked(4).forEach { batch ->
+            coroutineScope {
+                val jobs = batch.map { hit ->
+                    async {
+                        runCatching { resolve(hit.ref, hit = hit) }.getOrNull()?.detail?.app
+                    }
+                }
+                jobs.forEach { job ->
+                    val app = job.await() ?: return@forEach
+                    val snapshot = lock.withLock {
+                        accumulated.add(app)
+                        accumulated.toList()
+                    }
+                    send(SearchPage(snapshot, hasMore))
+                }
+            }
+        }
+        if (lock.withLock { accumulated.isEmpty() }) send(SearchPage(emptyList(), false))
     }
 
     suspend fun appDetail(source: AppSource, appId: Long, packageName: String): AppDetail {
@@ -58,7 +106,9 @@ internal class ReleaseSourceRepository(
             ?: throw MarketException("请先搜索应用或仓库链接以建立来源关联")
         val detail = resolve(ref, expectedPackage = packageName)?.detail ?: throw MarketException("该仓库没有对应应用的 APK")
         preferences.put(associationKey(source, packageName), ref.link)
-        return detail
+        // 详情页按仓库展示：项目简介 + README 原文（渲染后的 HTML）+ 仓库主页
+        val readme = runCatching { api.readmeHtml(ref) }.getOrDefault("")
+        return detail.copy(introductionHtml = readme, homepageUrl = ref.link)
     }
 
     suspend fun downloadMeta(source: AppSource, app: MarketAppInfo): DownloadMeta {
@@ -101,12 +151,22 @@ internal class ReleaseSourceRepository(
         ))
     }
 
-    private suspend fun resolve(ref: ReleaseRepositoryRef, expectedPackage: String? = null, refresh: Boolean = false): Resolved? {
+    private suspend fun resolve(
+        ref: ReleaseRepositoryRef,
+        expectedPackage: String? = null,
+        refresh: Boolean = false,
+        hit: ReleaseSearchHit? = null,
+    ): Resolved? {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        val cached = mutex.withLock { cache[ref] }
+        // 开关状态参与缓存键：切「包含预览版更新」后不用等 5 分钟缓存过期
+        val includePrereleases = runCatching {
+            preferences.read(com.app.market.data.local.preferences.UpdatePreferenceKeys.IncludePrereleaseUpdates)
+        }.getOrDefault(false)
+        val cacheKey = ref.link + "#" + includePrereleases
+        val cached = mutex.withLock { cache[cacheKey] }
         if (!refresh && cached != null && now - cached.fetchedAt < 5 * 60_000 &&
             (expectedPackage == null || expectedPackage == cached.detail.app.packageName)) return cached
-        val release = api.latest(ref) ?: return null
+        val release = api.latest(ref, includePrereleases, hit) ?: return null
         var firstFailure: Exception? = null
         for (asset in preferredReleaseAssets(release.assets, cpuArchitecture)) {
             val identity = try { inspector.inspect(asset.url, asset.size) }
@@ -119,6 +179,10 @@ internal class ReleaseSourceRepository(
                 versionName = identity.versionName, versionCode = identity.versionCode,
                 icon = release.icon, apkSize = identity.size.takeIf { it > 0 } ?: asset.size,
                 ratingScore = 0.0, changeLog = release.notes, openLink = ref.link, source = ref.source,
+                // 列表按 GitHub 仓库卡展示：简介 + 星标数 + 最后推送日期
+                summaryText = release.description,
+                downloadCount = release.stars,
+                releaseTimeText = release.updatedAt.take(10),
             )
             val detail = AppDetail(
                 app = app, brief = release.description, introduction = release.description,
@@ -127,13 +191,31 @@ internal class ReleaseSourceRepository(
             )
             val resolved = Resolved(detail, asset, now)
             mutex.withLock {
-                cache[ref] = resolved
+                cache[cacheKey] = resolved
                 refsById[ref.source to app.appId] = ref
             }
             return resolved
         }
         firstFailure?.let { throw MarketException("无法读取 Release APK 信息：${it.message}") }
         return null
+    }
+
+    /** 仓库的全部发布（详情页「版本」列表）。 */
+    suspend fun releases(source: AppSource, app: MarketAppInfo): List<ModuleRelease> {
+        val ref = parseReleaseRepository(source, app.openLink) ?: storedRef(source, app.packageName)
+            ?: return emptyList()
+        return api.releases(ref).map { release ->
+            ModuleRelease(
+                name = release.tagName.ifBlank { release.ref.path.substringAfterLast('/') },
+                tagName = release.tagName,
+                versionCode = 0L,
+                publishedAt = runCatching {
+                    kotlin.time.Instant.parse(release.updatedAt).toEpochMilliseconds()
+                }.getOrDefault(0L),
+                changeLog = release.notes,
+                assets = release.assets.map { ModuleAsset(it.name, it.url, it.size) },
+            )
+        }
     }
 
     private suspend fun storedRef(source: AppSource, packageName: String): ReleaseRepositoryRef? =

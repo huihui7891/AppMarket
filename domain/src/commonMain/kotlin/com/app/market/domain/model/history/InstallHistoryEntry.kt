@@ -23,7 +23,9 @@ data class InstallHistoryEntry(
     val success: Boolean,
     val timestamp: Long,
     val detail: String = "",
-    val source: AppSource? = null,
+val source: AppSource? = null,
     /** 来源里的应用 id（详情页需要）；历史数据里没有时为 0。 */
     val appId: Long = 0L,
+    /** 安装方式（STANDARD / ROOT / SHIZUKU / DHIZUKU / SYSTEM / THIRD_PARTY），旧记录为空。 */
+    val installerMode: String = "",
 )

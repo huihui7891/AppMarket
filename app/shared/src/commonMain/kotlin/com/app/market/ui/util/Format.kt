@@ -3,6 +3,7 @@ package com.app.market.ui.util
 import com.app.market.domain.model.market.MarketAppInfo
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlin.math.round
@@ -63,6 +64,16 @@ fun localDateOf(epochMillis: Long): LocalDate =
 
 @OptIn(ExperimentalTime::class)
 fun currentLocalDate(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
+/** "2026年11月16日 12:31" 完整日期时间标签（系统时区）。 */
+@OptIn(ExperimentalTime::class)
+fun formatDateTimeFull(epochMillis: Long): String {
+    val dateTime = Instant.fromEpochMilliseconds(epochMillis)
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+    val hour = dateTime.hour.toString().padStart(2, '0')
+    val minute = dateTime.minute.toString().padStart(2, '0')
+    return "${dateTime.year}年${dateTime.month.number}月${dateTime.day}日 $hour:$minute"
+}
 
 /** "HH:mm" 时刻标签（系统时区）。 */
 @OptIn(ExperimentalTime::class)

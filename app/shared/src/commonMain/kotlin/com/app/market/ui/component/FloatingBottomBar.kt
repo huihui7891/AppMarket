@@ -144,6 +144,8 @@ fun FloatingBottomBar(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     isBlurEnabled: Boolean = true,
+    barHeight: androidx.compose.ui.unit.Dp = 64.dp,
+    barWidth: androidx.compose.ui.unit.Dp? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
@@ -244,7 +246,10 @@ fun FloatingBottomBar(
     val highlightStroke = highlightBase.copy(primary = rememberTiltLight(highlightBase.primary, sensitivity = 0.15f))
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
-    Box(modifier = modifier.width(IntrinsicSize.Min), contentAlignment = Alignment.CenterStart) {
+    Box(
+        modifier = if (barWidth != null) modifier.width(barWidth) else modifier.width(IntrinsicSize.Min),
+        contentAlignment = Alignment.CenterStart,
+    ) {
         Row(
             modifier = Modifier
                 .selectableGroup()
@@ -296,7 +301,7 @@ fun FloatingBottomBar(
                     },
                 )
                 .then(dampedDragAnimation.modifier)
-                .height(64.dp)
+                .height(barHeight)
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -325,7 +330,7 @@ fun FloatingBottomBar(
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(interactiveHighlight.modifier)
-                        .height(56.dp)
+                        .height(barHeight - 8.dp)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = content,
@@ -380,7 +385,7 @@ fun FloatingBottomBar(
                                 alpha = dampedDragAnimation.pressProgress,
                             )
                         }
-                        .height(56.dp)
+                        .height(barHeight - 8.dp)
                         .width(tabWidth),
                 )
             } else {
@@ -394,7 +399,7 @@ fun FloatingBottomBar(
                         .then(dampedDragAnimation.modifier)
                         .clip(pillShape)
                         .background(accentColor.copy(alpha = 0.15f), pillShape)
-                        .height(56.dp)
+                        .height(barHeight - 8.dp)
                         .width(tabWidth),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -404,7 +409,7 @@ fun FloatingBottomBar(
                                 .clearAndSetSemantics {}
                                 .wrapContentWidth(align = Alignment.Start, unbounded = true)
                                 .requiredWidth(with(density) { (totalWidthPx - 8.dp.toPx()).toDp() })
-                                .height(56.dp)
+                                .height(barHeight - 8.dp)
                                 .graphicsLayer {
                                     val progressOffset = dampedDragAnimation.value * tabWidthPx
                                     translationX = if (isLtr) -progressOffset else progressOffset

@@ -9,4 +9,6 @@ data class SelfUpdate(
     val versionCode: Long = 0L,
     /** APK 大小（字节）；未知时为 0。 */
     val size: Long = 0L,
+    /** 是否取自 GitLab 的 Upcoming Release（预发布）：更新卡片上打「测试版」标签。 */
+    val prerelease: Boolean = false,
 )

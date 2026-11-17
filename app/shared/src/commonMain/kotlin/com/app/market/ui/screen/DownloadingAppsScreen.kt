@@ -61,7 +61,6 @@ import com.app.market.resources.downloading_short
 import com.app.market.resources.installing_short
 import com.app.market.resources.pause_all
 import com.app.market.resources.start_all
-import com.app.market.resources.waiting_install_confirmation
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
@@ -102,7 +101,11 @@ import com.app.market.ui.component.formatSpeed
 import com.app.market.ui.component.AppGlassDropdownMenu
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
+import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.component.AppIcon
+import com.app.market.ui.component.LsposedModuleIconMarker
+import com.app.market.ui.component.SelfAppIconMarker
+import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.ui.component.AppTextButton
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextStyle
@@ -454,7 +457,17 @@ private fun DownloadingAppRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     AppIcon(
-                        url = state.icon,
+                        // 自更新任务没有网络图标（icon 为空），统一用内置 AppMarket 启动图标；
+                        // LSPosed 模块统一内置图标：仓库里那个字段是作者头像 / README 首图。
+                        // 更新任务里来源有时记录的不是 LSPOSED，所以再看一眼图标是不是 GitHub
+                        // 头像/附件图 —— 是的话同样换成本地图标。
+                        url = when {
+                            state.appId == SELF_UPDATE_APP_ID || state.icon.isBlank() -> SelfAppIconMarker
+                            state.source == AppSource.LSPOSED ||
+                                (state.installedVersionName.isNotBlank() && looksLikeLsposedRepoImage(state.icon)) ->
+                                LsposedModuleIconMarker
+                            else -> state.icon
+                        },
                         contentDescription = appDisplayName(state.displayName, state.source),
                         size = 48.dp,
                     )
@@ -594,7 +607,7 @@ private fun statusText(state: DownloadState): String = when (state.phase) {
         ?.let { "${stringResource(Res.string.download_paused)} · ${com.app.market.domain.model.download.formatPercent(it)}" }
         ?: stringResource(Res.string.download_paused)
     DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-    DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
+    DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
     DownloadPhase.DOWNLOADED -> if (state.isComplete) {
         stringResource(Res.string.download_ready)
     } else {
@@ -606,3 +619,9 @@ private fun statusText(state: DownloadState): String = when (state.phase) {
 
 /** 下载顺序：进行中的排前面，已结束的沉底；同相位按提交顺序（列表即插入顺序）保持稳定。 */
 private val DownloadOrder = compareBy<DownloadState> { PhaseRank[it.phase] ?: Int.MAX_VALUE }
+
+/** LSPosed 模块从仓库拿到的“图标”往往是 GitHub 头像或 README 里的附件图。 */
+private fun looksLikeLsposedRepoImage(url: String): Boolean =
+    url.contains("avatars.githubusercontent.com") ||
+        url.contains("raw.githubusercontent.com") ||
+        url.contains("/user-attachments/")

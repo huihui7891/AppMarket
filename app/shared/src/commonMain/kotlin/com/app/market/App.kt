@@ -51,7 +51,7 @@ import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.navigation.AppNavigation
 import com.app.market.ui.theme.LocalEnableBlur
 import com.app.market.ui.theme.LocalEnableFloatingBottomBar
-import com.app.market.ui.theme.LocalEnableFloatingBottomBarBlur
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
 import com.app.market.ui.util.LocalStripAppNameSubtitle
 import org.jetbrains.compose.resources.getString
@@ -90,7 +90,7 @@ fun App(
     val amoledDark by themePrefs.amoledDark.collectAsStateWithLifecycle()
     val enableBlur by themePrefs.enableBlur.collectAsStateWithLifecycle()
     val enableFloatingBottomBar by themePrefs.enableFloatingBottomBar.collectAsStateWithLifecycle()
-    val enableFloatingBottomBarBlur by themePrefs.enableFloatingBottomBarBlur.collectAsStateWithLifecycle()
+    val liquidBottomBarStyle by themePrefs.liquidBottomBarStyle.collectAsStateWithLifecycle()
     val enableNavigationBadge by themePrefs.enableNavigationBadge.collectAsStateWithLifecycle()
     val enablePredictiveBack by themePrefs.enablePredictiveBack.collectAsStateWithLifecycle()
     val pageScale by themePrefs.pageScale.collectAsStateWithLifecycle()
@@ -218,7 +218,7 @@ fun App(
             LocalDensity provides scaledDensity,
             LocalEnableBlur provides enableBlur,
             LocalEnableFloatingBottomBar provides enableFloatingBottomBar,
-            LocalEnableFloatingBottomBarBlur provides enableFloatingBottomBarBlur,
+            LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
             AppNavigation(

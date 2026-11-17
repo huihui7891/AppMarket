@@ -20,6 +20,7 @@ import com.app.market.data.remote.xiaomi.XiaomiApi
 import com.app.market.data.remote.xiaomi.XiaomiClient
 import com.app.market.data.remote.xiaomi.XiaomiHttpClient
 import com.app.market.data.repository.AnonymousAccountRepositoryImpl
+import com.app.market.data.repository.FdroidRepositoryImpl
 import com.app.market.data.repository.HonorRepositoryImpl
 import com.app.market.data.repository.HuaweiRepositoryImpl
 import com.app.market.data.repository.MarketLinkResolverImpl
@@ -30,38 +31,30 @@ import com.app.market.data.repository.ProfileRepositoryImpl
 import com.app.market.data.repository.SamsungRepositoryImpl
 import com.app.market.data.remote.appchina.AppchinaApi
 import com.app.market.data.remote.appchina.AppchinaApiConfig
+import com.app.market.data.remote.apkpure.ApkPureApi
+import com.app.market.data.remote.apkpure.ApkPureApiConfig
+import com.app.market.data.remote.aptoide.AptoideApi
+import com.app.market.data.remote.aptoide.AptoideApiConfig
 import com.app.market.data.remote.box7723.Box7723Api
 import com.app.market.data.remote.box7723.Box7723ApiConfig
 import com.app.market.data.remote.fdroid.FdroidApi
 import com.app.market.data.remote.fdroid.FdroidApiConfig
-import com.app.market.data.remote.fdroid.IzzyApiConfig
-import com.app.market.data.remote.fdroid.TunaApiConfig
-import com.app.market.data.remote.hais.HaisApi
-import com.app.market.data.remote.hais.HaisApiConfig
 import com.app.market.data.remote.kuaibao.KuaibaoApi
 import com.app.market.data.remote.kuaibao.KuaibaoApiConfig
-import com.app.market.data.remote.shoudji.ShoudjiApi
-import com.app.market.data.remote.shoudji.ShoudjiApiConfig
 import com.app.market.data.remote.tencent.TencentApi
 import com.app.market.data.remote.tencent.TencentApiConfig
-import com.app.market.data.remote.x360.X360Api
-import com.app.market.data.remote.x360.X360ApiConfig
 import com.app.market.data.repository.AppchinaRepositoryImpl
+import com.app.market.data.repository.ApkPureRepositoryImpl
+import com.app.market.data.repository.AptoideRepositoryImpl
 import com.app.market.data.repository.Box7723RepositoryImpl
-import com.app.market.data.repository.FdroidRepositoryImpl
-import com.app.market.data.repository.HaisRepositoryImpl
 import com.app.market.data.repository.KuaibaoRepositoryImpl
-import com.app.market.data.repository.ShoudjiRepositoryImpl
 import com.app.market.data.repository.TencentRepositoryImpl
-import com.app.market.data.repository.X360RepositoryImpl
 import com.app.market.domain.repository.AppchinaRepository
+import com.app.market.domain.repository.ApkPureRepository
+import com.app.market.domain.repository.AptoideRepository
 import com.app.market.domain.repository.Box7723Repository
-import com.app.market.domain.repository.FdroidRepository
-import com.app.market.domain.repository.HaisRepository
 import com.app.market.domain.repository.KuaibaoRepository
-import com.app.market.domain.repository.ShoudjiRepository
 import com.app.market.domain.repository.TencentRepository
-import com.app.market.domain.repository.X360Repository
 import com.app.market.data.remote.lsposed.LsposedApi
 import com.app.market.data.remote.releases.GithubTokenHolder
 import com.app.market.data.remote.releases.ReleaseApi
@@ -82,6 +75,7 @@ import com.app.market.data.store.ThemePreferencesRepositoryImpl
 import com.app.market.data.store.ProxySettingsRepositoryImpl
 import com.app.market.data.store.UpdateHistoryRepositoryImpl
 import com.app.market.data.store.InstallHistoryRepositoryImpl
+import com.app.market.data.store.TranslationRepositoryImpl
 import com.app.market.data.store.UpdatePreferencesRepositoryImpl
 import com.app.market.domain.repository.AccountRepository
 import com.app.market.domain.repository.DownloadRepository
@@ -93,8 +87,10 @@ import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
 import com.app.market.domain.repository.ProfileRepository
 import com.app.market.domain.repository.ProxySettingsRepository
+import com.app.market.domain.repository.TranslationRepository
 import com.app.market.domain.repository.SamsungRepository
 import com.app.market.domain.repository.CoolapkRepository
+import com.app.market.domain.repository.FdroidRepository
 import com.app.market.domain.repository.GooglePlayRepository
 import com.app.market.domain.repository.TapTapRepository
 import com.app.market.domain.repository.SearchHistoryRepository
@@ -127,6 +123,9 @@ private val commonDataModule = module {
     single { Json { ignoreUnknownKeys = true; isLenient = true } }
 
     singleOf(::UpdatePreferencesRepositoryImpl) { bind<UpdatePreferencesRepository>() }
+    single<TranslationRepository> {
+        TranslationRepositoryImpl(get(), get(), get()) { get() }
+    }
     singleOf(::ThemePreferencesRepositoryImpl) { bind<ThemePreferencesRepository>() }
     // 第三个参数延迟取 HttpClient，避免与全局 client（构造需读代理设置）形成依赖环
     single<ProxySettingsRepository> {
@@ -183,34 +182,47 @@ private val commonDataModule = module {
     single { Box7723ApiConfig() }
     singleOf(::Box7723Api)
     singleOf(::Box7723RepositoryImpl) { bind<Box7723Repository>() }
+    single { ApkPureApiConfig() }
+    singleOf(::ApkPureApi)
+    singleOf(::ApkPureRepositoryImpl) { bind<ApkPureRepository>() }
+    single { AptoideApiConfig() }
+    singleOf(::AptoideApi)
+    singleOf(::AptoideRepositoryImpl) { bind<AptoideRepository>() }
     single { TencentApiConfig() }
     singleOf(::TencentApi)
     singleOf(::TencentRepositoryImpl) { bind<TencentRepository>() }
-    single { X360ApiConfig() }
-    singleOf(::X360Api)
-    singleOf(::X360RepositoryImpl) { bind<X360Repository>() }
-    single { ShoudjiApiConfig() }
-    singleOf(::ShoudjiApi)
-    singleOf(::ShoudjiRepositoryImpl) { bind<ShoudjiRepository>() }
-    single { HaisApiConfig() }
-    singleOf(::HaisApi)
-    singleOf(::HaisRepositoryImpl) { bind<HaisRepository>() }
-    single { FdroidApiConfig() }
-    singleOf(::FdroidApi)
-    singleOf(::FdroidRepositoryImpl) { bind<FdroidRepository>() }
-    single(named("izzy")) { FdroidApi(get(), IzzyApiConfig, get()) }
-    single<FdroidRepository>(named("izzy")) { FdroidRepositoryImpl(get(named("izzy")), get()) }
-    single(named("tuna")) { FdroidApi(get(), TunaApiConfig, get()) }
-    single<FdroidRepository>(named("tuna")) { FdroidRepositoryImpl(get(named("tuna")), get()) }
     singleOf(::CoolapkRepositoryImpl) { bind<CoolapkRepository>() }
     single<GooglePlayRepository> {
         GooglePlayRepositoryImpl(api = get(), installedPackages = get())
     }
-    // 依赖 23 个仓库参数，超出 Koin singleOf 的构造器重载上限，手动展开注册
+    // F-Droid：索引缓存 + 仓库实例
+    single { FdroidApiConfig() }
+    singleOf(::FdroidApi)
+    singleOf(::FdroidRepositoryImpl) { bind<FdroidRepository>() }
+
+    // 依赖 20 个仓库参数，超出 Koin singleOf 的构造器重载上限，手动展开注册（具名参数以免同类型多实例错注）
     single<MarketSourceRepository> {
         MarketSourceRepositoryImpl(
-            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
-            get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            market = get(),
+            today = get(),
+            vivo = get(),
+            wandoujia = get(),
+            oppo = get(),
+            samsung = get(),
+            honor = get(),
+            huawei = get(),
+            tapTap = get(),
+            coolapk = get(),
+            google = get(),
+            kuaibao = get(),
+            appchina = get(),
+            tencent = get(),
+            box7723 = get(),
+            fdroid = get(),
+            apkPure = get(),
+            aptoide = get(),
+            releaseSource = get(),
+            lsposed = get(),
         )
     }
 

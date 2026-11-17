@@ -198,8 +198,12 @@ internal class SegmentedDownloader(
             } ?: run {
                 // 关闭「动态分段」后，分片下完就不再补位（等剩余分片自然跑完）
                 if (!dynamicParts) return@synchronized null
-                // 分片数量上限：过多碎片会让每个分片重新建连、状态文件膨胀，表现为越下越慢
-                if (segments.size >= connections * MAX_PARTS_PER_CONNECTION) return@synchronized null
+                // 分片数量上限：过多碎片会让每个分片重新建连、状态文件膨胀，表现为越下越慢。
+                // 只按「未完成」的分片数限额：把已完成的也算进去会在中段就封顶，
+                // 尾部无法再劈分补位，最后 1~2% 全压在少数连接上慢慢爬
+                if (segments.count { !it.isCompleted } >= connections * MAX_PARTS_PER_CONNECTION) {
+                    return@synchronized null
+                }
                 val victim = synchronized(segments) {
                     segments.filterNot { it.isCompleted }.maxByOrNull { it.to - it.current }
                 } ?: return@synchronized null

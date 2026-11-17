@@ -36,10 +36,19 @@ data class InstallerSettingsUiState(
     val focusNotificationSupported: Boolean = false,
     val xiaomiIslandSupported: Boolean = false,
     val xiaomiIslandOptimizationEnabled: Boolean = false,
+    /** 下载通知样式：off / normal / live / island。 */
+    val downloadNotificationStyle: String = "island",
     val installationSupported: Boolean = false,
     val installerCandidates: List<InstallerCandidate> = emptyList(),
     val thirdPartyInstallerPackage: String = "",
     val showInstallerPicker: Boolean = false,
+    /** 安装来源三档：default / google_play / custom；仅 Root/Shizuku 显示与生效。 */
+    val installerSourceMode: String = "google_play",
+    val customInstallerSource: String = "",
+    /** 手动 dex 优化（安装后 pm compile）；仅 Root/Shizuku 工作模式显示与生效。 */
+    val manualDexoptEnabled: Boolean = false,
+    val dexoptMode: String = "speed-profile",
+    val dexoptForceEnabled: Boolean = false,
 )
 
 class InstallerSettingsViewModel(
@@ -59,6 +68,17 @@ class InstallerSettingsViewModel(
         viewModelScope.launch {
             // 偏好读取链路上任何一环抛错都不应让设置页崩溃：失败即保留默认值
             runCatchingCancellable { loadInitialState() }
+        }
+    }
+
+    private val _privileges = MutableStateFlow(com.app.market.domain.model.installer.InstallerPrivileges())
+    val privileges: StateFlow<com.app.market.domain.model.installer.InstallerPrivileges> =
+        _privileges.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _privileges.value = runCatching { controller.installerPrivileges() }
+                .getOrDefault(com.app.market.domain.model.installer.InstallerPrivileges())
         }
     }
 
@@ -100,10 +120,32 @@ class InstallerSettingsViewModel(
             focusNotificationSupported = controller.focusNotificationSupported(),
             xiaomiIslandSupported = controller.xiaomiIslandSupported(),
             xiaomiIslandOptimizationEnabled = controller.xiaomiIslandOptimizationEnabled(),
+            downloadNotificationStyle = controller.downloadNotificationStyle(),
             installationSupported = installationSupported,
             installerCandidates = candidates,
             thirdPartyInstallerPackage = selectedPackage,
+            installerSourceMode = controller.installerSourceMode(),
+            customInstallerSource = controller.customInstallerSource(),
+            manualDexoptEnabled = controller.manualDexoptEnabled(),
+            dexoptMode = controller.dexoptMode(),
+            dexoptForceEnabled = controller.dexoptForceEnabled(),
         )
+    }
+
+    /** 当前 Root 提权命令（默认 su）。 */
+    suspend fun privilegeCommand(): String =
+        runCatching { controller.privilegeCommand() }.getOrDefault("su")
+
+    fun setPrivilegeCommand(command: String) {
+        viewModelScope.launch { controller.setPrivilegeCommand(command) }
+    }
+
+    /** 安装完成后是否自动删除安装包（默认开）。 */
+    suspend fun deletePackageAfterInstall(): Boolean =
+        runCatching { controller.deletePackageAfterInstall() }.getOrDefault(true)
+
+    fun setDeletePackageAfterInstall(value: Boolean) {
+        viewModelScope.launch { controller.setDeletePackageAfterInstall(value) }
     }
 
     fun setMode(mode: InstallerMode) {
@@ -173,6 +215,30 @@ class InstallerSettingsViewModel(
         _uiState.update { it.copy(userActionNotRequiredEnabled = enabled) }
         viewModelScope.launch { controller.setUserActionNotRequiredEnabled(enabled) }
     }
+    fun setInstallerSourceMode(mode: String) {
+        _uiState.update { it.copy(installerSourceMode = mode) }
+        viewModelScope.launch { controller.setInstallerSourceMode(mode) }
+    }
+
+    fun setCustomInstallerSource(packageName: String) {
+        _uiState.update { it.copy(customInstallerSource = packageName) }
+        viewModelScope.launch { controller.setCustomInstallerSource(packageName) }
+    }
+
+    fun setManualDexoptEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(manualDexoptEnabled = enabled) }
+        viewModelScope.launch { controller.setManualDexoptEnabled(enabled) }
+    }
+
+    fun setDexoptMode(mode: String) {
+        _uiState.update { it.copy(dexoptMode = mode) }
+        viewModelScope.launch { controller.setDexoptMode(mode) }
+    }
+
+    fun setDexoptForceEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(dexoptForceEnabled = enabled) }
+        viewModelScope.launch { controller.setDexoptForceEnabled(enabled) }
+    }
 
     fun setDeltaFallbackNoticeEnabled(enabled: Boolean) {
         _uiState.update { it.copy(deltaFallbackNoticeEnabled = enabled) }
@@ -217,5 +283,10 @@ class InstallerSettingsViewModel(
     fun setXiaomiIslandOptimizationEnabled(enabled: Boolean) {
         _uiState.update { it.copy(xiaomiIslandOptimizationEnabled = enabled) }
         viewModelScope.launch { controller.setXiaomiIslandOptimizationEnabled(enabled) }
+    }
+
+    fun setDownloadNotificationStyle(style: String) {
+        _uiState.update { it.copy(downloadNotificationStyle = style) }
+        viewModelScope.launch { controller.setDownloadNotificationStyle(style) }
     }
 }

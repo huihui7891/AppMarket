@@ -59,6 +59,9 @@ internal class UpdatePreferencesRepositoryImpl(
     override val detectClipboardLinks: StateFlow<Boolean> = _detectClipboardLinks.asStateFlow()
     private val _exactSearch = MutableStateFlow(UpdatePreferenceKeys.ExactSearch.default)
     override val exactSearch: StateFlow<Boolean> = _exactSearch.asStateFlow()
+    private val _includePrereleaseUpdates =
+        MutableStateFlow(UpdatePreferenceKeys.IncludePrereleaseUpdates.default)
+    override val includePrereleaseUpdates: StateFlow<Boolean> = _includePrereleaseUpdates.asStateFlow()
     private val _logEnabled = MutableStateFlow(UpdatePreferenceKeys.LogEnabled.default)
     override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
     private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
@@ -67,6 +70,11 @@ internal class UpdatePreferencesRepositoryImpl(
     override val googleDeviceSource: StateFlow<Boolean> = _googleDeviceSource.asStateFlow()
     private val _googleRegion = MutableStateFlow("auto")
     override val googleRegion: StateFlow<String> = _googleRegion.asStateFlow()
+    private val _googleDeviceOverrides = MutableStateFlow<Map<String, String>>(emptyMap())
+    override val googleDeviceOverrides: StateFlow<Map<String, String>> = _googleDeviceOverrides.asStateFlow()
+    private val _googleDeviceTemplates = MutableStateFlow<List<Pair<String, Map<String, String>>>>(emptyList())
+    override val googleDeviceTemplates: StateFlow<List<Pair<String, Map<String, String>>>> =
+        _googleDeviceTemplates.asStateFlow()
     private val _stripAppNameSubtitle = MutableStateFlow(false)
     override val stripAppNameSubtitle: StateFlow<Boolean> = _stripAppNameSubtitle.asStateFlow()
 
@@ -87,6 +95,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val updateSource: StateFlow<AppSource?> = _updateSource.asStateFlow()
     private val _showUpdateSource = MutableStateFlow(UpdatePreferenceKeys.ShowUpdateSource.default)
     override val showUpdateSource: StateFlow<Boolean> = _showUpdateSource.asStateFlow()
+    private val _receivePrerelease = MutableStateFlow(UpdatePreferenceKeys.ReceivePrerelease.default)
+    override val receivePrerelease: StateFlow<Boolean> = _receivePrerelease.asStateFlow()
     private val _checkTimeoutSeconds = MutableStateFlow(DEFAULT_CHECK_TIMEOUT_SECONDS)
     override val checkTimeoutSeconds: StateFlow<Int> = _checkTimeoutSeconds.asStateFlow()
     private val _updateSourcePriority = MutableStateFlow(emptyList<AppSource>())
@@ -115,6 +125,12 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("exactSearch", preferences.observe(UpdatePreferenceKeys.ExactSearch)) {
                 _exactSearch.value = it
             },
+            observe(
+                "includePrereleaseUpdates",
+                preferences.observe(UpdatePreferenceKeys.IncludePrereleaseUpdates),
+            ) {
+                _includePrereleaseUpdates.value = it
+            },
             observe("logEnabled", preferences.observe(UpdatePreferenceKeys.LogEnabled)) {
                 _logEnabled.value = it
             },
@@ -126,16 +142,27 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("googleDeviceSource", preferences.observe(UpdatePreferenceKeys.GoogleDeviceSource)) {
                 _googleDeviceSource.value = it
-                // 兼容旧实现：开关此前没有任何消费方，现在真正参与设备指纹构造
-                // 设置项已移除：一律用预置指纹（本机指纹会被 Play 判为未认证设备）
-                com.app.market.data.remote.google.GoogleDeviceSourceFromSystem = false
+                // 设置项真正参与设备指纹构造：选「从设备获取」时必须放行本机 Build 覆盖，
+                // 之前这里恒置 false，导致选了本机还是预置信息
+                com.app.market.data.remote.google.GoogleDeviceSourceFromSystem = it
                 com.app.market.data.remote.google.GoogleDevicePropsPresetFallback = false
             },
             observe("googleRegion", preferences.observe(UpdatePreferenceKeys.GoogleRegion)) {
                 val region = it?.lowercase().orEmpty().ifBlank { "auto" }
-                // 设置项已移除：Play 地区实际只跟出口 IP 走，不再带 gl 参数
-                _googleRegion.value = "auto"
-                com.app.market.data.remote.google.GoogleRegion = "auto"
+                val changed = com.app.market.data.remote.google.GoogleRegion != region
+                _googleRegion.value = region
+                com.app.market.data.remote.google.GoogleRegion = region
+                // 地区变了必须让匿名 token 失效重签：token 绑定的是签发时的国家，
+                // 只改请求参数不改身份，Play 仍按旧国家返回。
+                if (changed) com.app.market.data.remote.google.GoogleRegionGeneration++
+            },
+            observe("googleDeviceTemplates", preferences.observe(UpdatePreferenceKeys.GoogleDeviceTemplates)) {
+                _googleDeviceTemplates.value = parseGoogleDeviceTemplates(it.orEmpty())
+            },
+            observe("googleDeviceOverrides", preferences.observe(UpdatePreferenceKeys.GoogleDeviceOverrides)) {
+                val parsed = parseGoogleDeviceOverrides(it.orEmpty())
+                _googleDeviceOverrides.value = parsed
+                com.app.market.data.remote.google.GoogleDeviceUserOverrides = parsed
             },
             observe("homePage", preferences.observe(UpdatePreferenceKeys.HomePage)) { _homePage.value = HomePage.fromToken(it) },
             observe("searchSources", preferences.observe(UpdatePreferenceKeys.SearchSources)) {
@@ -171,6 +198,9 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("checkTimeoutSeconds", preferences.observe(UpdatePreferenceKeys.CheckTimeoutSeconds)) {
                 // 空/非法/<=0 一律回退默认值，避免设置坏值把检查卡死
                 _checkTimeoutSeconds.value = it?.toIntOrNull()?.takeIf { sec -> sec > 0 } ?: DEFAULT_CHECK_TIMEOUT_SECONDS
+            },
+            observe("receivePrerelease", preferences.observe(UpdatePreferenceKeys.ReceivePrerelease)) {
+                _receivePrerelease.value = it
             },
             observe("permanentIgnores", preferences.observe(UpdatePreferenceKeys.PermanentIgnores)) {
                 _permanentIgnores.value = parseIgnored(it)
@@ -287,6 +317,8 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setExactSearch(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.ExactSearch, value)
+    override suspend fun setIncludePrereleaseUpdates(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.IncludePrereleaseUpdates, value)
 
     override suspend fun setLogEnabled(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.LogEnabled, value)
@@ -300,8 +332,37 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setLastClipboardLink(value: String) =
         preferences.put(UpdatePreferenceKeys.LastClipboardLink, value)
 
+    override suspend fun setGoogleDeviceOverride(key: String, value: String) {
+        val next = _googleDeviceOverrides.value + (key to value)
+        _googleDeviceOverrides.value = next
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceOverrides, serializeGoogleDeviceOverrides(next))
+    }
+
+    override suspend fun removeGoogleDeviceOverride(key: String) {
+        val next = _googleDeviceOverrides.value - key
+        _googleDeviceOverrides.value = next
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceOverrides, serializeGoogleDeviceOverrides(next))
+    }
+
     override suspend fun setGoogleDeviceSource(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.GoogleDeviceSource, value)
+
+    override suspend fun replaceGoogleDeviceOverrides(fields: Map<String, String>) {
+        _googleDeviceOverrides.value = fields
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceOverrides, serializeGoogleDeviceOverrides(fields))
+    }
+
+    override suspend fun saveGoogleDeviceTemplate(name: String, fields: Map<String, String>) {
+        val next = _googleDeviceTemplates.value.filterNot { it.first == name } + (name to fields)
+        _googleDeviceTemplates.value = next
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceTemplates, serializeGoogleDeviceTemplates(next))
+    }
+
+    override suspend fun deleteGoogleDeviceTemplate(name: String) {
+        val next = _googleDeviceTemplates.value.filterNot { it.first == name }
+        _googleDeviceTemplates.value = next
+        preferences.put(UpdatePreferenceKeys.GoogleDeviceTemplates, serializeGoogleDeviceTemplates(next))
+    }
 
     override suspend fun setGoogleRegion(value: String) =
         preferences.put(UpdatePreferenceKeys.GoogleRegion, value.lowercase().ifBlank { "auto" })
@@ -332,6 +393,9 @@ internal class UpdatePreferencesRepositoryImpl(
         preferences.put(UpdatePreferenceKeys.UpdateSource, value?.token ?: "all")
     override suspend fun setShowUpdateSource(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.ShowUpdateSource, value)
+
+    override suspend fun setReceivePrerelease(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.ReceivePrerelease, value)
     override suspend fun setUpdateSourcePriority(value: List<AppSource>) =
         // 保序写入：优先级次序即列表顺序，不能经 Set（AppSource.serialize）中转
         preferences.put(UpdatePreferenceKeys.UpdateSourcePriority, value.joinToString(",") { it.token })
@@ -525,3 +589,34 @@ private fun AppSource?.todayOrDefault(): AppSource =
 
 private fun AppSource?.categoryOrDefault(): AppSource =
     this?.takeIf { it in AppSource.CategorySources } ?: AppSource.DefaultCategorySource
+
+
+private fun parseGoogleDeviceOverrides(raw: String): Map<String, String> =
+    raw.lineSequence().mapNotNull { line ->
+        val idx = line.indexOf('=')
+        if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1)
+    }.toMap()
+
+private fun serializeGoogleDeviceOverrides(map: Map<String, String>): String =
+    map.entries.joinToString("\n") { "${it.key}=${it.value}" }
+
+private fun parseGoogleDeviceTemplates(raw: String): List<Pair<String, Map<String, String>>> =
+    raw.split('\u0004').filter { it.isNotBlank() }.mapNotNull { block ->
+        val sep = block.indexOf('\u0003')
+        if (sep <= 0) return@mapNotNull null
+        val name = block.substring(0, sep)
+        val fields = block.substring(sep + 1)
+            .split('\u0002')
+            .filter { it.isNotEmpty() }
+            .mapNotNull { pair ->
+                val i = pair.indexOf('\u0001')
+                if (i <= 0) null else pair.substring(0, i) to pair.substring(i + 1)
+            }
+            .toMap()
+        name to fields
+    }
+
+private fun serializeGoogleDeviceTemplates(list: List<Pair<String, Map<String, String>>>): String =
+    list.joinToString("\u0004") { (name, fields) ->
+        name + '\u0003' + fields.entries.joinToString("\u0002") { "${it.key}\u0001${it.value}" }
+    }

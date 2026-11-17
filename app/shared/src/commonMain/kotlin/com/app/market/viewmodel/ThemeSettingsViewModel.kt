@@ -20,9 +20,15 @@ data class ThemeSettingsUiState(
     val enableBlur: Boolean = false,
     val enableFloatingBottomBar: Boolean = false,
     val enableFloatingBottomBarBlur: Boolean = false,
+    val liquidBottomBarStyle: String = "off",
     val enableNavigationBadge: Boolean = true,
     val enablePredictiveBack: Boolean = false,
     val pageScale: Float = 1f,
+    /** 底栏外观：OS4 与「经典」各存一份（缩放 0.8~1.3，距底距离 8~48dp）。 */
+    val bottomBarScaleOs4: Float = 1f,
+    val bottomBarHeightOs4: Float = 24f,
+    val bottomBarScaleClassic: Float = 1f,
+    val bottomBarHeightClassic: Float = 24f,
     val colorMode: ThemeColorMode = ThemeColorMode.SYSTEM,
     val colorSource: ThemeColorSource = ThemeColorSource.DEFAULT,
     val seedColor: Long? = null,
@@ -45,20 +51,43 @@ class ThemeSettingsViewModel(
         blur to floating
     }
 
-    private val baseState: StateFlow<ThemeSettingsUiState> = combine(
+    private val glassStyle = combine(preferences.enableFloatingBottomBarBlur, preferences.liquidBottomBarStyle) { legacy, style ->
+        legacy to style
+    }
+    private val bottomBarLook = combine(
+        preferences.bottomBarScaleOs4,
+        preferences.bottomBarHeightOs4,
+        preferences.bottomBarScaleClassic,
+        preferences.bottomBarHeightClassic,
+    ) { scaleOs4, heightOs4, scaleClassic, heightClassic ->
+        floatArrayOf(scaleOs4, heightOs4, scaleClassic, heightClassic)
+    }
+    private val appearanceState = combine(
         appearance,
-        preferences.enableFloatingBottomBarBlur,
+        glassStyle,
         preferences.enableNavigationBadge,
         preferences.enablePredictiveBack,
-        preferences.pageScale,
-    ) { appearance, glass, badge, predictiveBack, scale ->
+    ) { appearance, glass, badge, predictiveBack ->
         ThemeSettingsUiState(
             enableBlur = appearance.first,
             enableFloatingBottomBar = appearance.second,
-            enableFloatingBottomBarBlur = glass,
+            enableFloatingBottomBarBlur = glass.first,
+            liquidBottomBarStyle = glass.second.ifEmpty { if (glass.first) "os4" else "off" },
             enableNavigationBadge = badge,
             enablePredictiveBack = predictiveBack,
+        )
+    }
+    private val baseState: StateFlow<ThemeSettingsUiState> = combine(
+        appearanceState,
+        preferences.pageScale,
+        bottomBarLook,
+    ) { base, scale, look ->
+        base.copy(
             pageScale = scale,
+            bottomBarScaleOs4 = look[0],
+            bottomBarHeightOs4 = look[1],
+            bottomBarScaleClassic = look[2],
+            bottomBarHeightClassic = look[3],
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettingsUiState())
 
@@ -94,15 +123,23 @@ class ThemeSettingsViewModel(
             amoledDark = amoled,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettingsUiState())
+    val topRightFunctions: StateFlow<Map<String, String>> = preferences.topRightFunctions
     val hiddenTabs: StateFlow<Set<String>> = preferences.hiddenTabs
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val bottomBarTabOrder: StateFlow<List<String>> = preferences.bottomBarTabOrder
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun setEnableBlur(value: Boolean) = persist { preferences.setEnableBlur(value) }
     fun setEnableFloatingBottomBar(value: Boolean) = persist { preferences.setEnableFloatingBottomBar(value) }
     fun setEnableFloatingBottomBarBlur(value: Boolean) = persist { preferences.setEnableFloatingBottomBarBlur(value) }
+    fun setLiquidBottomBarStyle(value: String) = persist { preferences.setLiquidBottomBarStyle(value) }
+    fun setTopRightFunction(pageKey: String, value: String) = persist { preferences.setTopRightFunction(pageKey, value) }
     fun setEnableNavigationBadge(value: Boolean) = persist { preferences.setEnableNavigationBadge(value) }
     fun setTabHidden(key: String, hidden: Boolean) = persist { preferences.setTabHidden(key, hidden) }
+    fun setBottomBarTabOrder(order: List<String>) = persist { preferences.setBottomBarTabOrder(order) }
     fun setEnablePredictiveBack(value: Boolean) = persist { preferences.setEnablePredictiveBack(value) }
     fun setPageScale(value: Float) = persist { preferences.setPageScale(value) }
+    fun setBottomBarScale(style: String, value: Float) = persist { preferences.setBottomBarScale(style, value) }
+    fun setBottomBarHeight(style: String, value: Float) = persist { preferences.setBottomBarHeight(style, value) }
     fun setColorMode(value: ThemeColorMode) = persist { preferences.setColorMode(value) }
     fun setColorSource(value: ThemeColorSource) = persist { preferences.setColorSource(value) }
     fun setSeedColor(value: Long?) = persist { preferences.setSeedColor(value) }

@@ -2,8 +2,11 @@ package com.app.market.ui.navigation
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -15,11 +18,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import com.app.market.ui.component.DownloadStatusButton
+import com.app.market.ui.component.FloatingBottomBar
+import com.app.market.ui.component.FloatingBottomBarItem
+import com.app.market.ui.component.TopRightSearchButton
+import com.app.market.ui.component.TopRightSelectAllButton
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -29,6 +37,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -40,15 +50,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -69,8 +85,6 @@ import com.app.market.resources.nav_updates
 import com.app.market.resources.nav_apps
 import com.app.market.resources.nav_ranking
 import com.app.market.resources.nav_games
-import com.app.market.ui.component.FloatingBottomBar
-import com.app.market.ui.component.FloatingBottomBarItem
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.screen.CategoryTab
@@ -82,7 +96,7 @@ import com.app.market.ui.screen.TodayTab
 import com.app.market.ui.screen.UpdatesTab
 import com.app.market.domain.model.market.AppCategory
 import com.app.market.ui.theme.LocalEnableFloatingBottomBar
-import com.app.market.ui.theme.LocalEnableFloatingBottomBarBlur
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
 import com.app.market.ui.util.rememberIsWideScreen
 import com.app.market.viewmodel.CategoryViewModel
@@ -124,6 +138,15 @@ import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Update
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassStyles
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.app.market.resources.ignore_once
+import com.app.market.resources.ignore_permanent
+import com.app.market.resources.multi_select_all
+import com.app.market.ui.component.AppButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 
 // 主页签集合按平台能力裁剪：桌面端（无法扫描已装应用 / 安装）不含「更新」。
 private enum class MainTab { Today, Ranking, Updates, Search, Downloads, Settings }
@@ -134,6 +157,16 @@ private fun MainTab.barTabKey(): String? = when (this) {
     MainTab.Search -> BottomBarTab.SEARCH.key
     MainTab.Downloads -> BottomBarTab.DOWNLOADS.key
     MainTab.Settings -> null
+}
+
+/** 右上角功能配置用的页面 key（与主题设置弹框里的行一一对应）。 */
+private fun MainTab.topRightKey(): String = when (this) {
+    MainTab.Today -> "today"
+    MainTab.Ranking -> "ranking"
+    MainTab.Updates -> "updates"
+    MainTab.Search -> "search"
+    MainTab.Downloads -> "downloads"
+    MainTab.Settings -> "settings"
 }
 
 @Composable
@@ -150,26 +183,80 @@ fun MainPage(
 ) {
     val rootThemePreferences = koinInject<ThemePreferencesRepository>()
     val rootHiddenTabs by rootThemePreferences.hiddenTabs.collectAsStateWithLifecycle()
+    val rootTopRightFunctions by rootThemePreferences.topRightFunctions.collectAsStateWithLifecycle()
+    val rootBottomBarTabOrder by rootThemePreferences.bottomBarTabOrder.collectAsStateWithLifecycle()
     // 记录最近所在页（跨热重载存活），底栏重建后停回原页
     var retainedPage by remember { mutableIntStateOf(-1) }
-    // 底栏标签集合变化 → 整体重建主界面（等效退出重启），规避隐藏标签后导航点击状态残留卡死
-    key(rootHiddenTabs.sorted().joinToString(",")) {
+    // 底栏标签集合/顺序变化（手动隐藏、右上角功能接管、拖动排序）→ 整体重建主界面（等效退出重启），
+    // 规避标签变化后导航点击状态残留卡死、点击无动画（历史修复的同一思路，覆盖到全部变化源）
+    key(
+        rootHiddenTabs.sorted().joinToString(",") + "|" +
+            rootTopRightFunctions.values.sorted().joinToString(",") + "|" +
+            rootBottomBarTabOrder.joinToString(","),
+    ) {
     val uiPlatform = koinInject<UiPlatform>()
     val themePreferences = koinInject<ThemePreferencesRepository>()
     val preferencesInitialized by themePreferences.initialized.collectAsStateWithLifecycle()
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
+    val liquidBottomBarStyle = LocalLiquidBottomBarStyle.current
+    // 底栏外观：OS4 与「经典」各存一份（设置 → 主题 → 底栏自定义）
+    val bottomBarScaleOs4 by themePreferences.bottomBarScaleOs4.collectAsStateWithLifecycle()
+    val bottomBarHeightOs4 by themePreferences.bottomBarHeightOs4.collectAsStateWithLifecycle()
+    val bottomBarScaleClassic by themePreferences.bottomBarScaleClassic.collectAsStateWithLifecycle()
+    val bottomBarHeightClassic by themePreferences.bottomBarHeightClassic.collectAsStateWithLifecycle()
+    val isClassicBar = liquidBottomBarStyle == "classic"
+    val bottomBarScale = if (isClassicBar) bottomBarScaleClassic else bottomBarScaleOs4
+    val bottomBarHeight = if (isClassicBar) bottomBarHeightClassic else bottomBarHeightOs4
+    // 底栏放大用「密度放大」而不是缩放图层：矢量重新栅格，放大后不模糊
+    val baseDensity = LocalDensity.current
+    val barDensity = remember(baseDensity, bottomBarScale) {
+        Density(baseDensity.density * bottomBarScale, baseDensity.fontScale * bottomBarScale)
+    }
+    val topRightFunctions by themePreferences.topRightFunctions.collectAsStateWithLifecycle()
+    // 右上角功能开启的入口自动隐藏对应底栏标签
+    val functionHiddenTabs = remember(topRightFunctions) {
+        buildSet {
+            if (topRightFunctions.values.any { it == "search" }) add(BottomBarTab.SEARCH.key)
+            if (topRightFunctions.values.any { it == "download" }) add(BottomBarTab.DOWNLOADS.key)
+        }
+    }
+    // 前后台：进前台强制拉一次更新；退后台取消本轮，避免回来就报“某某来源超时”。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> updatesViewModel.onEnterForeground()
+                Lifecycle.Event.ON_STOP -> updatesViewModel.suspendCheck()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        // 首次注册时若已经在前台（冷启动即 STARTED），不会收到 ON_START，这里补一次
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            updatesViewModel.onEnterForeground()
+        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val updatesState by updatesViewModel.uiState.collectAsStateWithLifecycle()
+    val multiSelectMode by updatesViewModel.multiSelect.collectAsStateWithLifecycle()
+    val multiSelected by updatesViewModel.multiSelected.collectAsStateWithLifecycle()
     val appManagementSupported = uiPlatform.packageInstallationSupported
     val hiddenTabs by themePreferences.hiddenTabs.collectAsStateWithLifecycle()
-    val tabs = remember(appManagementSupported, hiddenTabs) {
+    val bottomBarTabOrder by themePreferences.bottomBarTabOrder.collectAsStateWithLifecycle()
+    val tabs = remember(appManagementSupported, hiddenTabs, bottomBarTabOrder, functionHiddenTabs) {
+        val orderIndex = bottomBarTabOrder.withIndex().associate { (i, key) -> key to i }
         buildList {
             add(MainTab.Today)
             add(MainTab.Ranking)
             if (appManagementSupported) add(MainTab.Updates)
             add(MainTab.Search)
+            add(MainTab.Downloads)
             add(MainTab.Settings)
-        }.filterNot { it.barTabKey() in hiddenTabs }
+        }
+            .filterNot { it.barTabKey() in hiddenTabs }
+            .filterNot { it.barTabKey() in functionHiddenTabs }
+            // 按设置页拖动后保存的顺序排序；无记录的标签保持默认相对顺序垫底
+            .sortedBy { tab -> tab.barTabKey()?.let { orderIndex[it] } ?: Int.MAX_VALUE }
     }
     val searchPage = tabs.indexOf(MainTab.Search)
     fun homeIndexOf(page: HomePage): Int =
@@ -241,7 +328,13 @@ fun MainPage(
         }
     }
 
-    MainScreenBackHandler(mainPagerState, navigator, homeIndexOf(homePage))
+    MainScreenBackHandler(
+        mainPagerState,
+        navigator,
+        homeIndexOf(homePage),
+        multiSelectMode = multiSelectMode,
+        onExitMultiSelect = { updatesViewModel.exitMultiSelect() },
+    )
 
     val openDetail: (MarketAppInfo) -> Unit = { app ->
         // 搜索页可能给出 vivo 条目，详情要打对应源的接口
@@ -393,15 +486,114 @@ fun MainPage(
                             }
                         }
                     }
-                    // 低版本（< Android 13）无 RenderEffect，玻璃栏不可用时回退经典栏
-                    if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
+                    // 多选模式：底栏变成「忽略本次 / 永久忽略」操作栏
+                    if (multiSelectMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MiuixTheme.colorScheme.surface)
+                                .navigationBarsPadding()
+                                // 与悬浮底栏同高：底部再抬 12dp
+                                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AppButton(
+                                text = stringResource(Res.string.ignore_once),
+                                onClick = { updatesViewModel.ignoreSelectedOnce() },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            )
+                            AppButton(
+                                text = stringResource(Res.string.ignore_permanent),
+                                onClick = { updatesViewModel.ignoreSelectedPermanent() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
                         classicBar()
-                    } else {
-                        // OS4 glass 悬浮底栏（miuix-glass）：玻璃胶囊 + GlassMotion 动画；宽度按 tab 数收拢，不撑满全屏
+                    } else if (liquidBottomBarStyle == "classic") {
+                        // 经典 = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
+                        // 宽度按内容给足，仅当整条要碰屏幕边缘时才压缩
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                        // 线性压缩：只有总宽超过「屏宽 - 48dp」才按溢出距离等比缩，每项最窄 68dp
+                        // 布局宽度按缩放反算：放大时布局变小、视觉不变，绝不溢屏
+                        val baseWidth = linearBottomBarWidth(maxWidth, tabs.size)
+                        val classicLayoutWidth = baseWidth / bottomBarScale
                         Box(
-                            modifier = Modifier.width(
-                                (if (tabs.size > 4) 56.dp else 76.dp) * tabs.size + 16.dp,
+                            modifier = Modifier.padding(
+                                // 底栏高度 = 距屏幕底部的距离
+                                bottom = bottomBarHeight.dp + WindowInsets.navigationBars.asPaddingValues()
+                                    .calculateBottomPadding(),
                             ),
+                        ) {
+                        CompositionLocalProvider(LocalDensity provides barDensity) {
+                        FloatingBottomBar(
+                            modifier = Modifier,
+                            barWidth = classicLayoutWidth,
+                            selectedIndex = mainPagerState.selectedPage,
+                            onSelected = { index -> onTabClick(index, tabs[index]) },
+                            backdrop = glassBackdrop,
+                            tabsCount = tabs.size,
+                            isBlurEnabled = true,
+                            barHeight = 64.dp,
+                        ) {
+                            tabs.forEachIndexed { index, tab ->
+                                val label = stringResource(tab.labelRes)
+                                FloatingBottomBarItem(
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = 76.dp,
+                                    ),
+                                    selected = mainPagerState.selectedPage == index,
+                                    onClick = { onTabClick(index, tab) },
+                                ) {
+                                    val badge = navigationBadge(tab, updatesState.updates.size)
+                                    val itemIcon: @Composable () -> Unit = {
+                                        Icon(
+                                            modifier = Modifier.size(22.dp),
+                                            imageVector = tab.icon,
+                                            contentDescription = null,
+                                        )
+                                    }
+                                    if (badge != null) {
+                                        // 用 BadgedBox 让库自己算角标位置：手工 Box(align = TopEnd) 会把角标
+                                        // 压在图标右上角内侧，看起来像整体左上偏移。
+                                        BadgedBox(badge = { badge() }) { itemIcon() }
+                                    } else {
+                                        itemIcon()
+                                    }
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        }
+                        }
+                        }
+                    } else {
+                        // 悬浮底栏本体不变：「液态玻璃」只换材质（Bionic 液态预设），高度与间距和 OS4 完全一致
+                        // 底栏宽度按内容给足，只有整条要碰到屏幕边缘时才压缩；大小/高度来自「底栏自定义」
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth(),
+                            // 限制了布局宽度后必须显式居中，否则 GlassNavigationBar 会贴左边
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                        val os4BaseWidth = linearBottomBarWidth(maxWidth, tabs.size)
+                        val os4LayoutWidth = os4BaseWidth / bottomBarScale
+                        Box(
+                            modifier = Modifier
+                                // 底栏高度 = 距屏幕底部的距离（基准 24dp）
+                                .padding(bottom = (bottomBarHeight - 24f).dp),
+                        ) {
+                        CompositionLocalProvider(LocalDensity provides barDensity) {
+                        Box(
+                            modifier = Modifier.width(os4LayoutWidth),
                         ) {
                             GlassNavigationBar(
                             items = tabs.map { tab ->
@@ -414,8 +606,16 @@ fun MainPage(
                             },
                             selectedIndex = mainPagerState.selectedPage,
                             onSelect = { index -> onTabClick(index, tabs[index]) },
-                            backdrop = if (enableFloatingBottomBarBlur) glassBackdrop else null,
+                            backdrop = if (liquidBottomBarStyle == "os4") glassBackdrop else null,
+                            style = when (liquidBottomBarStyle) {
+                                // OS4 = 液态（仿生）材质；关闭 = 默认材质（经典走老版底栏分支）
+                                "os4" -> GlassStyles.BionicMediumRegular
+                                else -> GlassDefaults.Style
+                            },
                             )
+                        }
+                        }
+                        }
                         }
                     }
                 }
@@ -430,7 +630,7 @@ fun MainPage(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (enableFloatingBottomBar && enableFloatingBottomBarBlur) {
+                            if (enableFloatingBottomBar && liquidBottomBarStyle != "off") {
                                 Modifier.layerBackdrop(glassBackdrop)
                             } else {
                                 Modifier
@@ -438,19 +638,43 @@ fun MainPage(
                         ),
                     padding.calculateBottomPadding(),
                 )
-                // 右上角下载入口（原底栏「下载」标签移到这里）：图标 + 环形进度 + 总速度
-                val downloadStates by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        // 整体再往上挪一点；右侧多留一点空间给速度文字
-                        .padding(top = 0.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
-                ) {
-                    DownloadStatusButton(
-                        states = downloadStates.values,
-                        onClick = { navigator.push(Route.DownloadingApps) },
-                    )
+                // 多选模式：右上角功能变为「全选」按钮
+                if (multiSelectMode) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
+                    ) {
+                        TopRightSelectAllButton(
+                            onClick = { updatesViewModel.toggleMultiSelectAll() },
+                            active = updatesState.updates.isNotEmpty() &&
+                                multiSelected.size >= updatesState.updates.size,
+                        )
+                    }
+                } else {
+                // 右上角功能按当前页面配置显示：下载（图标 + 环形进度 + 总速度）/ 搜索 / 关闭
+                val currentTopRight = tabs.getOrNull(mainPagerState.selectedPage)
+                    ?.let { topRightFunctions[it.topRightKey()] } ?: "off"
+                if (currentTopRight == "download" || currentTopRight == "search") {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            // 整体再往上挪一点；右侧多留一点空间给速度文字
+                            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
+                    ) {
+                        if (currentTopRight == "search") {
+                            TopRightSearchButton(onClick = { navigator.push(Route.Search) })
+                        } else {
+                            val downloadStates by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
+                            DownloadStatusButton(
+                                states = downloadStates.values,
+                                onClick = { navigator.push(Route.DownloadingApps) },
+                            )
+                        }
+                    }
+                }
                 }
             }
         }
@@ -596,20 +820,39 @@ private fun MainScreenBackHandler(
     mainState: MainPagerState,
     navigator: Navigator,
     homeIndex: Int,
+    multiSelectMode: Boolean = false,
+    onExitMultiSelect: () -> Unit = {},
 ) {
-    val isPagerBackHandlerEnabled by remember(homeIndex) {
+    val isPagerBackHandlerEnabled by remember(homeIndex, multiSelectMode) {
         derivedStateOf {
             navigator.current() is Route.Main &&
                     navigator.backStackSize() == 1 &&
-                    mainState.selectedPage != homeIndex
+                    (multiSelectMode || mainState.selectedPage != homeIndex)
         }
     }
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = navEventState,
         isBackEnabled = isPagerBackHandlerEnabled,
-        onBackCompleted = { mainState.animateToPage(homeIndex) },
+        onBackCompleted = {
+            // 多选模式：返回只退出多选，不回首页
+            if (multiSelectMode) onExitMultiSelect() else mainState.animateToPage(homeIndex)
+        },
     )
 }
 
-
+/**
+ * 底栏宽度的线性压缩：
+ * 默认每项 76dp；只有整条宽度超过「屏宽 - 48dp」时，才按溢出距离线性收缩，每项最窄 68dp。
+ */
+private fun linearBottomBarWidth(maxWidth: androidx.compose.ui.unit.Dp, tabCount: Int): androidx.compose.ui.unit.Dp {
+    val perItemMax = 76.dp
+    val perItemMin = 68.dp
+    val natural = perItemMax * tabCount + 16.dp
+    val allowed = maxWidth - 48.dp
+    val overflow = natural - allowed
+    if (overflow <= 0.dp) return natural
+    val maxCompress = (perItemMax - perItemMin) * tabCount
+    val compress = if (overflow < maxCompress) overflow else maxCompress
+    return natural - compress
+}

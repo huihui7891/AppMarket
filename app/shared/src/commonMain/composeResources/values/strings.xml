@@ -59,6 +59,9 @@
     <string name="check_timeout">Update check timeout</string>
     <string name="check_timeout_summary">Skip a source that does not respond in time and report which ones were skipped</string>
     <string name="check_timeout_value">%1$d s</string>
+    <string name="receive_prerelease">Receive test builds</string>
+    <string name="test_version">Beta</string>
+    <string name="receive_prerelease_summary">Also treat GitLab upcoming (pre-release) versions as self-update candidates. When off, only stable releases are offered</string>
     <string name="show_system_apps">Show system app</string>
     <string name="show_system_apps_summary">Include system app updates in the list</string>
     <string name="no_updates">All apps are up to date</string>
@@ -91,6 +94,12 @@
     <string name="theme_enable_blur_summary">Use blurred surfaces where supported</string>
     <string name="theme_floating_bottom_bar">Floating bottom bar</string>
     <string name="theme_floating_bottom_bar_summary">Use a floating style for the bottom navigation bar</string>
+    <string name="theme_top_right_action">Right-top function</string>
+    <string name="theme_top_right_action_summary">Set the top-right button for each page (Downloads page cannot choose Download; Search page cannot choose Search)</string>
+    <string name="theme_top_right_action_page_summary">Button shown at the top-right of this page</string>
+    <string name="top_right_action_off">Off</string>
+    <string name="top_right_action_search">Search</string>
+    <string name="top_right_action_download">Download</string>
     <string name="theme_enable_glass">Liquid glass</string>
     <string name="theme_enable_glass_summary">Apply a translucent glass effect to the floating bottom bar</string>
     <string name="theme_navigation_badge">Navigation badge</string>
@@ -280,6 +289,16 @@
     <string name="installer_delta_fallback_toast">Delta update failed for %1$s, downloading full package: %2$s</string>
     <string name="installer_save_to_downloads">Save to Download</string>
     <string name="installer_save_to_downloads_summary">Also save the package to the system Download folder</string>
+    <string name="installer_custom_source">Install source</string>
+    <string name="installer_custom_source_summary">Fixes: The app installed on your device is not from Google Play.</string>
+    <string name="installer_custom_source_default">Default</string>
+    <string name="installer_custom_source_custom">Custom</string>
+    <string name="installer_custom_source_package">Installer package name</string>
+    <string name="installer_manual_dexopt">Manual dex optimization</string>
+    <string name="installer_manual_dexopt_summary">Trigger dex2oat compilation after installation for faster app startup</string>
+    <string name="installer_dexopt_mode">Optimization mode</string>
+    <string name="installer_dexopt_force">Force optimization</string>
+    <string name="installer_dexopt_force_summary">Recompile even if the system deems it unnecessary</string>
     <string name="installer_no_user_action">No user confirmation</string>
     <string name="installer_no_user_action_summary">Try to install apps without user interaction</string>
     <string name="installer_delete_after_install">Delete APK after installation</string>
@@ -325,6 +344,7 @@
     <string name="ignored_permanent">Permanently ignored</string>
     <string name="ignored_once">Ignored this version</string>
     <string name="no_ignored">No ignored updates</string>
+    <string name="multi_select_all">Select all</string>
     <string name="ignore_once">Ignore this version</string>
     <string name="ignore_permanent">Ignore permanently</string>
     <string name="system_app_tag">System app</string>
@@ -386,7 +406,7 @@
     <string name="about_license_intro_shizuku">Root-free silent install support</string>
     <string name="about_license_intro_dhizuku">Borrows device owner rights for root-free silent installs</string>
     <string name="about_license_intro_composemedia">Media player component integration</string>
-    <string name="about_license_intro_installerx">UI design language &amp; animation reference</string>
+    <string name="about_license_intro_installerx">Reference for UI design, animations and install logic</string>
     <string name="about_license_intro_appharbor">Sibling fork, source settings reference</string>
     <string name="update_source_skipped">%1$s timed out and was skipped</string>
     <string name="check_update">Check for updates</string>
@@ -473,4 +493,9 @@
     <string name="only_uninstalled">Only show not installed</string>
     <string name="proxy_unreachable">Proxy is not running (port %1$s)</string>
     <string name="proxy_unreachable_hint">Open Settings → Proxy and start the built-in core again, or change the port.</string>
+    <string name="liquid_style_off">Off</string>
+    <string name="liquid_style_classic">Classic</string>
+    <string name="liquid_style_os4">OS4</string>
+    <string name="installer_mode_system">System privilege silent install</string>
+    <string name="installer_mode_system_summary">Install silently when this app holds INSTALL_PACKAGES (system app or granted via ADB)</string>
 </resources>

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.update.UpdateHistoryEntry
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
@@ -57,11 +58,16 @@ import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.HistoryRecordRow
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
+import com.app.market.ui.component.HistoryDetailDialog
+import com.app.market.ui.component.LsposedModuleIconMarker
+import com.app.market.ui.component.SelfAppIconMarker
+import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.currentLocalDate
+import com.app.market.ui.util.formatDateTimeFull
 import com.app.market.ui.util.formatTimeHm
 import com.app.market.ui.util.localDateOf
 import com.app.market.viewmodel.UpdateHistoryViewModel
@@ -92,6 +98,8 @@ fun UpdateHistoryScreen(
 ) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    // 点卡片看这条更新记录的详情，不再直接跳应用详情页
+    var detailEntry by remember { mutableStateOf<UpdateHistoryEntry?>(null) }
 
     MarketScaffold(
         title = stringResource(Res.string.update_history),
@@ -160,7 +168,7 @@ fun UpdateHistoryScreen(
                         isLast = index == group.entries.lastIndex,
                         modifier = Modifier.animateItem(placementSpec = null),
                     ) {
-                        HistoryRow(entry = entry, onOpenDetail = onOpenDetail)
+                        HistoryRow(entry = entry, onShowDetail = { detailEntry = it })
                     }
                 }
             }
@@ -191,6 +199,29 @@ fun UpdateHistoryScreen(
             )
         }
     }
+
+    detailEntry?.let { entry ->
+        HistoryDetailDialog(
+            title = appDisplayName(entry.displayName, entry.source),
+            packageName = entry.packageName,
+            rows = listOf(
+                "版本变化" to if (entry.previousVersionName.isEmpty()) {
+                    "首次安装 " + entry.versionName
+                } else {
+                    "${entry.previousVersionName} → ${entry.versionName}"
+                },
+                "版本号" to entry.versionCode.takeIf { it > 0L }?.toString().orEmpty(),
+                "时间" to formatDateTimeFull(entry.installedAt),
+            ),
+            onDismiss = { detailEntry = null },
+            sourceLabel = entry.source?.let { appSourceLabel(it) },
+            onOpenSource = {
+                detailEntry = null
+                onOpenDetail(entry)
+            },
+            exportPrefix = "update",
+        )
+    }
 }
 
 @Composable
@@ -206,16 +237,22 @@ private fun dayLabel(date: LocalDate): String {
 @Composable
 private fun HistoryRow(
     entry: UpdateHistoryEntry,
-    onOpenDetail: (UpdateHistoryEntry) -> Unit,
+    onShowDetail: (UpdateHistoryEntry) -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable { onOpenDetail(entry) },
+            .clickable { onShowDetail(entry) },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HistoryRecordRow(
-            icon = entry.icon,
+            // LSPosed 模块统一内置图标，不显示作者头像 / README 首图
+            icon = when {
+            // AppMarket 自己的记录（自更新）没有网络图标，用内置启动图标
+            entry.appId == SELF_UPDATE_APP_ID -> SelfAppIconMarker
+            entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
+            else -> entry.icon
+        },
             title = appDisplayName(entry.displayName, entry.source),
             subtitle = if (entry.previousVersionName.isEmpty()) {
                 stringResource(Res.string.update_history_first_install, entry.versionName)

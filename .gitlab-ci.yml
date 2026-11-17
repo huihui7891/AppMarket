@@ -1,4 +1,78 @@
-# 把 website/ 发布到 GitLab Pages
+# GitLab CI：Android 构建 + Pages 发布
+# 全部 job 只能手动触发：push / MR / tag 不会创建任何 pipeline（完全不会自动跑）。
+# 出包方式：CI/CD → Pipelines → Run pipeline（选分支） 。
+stages:
+  - build
+  - deploy
+
+# 编译 Android：签名材料从 CI 变量读取（SIGNING_KEY / KEY_STORE_PASSWORD / ALIAS / KEY_PASSWORD）。
+# 缺 SIGNING_KEY 时退化为 debug 构建，保证 job 仍能验证编译。
+build-android:
+  stage: build
+  image: eclipse-temurin:21-jdk
+  # 超时保护：缓存命中时正常 5~7 分钟，冷启动 13 分钟左右
+  timeout: 40m
+  variables:
+    ANDROID_SDK_ROOT: "$CI_PROJECT_DIR/.android-sdk"
+    ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle-home"
+    GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+  before_script:
+    # SDK 目录被 cache 命中时跳过下载安装（这一步原本要 3~5 分钟）
+    - |
+      set -e
+      SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+      if [ ! -x "$SDKMANAGER" ]; then
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends wget unzip git
+        mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+        wget -q https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -O /tmp/cmdline-tools.zip
+        unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
+        mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+        yes | "$SDKMANAGER" --licenses > /dev/null || true
+        "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+      else
+        echo "Android SDK 命中缓存，跳过安装"
+      fi
+  script:
+    - chmod +x gradlew
+    - |
+      if [ -n "${SIGNING_KEY:-}" ]; then
+        printf '%s' "$SIGNING_KEY" | tr -d '\r' | base64 -d > "$CI_PROJECT_DIR/keystore.jks"
+        export KEYSTORE_PATH="$CI_PROJECT_DIR/keystore.jks"
+        export KEYSTORE_PASS="$KEY_STORE_PASSWORD"
+        export KEY_ALIAS="$ALIAS"
+        export KEY_PASSWORD="$KEY_PASSWORD"
+        ./gradlew :app:android:assembleRelease --no-daemon --max-workers=4 --build-cache --console=plain
+      else
+        echo "未配置 SIGNING_KEY，改为 debug 构建（仅验证编译）"
+        ./gradlew :app:android:assembleDebug --no-daemon --max-workers=4 --build-cache --console=plain
+      fi
+    # 产物收敛到 out/，文件名沿用 Gradle 输出（自带版本号与 versionCode）
+    - mkdir -p out
+    - cp app/android/build/outputs/apk/*/*.apk out/
+    - ls -lh out
+  artifacts:
+    name: "AppMarket-APK"
+    paths:
+      - out/*.apk
+    expire_in: 1 week
+  cache:
+    # key 固定（不按 ref 分），main 分支每次都能复用同一份 Gradle 缓存与 SDK
+    key: android-$CI_DEFAULT_BRANCH
+    paths:
+      - .gradle
+      - .gradle-home/caches
+      - .gradle-home/wrapper
+      - .android-sdk
+    policy: pull-push
+  # 只有手动 Run pipeline（或在 Pipelines 页点 ▶）才会构建；push / MR / tag 都不创建构建
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - when: never
+
+# 把 website/ 发布到 GitLab Pages（同样手动）
 pages:
   stage: deploy
   script:
@@ -9,4 +83,6 @@ pages:
     paths:
       - public
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - when: never

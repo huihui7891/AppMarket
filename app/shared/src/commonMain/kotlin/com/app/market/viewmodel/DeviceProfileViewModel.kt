@@ -91,6 +91,46 @@ class DeviceProfileViewModel(
         viewModelScope.launch { updatePrefs.setGoogleDeviceSource(value) }
     }
 
+    /** Google Play 设备信息自定义覆盖（字段名 → 覆盖值）。 */
+    val googleDeviceOverrides = updatePrefs.googleDeviceOverrides
+
+    /** 空值 = 恢复默认（移除覆盖）。 */
+    fun setGoogleDeviceOverride(key: String, value: String) {
+        viewModelScope.launch {
+            if (value.isBlank()) {
+                updatePrefs.removeGoogleDeviceOverride(key)
+            } else {
+                updatePrefs.setGoogleDeviceOverride(key, value)
+            }
+        }
+    }
+
+    /** 当前生效的 Google 设备信息快照（默认 + 真机定向 + 覆盖）。 */
+    fun googleDeviceSnapshot(): Map<String, String> = googleRepo.devicePropertiesSnapshot()
+
+    /** Google Play 设备信息模板（模板名 → 字段覆盖）。 */
+    val googleDeviceTemplates = updatePrefs.googleDeviceTemplates
+
+    fun replaceGoogleDeviceOverrides(fields: Map<String, String>) {
+        viewModelScope.launch { updatePrefs.replaceGoogleDeviceOverrides(fields) }
+    }
+
+    /** 把当前覆盖另存为模板。 */
+    fun saveGoogleTemplate(name: String) {
+        val fields = googleDeviceOverrides.value
+        viewModelScope.launch { updatePrefs.saveGoogleDeviceTemplate(name, fields) }
+    }
+
+    /** 应用已保存的设备信息模板：直接把模板里的字段覆盖套回去。 */
+    fun applyGoogleTemplate(name: String) {
+        val fields = googleDeviceTemplates.value.firstOrNull { it.first == name }?.second ?: return
+        viewModelScope.launch { updatePrefs.replaceGoogleDeviceOverrides(fields) }
+    }
+
+    fun deleteGoogleTemplate(name: String) {
+        viewModelScope.launch { updatePrefs.deleteGoogleDeviceTemplate(name) }
+    }
+
     private val _profiles = MutableStateFlow<Map<AppSource, MarketProfile>>(emptyMap())
     val profiles: StateFlow<Map<AppSource, MarketProfile>> = _profiles.asStateFlow()
 
@@ -397,7 +437,7 @@ class DeviceProfileViewModel(
             AppSource.SAMSUNG -> SAMSUNG_FIELDS
             AppSource.HONOR -> HONOR_FIELDS
             AppSource.HUAWEI -> HUAWEI_FIELDS
-            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.GOOGLE, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID, AppSource.FDROID_TUNA, AppSource.X360, AppSource.SHOUDJI, AppSource.HAIS, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> FIELDS
+            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.TAPTAP, AppSource.COOLAPK, AppSource.GOOGLE, AppSource.KUAIBAO, AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID, AppSource.APKPURE, AppSource.APTOIDE, AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> FIELDS
         }
 
         fun hasCustomSamsungRequestContext(

@@ -17,6 +17,7 @@ import com.app.market.domain.repository.InstallerPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -64,6 +65,7 @@ internal class InstallNotificationCoordinator(
     init {
         InstallNotifications.createChannels(context)
         scope.launch { firewall.sweepLeakedRule() }
+        watchNotificationStyle()
         scope.launch {
             merge(
                 downloads.states.map { Event.States(it) },
@@ -205,8 +207,41 @@ internal class InstallNotificationCoordinator(
         )
     }
 
+    /**
+     * 盯着「下载通知」档位：切完立刻按新档位重发一次，不用等下一次进度回调，
+     * 也不用重启应用。（旧版只在有状态变化时才刷新，所以会出现「切了没反应」。）
+     */
+    private fun watchNotificationStyle() {
+        scope.launch {
+            var last = notificationStyle()
+            while (true) {
+                delay(STYLE_WATCH_INTERVAL_MS)
+                val next = runCatching { notificationStyle() }.getOrDefault(last)
+                if (next == last) continue
+                last = next
+                lastSignature = null
+                lastPhaseSignature = null
+                lastOngoingTime = 0L
+                updateOngoing(
+                    downloads.states.value.values
+                        .filter { it.phase in ActivePhases }
+                        .sortedBy { it.packageName },
+                )
+            }
+        }
+    }
+
+    /** 设置里的「下载通知」四档：off / normal / live / island。 */
+    private suspend fun notificationStyle(): String =
+        runCatching { preferences.downloadNotificationStyle() }.getOrDefault("island")
+
     private suspend fun updateOngoing(active: List<DownloadState>) {
         if (!foregroundActive || active.isEmpty()) return
+        val style = notificationStyle()
+        if (style == "off") {
+            notificationManager.cancel(InstallNotifications.ONGOING_ID)
+            return
+        }
         val signature = active.map { "${it.packageName}:${it.phase}:${it.progress}" }
         if (signature == lastSignature) return
         val phaseSignature = active.map { "${it.packageName}:${it.phase}" }
@@ -218,9 +253,9 @@ internal class InstallNotificationCoordinator(
 
         val content = InstallNotifications.ongoingContent(context, active)
         val appIcon = content.iconUrl.takeIf { it.isNotBlank() }?.let { icons.remoteIcon(it) }
-        val focus = resolveFocus()
-        // 挂岛载荷时不申请 Live Update 晋升，二者互斥
-        val builder = InstallNotifications.ongoing(context, content, appIcon, promoteLiveUpdate = focus == null)
+        val focus = if (style == "island") resolveFocus() else null
+        // 只有「实时通知」档才申请 Live Update 晋升；挂岛载荷时二者互斥
+        val builder = InstallNotifications.ongoing(context, content, appIcon, promoteLiveUpdate = style == "live")
         if (focus != null) {
             builder.addExtras(
                 MiIslandExtras.build(
@@ -228,10 +263,11 @@ internal class InstallNotificationCoordinator(
                     mode = focus.mode,
                     title = content.title,
                     content = content.text,
-                    percent = content.percent?.toInt(),
+                    percent = content.percent,
                     float = false,
                     appIcon = appIcon,
                     capsuleStatus = content.capsuleStatus,
+                    installing = content.installing,
                     actions = content.cancelablePackage?.let { packageName ->
                         listOf(
                             MiIslandExtras.Action(
@@ -285,6 +321,8 @@ internal class InstallNotificationCoordinator(
     // 协议支持即挂载荷（xmsf 不接受会自动忽略、降级普通通知，故 Xposed 解限也能渲染）；
     // needsBypass 仅决定是否触发断网旁路：已授权不需要，未授权时才在有旁路时强制放行。
     private suspend fun resolveFocus(): FocusDecision? {
+        // 档位为「小米超级岛」时才探测并挂载荷；其它档一律走普通/实时通知
+        if (notificationStyle() != "island") return null
         if (!runCatching { preferences.xiaomiIslandOptimizationEnabled() }.getOrDefault(false)) return null
         val snapshot = capabilitySnapshot ?: HyperOsFocusCapability.probe(context).also {
             capabilitySnapshot = it
@@ -306,6 +344,8 @@ internal class InstallNotificationCoordinator(
 
     private companion object {
         const val ONGOING_MIN_INTERVAL_MS = 500L
+        /** 档位轮询间隔：只读一次小体积偏好，2 秒足够灵敏也不费电。 */
+        const val STYLE_WATCH_INTERVAL_MS = 2_000L
         const val CAPABILITY_PROBE_INTERVAL_MS = 60_000L
         val ActivePhases = setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING, DownloadPhase.INSTALLING)
         val PendingResultPhases = setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)

@@ -8,14 +8,17 @@ import android.net.Uri
 import android.os.Build
 import com.app.market.data.install.backend.InstallerBackendSelector
 import com.app.market.data.install.backend.PackageInstallerAccess
+import com.app.market.data.install.backend.XIAOMI_MARKET_PACKAGE_NAME
 import com.app.market.data.install.network.ArtifactSourceReader
 import com.app.market.data.install.platform.InstallStatusIntentFactory
 import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.install.InstallEvent
+import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.installer.InstallerMode
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.InstallerDiscoveryRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
@@ -60,6 +63,11 @@ internal class AndroidInstallRepositoryImpl(
         var access: PackageInstallerAccess? = null
         try {
             var mode = preferences.mode()
+            // 每次安装前同步一次提权命令，避免重启后持有者回落成 su
+            runCatching {
+                com.app.market.data.install.RootPrivilegeCommand.command =
+                    preferences.privilegeCommand()
+            }
             if (mode == InstallerMode.THIRD_PARTY) {
                 val packageName = preferences.thirdPartyInstallerPackage()
                 val isAvailable = packageName.isNotBlank() && runCatching {
@@ -77,8 +85,19 @@ internal class AndroidInstallRepositoryImpl(
             val staged = stagingDownloader.stage(request) { completed, total ->
                 send(InstallEvent.Progress(completed, total))
             }
+            // 64 位专用机型（abilist 只有 arm64-v8a）遇到只带 32 位原生库的包，系统会在
+            // 会话里抛 INSTALL_FAILED_NO_MATCHING_ABIS，用户看到的就是一串看不懂的英文码。
+            // 包已经下完了，先扫一遍 APK 的 lib/ 目录，提前给出人话说明，别白等一次安装。
+            unsupportedAbiMessage(staged)?.let { message ->
+                throw InstallPipelineException(InstallFailureCode.UNKNOWN, message)
+            }
             // 第二阶段：本地数据写入安装会话；仅本地源（保存的安装包）在此阶段报进度
-            access = backends.get(mode).open()
+            // 把 installer 写成别的应用只有 Shizuku/Root/Dhizuku 做得到；
+            // 普通安装没有 INSTALL_PACKAGES，冒充别人会被系统直接拒：
+            // SecurityException: Package com.xiaomi.market does not belong to <uid>，整次安装失败
+            val canImpersonate = mode != InstallerMode.STANDARD && mode != InstallerMode.SYSTEM
+            val desiredInstaller = if (canImpersonate) desiredInstallerFor(request, mode) else null
+            access = backends.get(mode).open(desiredInstaller)
             pendingPackage = request.takeIf {
                 it.saveToDownloads && it.sourceSavedPackageId == null
             }?.let { packageStore.createPending(it) }
@@ -86,9 +105,24 @@ internal class AndroidInstallRepositoryImpl(
             val params = createSessionParams(
                 request = request,
                 userActionNotRequired = shouldRequestUserActionNotRequired(mode),
-                installerPackageName = access.installerPackageName,
+                // 来源是 Google Play 的应用会把 installer 认成「不是 Play 装的」，打开就跳商店，
+                // 所以按来源写回对应商店的包名（Shizuku/Root/Dhizuku 才有权限写成别的应用）。
+                installerPackageName = desiredInstaller ?: access.installerPackageName,
             )
-            val createdSessionId = access.packageInstaller.createSession(params)
+            val effectiveInstaller = desiredInstaller ?: access.installerPackageName
+            val createdSessionId = try {
+                access.packageInstaller.createSession(params)
+            } catch (error: Throwable) {
+                // 冒充安装器被系统拒绝时退回自身包名重建会话，不能连累整次安装
+                if (effectiveInstaller == access.installerPackageName) throw error
+                access.packageInstaller.createSession(
+                    createSessionParams(
+                        request = request,
+                        userActionNotRequired = shouldRequestUserActionNotRequired(mode),
+                        installerPackageName = access.installerPackageName,
+                    )
+                )
+            }
             sessionId = createdSessionId
             session = access.packageInstaller.openSession(createdSessionId).also(access::prepare)
 
@@ -163,16 +197,71 @@ internal class AndroidInstallRepositoryImpl(
             }
     }
 
-    private suspend fun shouldRequestUserActionNotRequired(mode: InstallerMode): Boolean {
-        if (
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            mode != InstallerMode.STANDARD ||
-            !preferences.userActionNotRequiredConfigurable()
-        ) {
-            return false
+    /**
+     * staged 里的包只带本机不支持的原生库时，返回一句人话提示；能装就返回 null。
+     * 纯 Java 包（没有 lib/ 目录）视为通过；多 split 只要有一份含匹配 ABI 也通过。
+     */
+    private fun unsupportedAbiMessage(staged: List<java.io.File?>): String? {
+        val supported = Build.SUPPORTED_ABIS.toSet()
+        val declared = mutableSetOf<String>()
+        for (file in staged) {
+            if (file == null || !file.isFile) continue
+            val abis = runCatching {
+                java.util.zip.ZipFile(file).use { zip ->
+                    zip.entries().asSequence()
+                        .map { it.name }
+                        .filter { it.startsWith("lib/") }
+                        .map { it.removePrefix("lib/").substringBefore('/') }
+                        .filter { it.isNotBlank() }
+                        .toSet()
+                }
+            }.getOrNull() ?: continue
+            if (abis.isEmpty()) continue
+            if (abis.any { it in supported }) return null
+            declared += abis
         }
-        return preferences.userActionNotRequiredEnabled()
+        if (declared.isEmpty()) return null
+        val machine = Build.SUPPORTED_ABIS.joinToString("/")
+        return "安装包只带 ${declared.sorted().joinToString("/")} 原生库，本机只支持 $machine，" +
+            "架构不匹配装不上（系统错误 INSTALL_FAILED_NO_MATCHING_ABIS）。" +
+            "换一个提供 ${Build.SUPPORTED_ABIS.first()} 安装包的来源再试。"
     }
+
+    private suspend fun shouldRequestUserActionNotRequired(mode: InstallerMode): Boolean {
+        // 只有「系统权限静默安装」这一档才声明无需用户操作：此时本应用自身持有
+        // INSTALL_PACKAGES，系统会真的静默安装。普通安装声明会被部分 ROM 静默丢弃
+        //（表现为「安装中」转一圈又回到「安装」，应用根本没进系统），所以其余模式一律不声明。
+        return mode == InstallerMode.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    }
+
+    /**
+     * 按安装来源决定 installer 包名。
+     *
+     * Google Play 分发的应用（Play Integrity / 安装来源校验）发现 `installingPackageName`
+     * 不是 `com.android.vending` 时会拒绝运行并跳转商店，所以用 Shizuku / Root / Dhizuku
+     * 安装来自 Play 的应用时，把 installer 写回 Play 商店；小米源同理写回小米商店。
+     * 标准安装没有该权限，只能保持自身包名。
+     */
+    private suspend fun desiredInstallerFor(request: InstallRequest, mode: InstallerMode): String? {
+        // 安装来源三档（InstallerX Revived 同款 setInstallerPackageName 逻辑）；
+        // 仅 Root/Shizuku 支持：Dhizuku 会话归属固定为 Dhizuku 自身，普通安装无权限冒充
+        if (mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU) {
+            when (runCatching { preferences.installerSourceMode() }.getOrDefault("google_play")) {
+                "google_play" -> return PLAY_STORE_PACKAGE_NAME
+                "custom" -> {
+                    val custom = runCatching { preferences.customInstallerSource() }.getOrDefault("")
+                    if (custom.isNotBlank()) return custom.trim()
+                }
+                // "default" → 走下面按来源自动推断
+            }
+        }
+        return when (request.marketSource) {
+            AppSource.GOOGLE -> PLAY_STORE_PACKAGE_NAME
+            AppSource.XIAOMI -> XIAOMI_MARKET_PACKAGE_NAME
+            else -> null
+        }
+    }
+
 
     private fun createSessionParams(
         request: InstallRequest,
@@ -197,13 +286,13 @@ internal class AndroidInstallRepositoryImpl(
                 if (userActionNotRequired) {
                     setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
-                setInstallScenario(PackageManager.INSTALL_SCENARIO_FAST)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                setInstallerPackageName(installerPackageName)
+                // 普通安装没有权限冒充别的安装器，失败就退回自身包名，不能连累整次安装
+                runCatching { setInstallerPackageName(installerPackageName) }
             }
             // MODE_FULL_INSTALL 本身已是替换语义，隐藏字段不可访问时不应连累整次安装
             runCatching { enableReplaceExisting() }
@@ -211,6 +300,7 @@ internal class AndroidInstallRepositoryImpl(
 
     private companion object {
         const val PROGRESS_STEP_BYTES = 1024L * 1024L
+        const val PLAY_STORE_PACKAGE_NAME = "com.android.vending"
     }
 }
 

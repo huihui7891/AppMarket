@@ -69,6 +69,19 @@ class AppDetailViewModel(
     /** 应用内查看 README 里的相对文档（README_EN.md 等）。 */
     suspend fun loadDocText(url: String): String? = runCatching { sources.docText(url) }.getOrNull()
 
+    /** 重新加载当前详情（README 空白、发布列表为空时的兜底重试）。 */
+    fun retryLoad() {
+        val detail = _uiState.value.detail ?: return
+        loadJob?.cancel()
+        loadJob = null
+        _uiState.update { it.copy(detail = null, loading = true, errorMessage = "") }
+        load(
+            appId = detail.app.appId,
+            packageName = detail.app.packageName,
+            source = detail.app.source,
+        )
+    }
+
     fun selectModuleAsset(name: String?) {
         _selectedAssetName.value = name
     }
@@ -175,9 +188,9 @@ class AppDetailViewModel(
         }
     }
 
-    /** LSPosed 模块：加载附件列表（一版多份 APK 时给用户选）。 */
+    /** 仓库类来源（LSPosed / GitHub）：加载附件与发布列表（一版多份 APK 时给用户选）。 */
     private fun loadModuleAssets(app: MarketAppInfo) {
-        if (app.source != com.app.market.domain.model.market.AppSource.LSPOSED) {
+        if (app.source !in com.app.market.domain.model.market.AppSource.RepositorySources) {
             _moduleAssets.value = emptyList()
             _moduleReleases.value = emptyList()
             _selectedAssetName.value = null
@@ -224,6 +237,7 @@ class AppDetailViewModel(
                 runCatchingCancellable {
                     downloadMeta(app, app.actionKind() == AppActionKind.UPDATE, _selectedAssetName.value)
                 }
+                    // 下载完成即自动安装（「下载」按钮只是入口文案）
                     .onSuccess { downloads.start(it) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {

@@ -74,13 +74,60 @@ internal class MediaStorePackageStore(
      * 若按"不在索引里"删，一次索引丢失就会清空用户下载目录里的全部安装包。
      */
     suspend fun sweepOrphans() = withContext(Dispatchers.IO) {
+        runCatching { sweepInstalledPackages() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { sweepPendingEntries() }
+            runCatching { sweepStrayInstallers() }
         } else {
             runCatching { sweepLegacyOrphans() }
         }
         runCatching { cleanupEmptyDirs() }
         Unit
+    }
+
+    /**
+     * 不保留任何安装包：目标版本已装上的安装包一律清掉。
+     * 自更新安装会杀掉本进程，安装成功后的清理来不及跑，靠下次启动这里兜底。
+     */
+    @Suppress("DEPRECATION")
+    private suspend fun sweepInstalledPackages() {
+        index.all().forEach { saved ->
+            if (saved.versionCode <= 0L) return@forEach
+            val installed = runCatching {
+                val info = context.packageManager.getPackageInfo(saved.packageName, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode
+                } else {
+                    info.versionCode.toLong()
+                }
+            }.getOrNull() ?: return@forEach
+            if (installed >= saved.versionCode) delete(saved.id)
+        }
+    }
+
+    /** 索引之外的残留安装包（自更新残留、Google Play 分包目录里遗留的碎片等）一律删除。 */
+    private suspend fun sweepStrayInstallers() {
+        val known = index.all().flatMapTo(mutableSetOf()) { saved -> saved.artifacts.map { it.uri } }
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        context.contentResolver.query(
+            collection,
+            arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
+            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.IS_PENDING} = 0",
+            arrayOf("${Environment.DIRECTORY_DOWNLOADS}/AppMarket%"),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1) ?: continue
+                if (!name.endsWith(".apk", ignoreCase = true) &&
+                    !name.endsWith(".xapk", ignoreCase = true) &&
+                    !name.endsWith(".apks", ignoreCase = true)
+                ) {
+                    continue
+                }
+                val uri = ContentUris.withAppendedId(collection, cursor.getLong(0))
+                if (uri.toString() !in known) runCatching { deleteUri(uri) }
+            }
+        }
     }
 
     private fun sweepPendingEntries() {
@@ -224,6 +271,7 @@ internal class MediaStorePackageStore(
                 modifiedAt = System.currentTimeMillis(),
                 artifacts = artifacts,
                 icon = request.icon,
+                source = request.marketSource,
             )
             index.put(saved)
             saved

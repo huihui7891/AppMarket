@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -118,6 +119,7 @@ fun DeviceProfileScreen(
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val showSaveTemplateDialog by viewModel.showSaveTemplateDialog.collectAsStateWithLifecycle()
     var deleteTemplateSource by remember { mutableStateOf<AppSource?>(null) }
+    var showGoogleTemplateDialog by remember { mutableStateOf(false) }
     val savedMsg = stringResource(Res.string.saved)
     val customLabel = stringResource(Res.string.profile_source_custom)
     val presetLabel = stringResource(Res.string.profile_source_preset)
@@ -173,10 +175,15 @@ fun DeviceProfileScreen(
                     selectedIndex = pagerState.currentPage,
                     onTabSelected = { index ->
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(
-                                page = index,
-                                animationSpec = com.app.market.ui.navigation.PagerNavigationSpringSpec,
-                            )
+                            // 相邻页滑动切换；跨页直接跳（否则动画会穿过中间页，如小米→OPPO 闪一下 vivo）
+                            if (kotlin.math.abs(index - pagerState.currentPage) > 1) {
+                                pagerState.scrollToPage(index)
+                            } else {
+                                pagerState.animateScrollToPage(
+                                    page = index,
+                                    animationSpec = com.app.market.ui.navigation.PagerNavigationSpringSpec,
+                                )
+                            }
                         }
                     },
                 )
@@ -194,6 +201,13 @@ fun DeviceProfileScreen(
                     viewModel = viewModel,
                     modifier = backdropModifier,
                     innerPadding = innerPadding,
+                    scrollBehavior = scrollBehavior,
+                    onSave = { uiPlatform.showToast(savedMsg) },
+                    onSaveTemplate = { showGoogleTemplateDialog = true },
+                    onRequestDeleteTemplate = { name ->
+                        viewModel.deleteGoogleTemplate(name)
+                        uiPlatform.showToast(savedMsg)
+                    },
                 )
                 return@HorizontalPager
             }
@@ -240,6 +254,16 @@ fun DeviceProfileScreen(
         onDismiss = { viewModel.setShowSaveTemplateDialog(null) },
         onSave = { name ->
             showSaveTemplateDialog?.let { viewModel.saveTemplate(name, it) }
+            uiPlatform.showToast(savedMsg)
+        },
+    )
+    SaveTemplateDialog(
+        show = showGoogleTemplateDialog,
+        defaultName = "Google Play 设备信息",
+        onDismiss = { showGoogleTemplateDialog = false },
+        onSave = { name ->
+            viewModel.saveGoogleTemplate(name)
+            showGoogleTemplateDialog = false
             uiPlatform.showToast(savedMsg)
         },
     )
@@ -293,12 +317,30 @@ private fun GoogleIdentityPage(
     viewModel: DeviceProfileViewModel,
     modifier: Modifier,
     innerPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
+    onSave: () -> Unit,
+    onSaveTemplate: () -> Unit,
+    onRequestDeleteTemplate: (String) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val gsfId = viewModel.googleGsfId.value
     var draft by remember(gsfId) { mutableStateOf(gsfId) }
+    val overrides by viewModel.googleDeviceOverrides.collectAsStateWithLifecycle()
+    val deviceSource by viewModel.googleDeviceSource.collectAsStateWithLifecycle()
+    val snapshot = remember(overrides, deviceSource) { viewModel.googleDeviceSnapshot() }
+    val templates by viewModel.googleDeviceTemplates.collectAsStateWithLifecycle()
+    val matchedTemplate = remember(overrides, templates) {
+        templates.firstOrNull { it.second == overrides }?.first
+    }
+    val presetLabel = stringResource(Res.string.profile_source_preset)
+    val deviceLabel = stringResource(Res.string.profile_source_device)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().then(modifier),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(modifier)
+            .scrollEndHaptic()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(
             start = innerPadding.calculateStartPadding(layoutDirection) + 12.dp,
@@ -307,58 +349,117 @@ private fun GoogleIdentityPage(
             bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
         ),
     ) {
-        item {
+        item(key = "google-source") {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, MiuixTheme.colorScheme.onSurfaceSecondary, RoundedCornerShape(8.dp)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicTextField(
-                            value = draft,
-                            onValueChange = {
-                                draft = it
-                                viewModel.setGoogleGsfId(it)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .height(22.dp)
-                                .background(MiuixTheme.colorScheme.onSurfaceSecondary),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clickable(enabled = !viewModel.googleGsfIdLoading.value) { viewModel.resetGoogleIdentity() }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = if (viewModel.googleGsfIdLoading.value) "获取中…" else "从云端重新获取",
-                                style = MiuixTheme.textStyles.body2,
-                                color = if (viewModel.googleGsfIdLoading.value) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.onSurface,
-                            )
+                // 来源下拉：预置信息 / 从设备获取 / 已保存的模板（模板名直接列进来，选中即套用）
+                val templateNames = templates.map { it.first }
+                val items = listOf(presetLabel, deviceLabel) + templateNames
+                val selectedIndex = when {
+                    matchedTemplate != null -> 2 + templateNames.indexOf(matchedTemplate)
+                    deviceSource -> 1
+                    else -> 0
+                }
+                AppSpinnerPreference(
+                    title = stringResource(Res.string.profile_source),
+                    items = items,
+                    selectedIndex = selectedIndex,
+                    onSelectedIndexChange = { itemIndex ->
+                        when {
+                            itemIndex == 0 -> {
+                                viewModel.replaceGoogleDeviceOverrides(emptyMap())
+                                viewModel.setGoogleDeviceSource(false)
+                            }
+                            itemIndex == 1 -> viewModel.setGoogleDeviceSource(true)
+                            else -> templateNames.getOrNull(itemIndex - 2)?.let(viewModel::applyGoogleTemplate)
                         }
-                    }
-                    val gsfError = viewModel.googleGsfIdError.value
-                    if (gsfError.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = gsfError,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
+                    },
+                )
+            }
+        }
+        item(key = "google-region") {
+            val region by viewModel.googleRegion.collectAsStateWithLifecycle()
+            val regionOptions = remember { GooglePlayRegionOptions }
+            val regionIndex = remember(region, regionOptions) {
+                regionOptions.indexOfFirst { it.first == region }.coerceAtLeast(0)
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                AppSpinnerPreference(
+                    title = "商店地区",
+                    items = regionOptions.map { it.second },
+                    selectedIndex = regionIndex,
+                    onSelectedIndexChange = { index ->
+                        regionOptions.getOrNull(index)?.let { viewModel.setGoogleRegion(it.first) }
+                    },
+                )
+            }
+        }
+        item(key = "google-gsf") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextField(
+                        value = draft,
+                        onValueChange = {
+                            draft = it
+                            viewModel.setGoogleGsfId(it)
+                        },
+                        label = "Google 身份 ID（GSF）",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val loading = viewModel.googleGsfIdLoading.value
                     Text(
-                        text = "身份 ID 是 Google Play 识别设备的编号，决定能看到哪些应用",
+                        text = if (loading) "获取中…" else "重新获取",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !loading) { viewModel.resetGoogleIdentity() }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        color = if (loading) {
+                            MiuixTheme.colorScheme.onSurfaceSecondary
+                        } else {
+                            MiuixTheme.colorScheme.primary
+                        },
+                    )
+                }
+                val gsfError = viewModel.googleGsfIdError.value
+                if (gsfError.isNotBlank()) {
+                    Text(
+                        text = gsfError,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+        items(GOOGLE_DEVICE_FIELD_KEYS, key = { it }) { name ->
+            TextField(
+                // 显示当前生效值：没有覆盖时回落到默认画像/本机值
+                value = overrides[name] ?: snapshot[name].orEmpty(),
+                onValueChange = { viewModel.setGoogleDeviceOverride(name, it) },
+                label = name,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item(key = "google-save") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextButton(
+                    text = stringResource(Res.string.profile_save_template),
+                    onClick = onSaveTemplate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (matchedTemplate != null) {
+                    AppTextButton(
+                        text = stringResource(Res.string.delete),
+                        colors = ButtonDefaults.textButtonColors(
+                            textColor = MiuixTheme.colorScheme.error,
+                        ),
+                        onClick = { onRequestDeleteTemplate(matchedTemplate) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -413,19 +514,17 @@ private fun DeviceProfileSourcePage(
             Card(modifier = Modifier.fillMaxWidth()) {
                 val templateNamesForSource = templates.map { it.name }
                 val sourceItems = buildList {
-                    add(customLabel)
                     add(presetLabel)
                     addAll(templateNamesForSource)
                     if (canUseDevice) add(deviceLabel)
                 }
                 val selectedTemplateIndex = selectedTemplate?.let { name ->
-                    templateNamesForSource.indexOf(name).takeIf { it >= 0 }?.plus(2)
+                    templateNamesForSource.indexOf(name).takeIf { it >= 0 }?.plus(1)
                 }
                 val selectedIndex = when {
-                    hasCustomRequestContext || overridden.isNotEmpty() -> 0
                     selectedTemplateIndex != null -> selectedTemplateIndex
                     source == ProfileSource.DEVICE && canUseDevice -> sourceItems.lastIndex
-                    else -> 1
+                    else -> 0
                 }
                 AppSpinnerPreference(
                     title = stringResource(Res.string.profile_source),
@@ -433,10 +532,9 @@ private fun DeviceProfileSourcePage(
                     selectedIndex = selectedIndex,
                     onSelectedIndexChange = { itemIndex ->
                         when {
-                            itemIndex == 0 -> viewModel.useCustom(appSource)
-                            itemIndex == 1 -> viewModel.setSource(ProfileSource.PRESET, appSource)
-                            itemIndex in 2 until 2 + templateNamesForSource.size ->
-                                viewModel.applyTemplate(templateNamesForSource[itemIndex - 2], appSource)
+                            itemIndex == 0 -> viewModel.setSource(ProfileSource.PRESET, appSource)
+                            itemIndex in 1 until 1 + templateNamesForSource.size ->
+                                viewModel.applyTemplate(templateNamesForSource[itemIndex - 1], appSource)
 
                             canUseDevice && itemIndex == sourceItems.lastIndex ->
                                 viewModel.setSource(ProfileSource.DEVICE, appSource)
@@ -618,3 +716,159 @@ private fun DeleteTemplateDialog(
         }
     }
 }
+
+
+/** Google Play 设备信息可编辑字段（含身份与下发定向；Features/GL.Extensions 等长列表不开放）。 */
+private val GOOGLE_DEVICE_FIELD_KEYS = listOf(
+    "Build.BRAND", "Build.MANUFACTURER", "Build.MODEL", "Build.DEVICE", "Build.PRODUCT",
+    "Build.ID", "Build.FINGERPRINT", "Build.HARDWARE", "Build.BOOTLOADER",
+    "Build.VERSION.SDK_INT", "Build.VERSION.RELEASE",
+    "Platforms", "Screen.Width", "Screen.Height", "Screen.Density", "ScreenLayout",
+    "Locales", "GL.Version", "TouchScreen", "Keyboard", "Navigation", "Client",
+    "UserReadableName",
+)
+
+private typealias RegionOption = Pair<String, String>
+
+/** Google Play 商店地区：`auto` 跟随出口 IP，其余为两位国家码（对应请求的 `gl` 参数）。 */
+private val GooglePlayRegionOptions: List<RegionOption> = listOf(
+    "auto" to "自动（跟随代理出口 IP）",
+    "us" to "美国",
+    "gb" to "英国",
+    "ca" to "加拿大",
+    "au" to "澳大利亚",
+    "nz" to "新西兰",
+    "jp" to "日本",
+    "kr" to "韩国",
+    "tw" to "台湾",
+    "hk" to "香港",
+    "mo" to "澳门",
+    "sg" to "新加坡",
+    "my" to "马来西亚",
+    "th" to "泰国",
+    "id" to "印度尼西亚",
+    "ph" to "菲律宾",
+    "vn" to "越南",
+    "in" to "印度",
+    "pk" to "巴基斯坦",
+    "bd" to "孟加拉国",
+    "lk" to "斯里兰卡",
+    "np" to "尼泊尔",
+    "mm" to "缅甸",
+    "kh" to "柬埔寨",
+    "la" to "老挝",
+    "mn" to "蒙古",
+    "kz" to "哈萨克斯坦",
+    "uz" to "乌兹别克斯坦",
+    "kg" to "吉尔吉斯斯坦",
+    "tj" to "塔吉克斯坦",
+    "tm" to "土库曼斯坦",
+    "ae" to "阿联酋",
+    "sa" to "沙特阿拉伯",
+    "qa" to "卡塔尔",
+    "kw" to "科威特",
+    "bh" to "巴林",
+    "om" to "阿曼",
+    "jo" to "约旦",
+    "lb" to "黎巴嫩",
+    "iq" to "伊拉克",
+    "il" to "以色列",
+    "tr" to "土耳其",
+    "az" to "阿塞拜疆",
+    "am" to "亚美尼亚",
+    "ge" to "格鲁吉亚",
+    "de" to "德国",
+    "fr" to "法国",
+    "it" to "意大利",
+    "es" to "西班牙",
+    "pt" to "葡萄牙",
+    "nl" to "荷兰",
+    "be" to "比利时",
+    "lu" to "卢森堡",
+    "ch" to "瑞士",
+    "at" to "奥地利",
+    "ie" to "爱尔兰",
+    "se" to "瑞典",
+    "no" to "挪威",
+    "dk" to "丹麦",
+    "fi" to "芬兰",
+    "is" to "冰岛",
+    "pl" to "波兰",
+    "cz" to "捷克",
+    "sk" to "斯洛伐克",
+    "si" to "斯洛文尼亚",
+    "hu" to "匈牙利",
+    "ro" to "罗马尼亚",
+    "bg" to "保加利亚",
+    "gr" to "希腊",
+    "hr" to "克罗地亚",
+    "rs" to "塞尔维亚",
+    "ba" to "波黑",
+    "mk" to "北马其顿",
+    "me" to "黑山",
+    "al" to "阿尔巴尼亚",
+    "ee" to "爱沙尼亚",
+    "lv" to "拉脱维亚",
+    "lt" to "立陶宛",
+    "mt" to "马耳他",
+    "cy" to "塞浦路斯",
+    "md" to "摩尔多瓦",
+    "ua" to "乌克兰",
+    "by" to "白俄罗斯",
+    "br" to "巴西",
+    "mx" to "墨西哥",
+    "ar" to "阿根廷",
+    "cl" to "智利",
+    "co" to "哥伦比亚",
+    "pe" to "秘鲁",
+    "ve" to "委内瑞拉",
+    "uy" to "乌拉圭",
+    "py" to "巴拉圭",
+    "bo" to "玻利维亚",
+    "ec" to "厄瓜多尔",
+    "cr" to "哥斯达黎加",
+    "pa" to "巴拿马",
+    "gt" to "危地马拉",
+    "sv" to "萨尔瓦多",
+    "hn" to "洪都拉斯",
+    "ni" to "尼加拉瓜",
+    "do" to "多米尼加",
+    "jm" to "牙买加",
+    "tt" to "特立尼达和多巴哥",
+    "bz" to "伯利兹",
+    "ag" to "安提瓜和巴布达",
+    "sr" to "苏里南",
+    "eg" to "埃及",
+    "za" to "南非",
+    "ng" to "尼日利亚",
+    "ke" to "肯尼亚",
+    "gh" to "加纳",
+    "tz" to "坦桑尼亚",
+    "ug" to "乌干达",
+    "dz" to "阿尔及利亚",
+    "ma" to "摩洛哥",
+    "tn" to "突尼斯",
+    "sn" to "塞内加尔",
+    "ci" to "科特迪瓦",
+    "cm" to "喀麦隆",
+    "bj" to "贝宁",
+    "bf" to "布基纳法索",
+    "ml" to "马里",
+    "ne" to "尼日尔",
+    "gn" to "几内亚",
+    "ga" to "加蓬",
+    "cg" to "刚果（布）",
+    "ao" to "安哥拉",
+    "zm" to "赞比亚",
+    "zw" to "津巴布韦",
+    "mz" to "莫桑比克",
+    "bw" to "博茨瓦纳",
+    "na" to "纳米比亚",
+    "mg" to "马达加斯加",
+    "mu" to "毛里求斯",
+    "rw" to "卢旺达",
+    "cv" to "佛得角",
+    "fj" to "斐济",
+    "to" to "汤加",
+    "pg" to "巴布亚新几内亚",
+)

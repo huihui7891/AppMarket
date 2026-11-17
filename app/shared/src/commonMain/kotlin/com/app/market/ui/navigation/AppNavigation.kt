@@ -36,6 +36,7 @@ import com.app.market.ui.screen.AboutScreen
 import com.app.market.ui.screen.AppDetailScreen
 import com.app.market.ui.screen.DeviceProfileScreen
 import com.app.market.ui.screen.DownloadingAppsScreen
+import com.app.market.ui.screen.SearchTab
 import com.app.market.ui.screen.HistoricalVersionsScreen
 import com.app.market.ui.screen.IgnoredAppsScreen
 import com.app.market.ui.screen.InstallerSettingsScreen
@@ -43,6 +44,7 @@ import com.app.market.ui.screen.ManualUpdateScreen
 import com.app.market.ui.screen.SavedPackagesScreen
 import com.app.market.ui.screen.ProxySettingsScreen
 import com.app.market.ui.screen.MiscSettingsScreen
+import com.app.market.ui.screen.TranslationSettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
@@ -101,8 +103,8 @@ fun AppNavigation(
         NavSwipeDirection.LeftToRight
     }
 
-    // 每次进入应用自动检查新版本，命中后作为普通更新行出现在更新页
-    LaunchedEffect(Unit) { updatesViewModel.checkSelfUpdate(userInitiated = false) }
+    // 提示：自动检查新版本已移除（进入/切页/点通知进入都不再联网），
+    // 只在用户下拉刷新或手动点检查更新时顺带检查（见 UpdatesViewModel.refresh）。
     LaunchedEffect(externalDetailLink, externalDetailQuery) {
         val link = externalDetailLink ?: return@LaunchedEffect
         navigator.openMarketLink(link, externalDetailQuery)
@@ -120,6 +122,9 @@ fun AppNavigation(
     LaunchedEffect(externalOpenDownloads) {
         if (!externalOpenDownloads) return@LaunchedEffect
         if (navigator.current() != Route.DownloadingApps) {
+            // 直接打开下载页：先把栈收回到首页，避免叠在详情页/设置页上面
+            // （从通知进来时应看到下载管理，而不是「详情页 → 返回 → 下载页」）
+            navigator.popUntil { it is Route.Main }
             navigator.push(Route.DownloadingApps)
         }
         onExternalDownloadsConsumed()
@@ -303,6 +308,24 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
+            entry<Route.Search>(swipeDismiss = swipeBackDirection) {
+                SearchTab(
+                    viewModel = searchViewModel,
+                    updatesViewModel = updatesViewModel,
+                    bottomPadding = 0.dp,
+                    onOpenDetail = {
+                        navigator.push(
+                            Route.AppDetail(
+                                it.appId,
+                                it.packageName,
+                                it.displayName,
+                                source = it.source,
+                            ),
+                        )
+                    },
+                    isCurrentPage = true,
+                )
+            }
             entry<Route.InstallerSettings>(swipeDismiss = swipeBackDirection) {
                 InstallerSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
             }
@@ -323,6 +346,9 @@ fun AppNavigation(
             entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
                 MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
             }
+            entry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
+                TranslationSettingsScreen(onBack = { navigator.pop() })
+            }
             entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
@@ -341,6 +367,7 @@ fun AppNavigation(
                     onNavigateAbout = { navigator.push(Route.About) },
                     onNavigateProxy = { navigator.push(Route.ProxySettings) },
                     onNavigateMisc = { navigator.push(Route.MiscSettings) },
+                    onNavigateTranslation = { navigator.push(Route.TranslationSettings) },
                 )
             }
         }

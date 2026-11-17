@@ -4,6 +4,7 @@ import android.content.pm.PackageInstaller
 import com.app.market.data.download.PlatformDownloadDataSource
 import com.app.market.data.install.DeltaFallbackBus
 import com.app.market.data.install.RemotePackageDownloader
+import com.app.market.data.install.DexoptRunner
 import com.app.market.data.install.platform.InstallResultHandler
 import com.app.market.data.install.platform.InstallTaskLauncher
 import com.app.market.data.install.platform.InstallTaskProcessor
@@ -69,6 +70,7 @@ internal class AndroidDownloadDataSource(
     private val deltaFallbackBus: DeltaFallbackBus,
     private val scope: CoroutineScope,
 ) : PlatformDownloadDataSource, InstallTaskProcessor, InstallResultHandler, SavedPackageInstallLauncher {
+    private val dexoptRunner = DexoptRunner()
     private val mutableStates = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     override val states: StateFlow<Map<String, DownloadState>> = mutableStates.asStateFlow()
 
@@ -294,7 +296,13 @@ internal class AndroidDownloadDataSource(
             try {
                 updateRecord(taskId) {
                     it.copy(
-                        phase = DownloadPhase.DOWNLOADING,
+                        // 全本地 artifact（重装保存的安装包）点「安装」直接进「安装中」，
+                        // 不再闪下载进度条
+                        phase = if (record.request.artifacts.all { a -> a.source is InstallSource.Local }) {
+                            DownloadPhase.INSTALLING
+                        } else {
+                            DownloadPhase.DOWNLOADING
+                        },
                         errorMessage = "",
                     )
                 }
@@ -348,6 +356,10 @@ internal class AndroidDownloadDataSource(
 
     override suspend fun onPendingUserAction(taskId: String) {
         restored.await()
+        // 普通安装：确认页由 InstallResultReceiver 立即拉起，不再挂「等待安装完成」——
+        // 否则确认页一旦被忽略/拉起失败，任务永远停在该状态
+        val mode = runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD)
+        if (mode == InstallerMode.STANDARD) return
         updateRecord(taskId) { it.copy(phase = DownloadPhase.AWAITING_USER_ACTION) }
     }
 
@@ -355,6 +367,22 @@ internal class AndroidDownloadDataSource(
         restored.await()
         val record = tasks.get(taskId) ?: return
         if (status == PackageInstaller.STATUS_SUCCESS) {
+            // 回执成功 ≠ 装上了：部分 ROM 会给出伪成功的回执，应用其实没进系统。
+            // 以 PackageManager 的实际可见性为准，避免「装完了但应用不存在」。
+            val installedNow = runCatching {
+                packages.freshInstalledVersionCode(record.request.packageName)
+            }.getOrNull()
+            if (installedNow == null) {
+                val text = "安装未生效：系统中找不到该应用，请重试"
+                AppLog.log("installResult: ${record.request.packageName} status=SUCCESS but package missing")
+                recordFailure(taskId, InstallFailureCode.SESSION, text) {
+                    it.copy(
+                        phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
+                        errorMessage = text,
+                    )
+                }
+                return
+            }
             // Normally PACKAGE_ADDED/REPLACED wins. This is a safety net for ROMs that suppress
             // package broadcasts: preserve the same cache-first ordering before completing.
             if (packageChanges.onPackageChanged(record.request.packageName, installed = true)) {
@@ -363,6 +391,9 @@ internal class AndroidDownloadDataSource(
             return
         }
 
+        AppLog.log(
+            "installResult: ${record.request.packageName} status=$status msg=${message.orEmpty()}"
+        )
         val hasSavedPackage = record.savedPackageId != null
         val failureMessage = message ?: "Installation failed ($status)"
         val shouldShowFailure = status != PackageInstaller.STATUS_FAILURE_ABORTED
@@ -386,20 +417,37 @@ internal class AndroidDownloadDataSource(
                     (record.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) ||
                         // 目标版本已装上：清理任意相位的残留任务（含自更新进程被杀留下的 PAUSED）
                         (record.request.versionCode > 0L &&
-                                installedNow != null && installedNow == record.request.versionCode))
+                                installedNow != null && installedNow >= record.request.versionCode))
         }
         completed.forEach { record ->
-            if (!record.request.saveToDownloads) {
+            // 安装完成后是否删包由设置决定（默认删除；关闭则保留在 Download/AppMarket）
+            val autoDelete = runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(true)
+            if (autoDelete) {
                 record.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
             }
             tasks.remove(record.id)
             staging.clear(record.id)
             removePublishedState(record)
         }
+        if (completed.isNotEmpty()) runManualDexopt(packageName)
         // This broadcast is the authoritative signal that PackageManager now sees the package.
         // Emit it even when the install-result callback already removed our task record.
         AppLog.log("onPackageChanged: $packageName installedNow=$installedNow, removed ${completed.size} task(s)")
         mutableInstalledPackages.emit(packageName)
+    }
+
+    /** 手动 dex 优化（安装成功后 pm compile）；仅 Root/Shizuku，其余模式静默跳过。 */
+    private fun runManualDexopt(packageName: String) {
+        scope.launch {
+            val enabled = runCatching { preferences.manualDexoptEnabled() }.getOrDefault(false)
+            if (!enabled) return@launch
+            val mode = runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD)
+            if (mode != InstallerMode.SHIZUKU && mode != InstallerMode.ROOT) return@launch
+            val filter = runCatching { preferences.dexoptMode() }.getOrDefault("speed-profile")
+            val force = runCatching { preferences.dexoptForceEnabled() }.getOrDefault(false)
+            runCatching { dexoptRunner.run(mode, packageName, filter, force) }
+                .onFailure { error -> debugLog("Dexopt") { "Dexopt failed for $packageName: $error" } }
+        }
     }
 
     /** commit 后主动确认：STATUS 回调与 PACKAGE_ADDED 广播都可能被 ROM 压制，丢一次就永远卡 INSTALLING。 */
@@ -446,9 +494,15 @@ internal class AndroidDownloadDataSource(
     }
 
     private suspend fun handleEvent(taskId: String, original: InstallTaskRecord, event: InstallEvent) {
+        // 本地安装包的「下载进度」其实是写安装会话的拷贝进度，对用户是噪音：直接不报
+        val localInstall = original.request.artifacts.isNotEmpty() &&
+                original.request.artifacts.all { it.source is InstallSource.Local }
         when (event) {
-            InstallEvent.Preparing -> updateRecord(taskId) { it.copy(phase = DownloadPhase.QUEUED) }
+            InstallEvent.Preparing -> updateRecord(taskId) {
+                it.copy(phase = if (localInstall) DownloadPhase.INSTALLING else DownloadPhase.QUEUED)
+            }
             is InstallEvent.Progress -> {
+                if (localInstall) return
                 // completed 单调取峰值：写会话阶段从 0 重新累计也不会造成进度回退
                 val effCompleted = completedMeters.merge(original.taskKey, event.completed, ::maxOf) ?: event.completed
                 val percent = if (event.total > 0L) {
@@ -607,6 +661,11 @@ internal class AndroidDownloadDataSource(
         val record = lifecycleMutex.withLock {
             val saved = packageStore.get(savedPackageId) ?: error("Saved package is unavailable")
             val existing = tasks.all().filter { it.request.packageName == saved.packageName }
+            // 安装来源必须跟着安装包走：保存的安装包重装时丢了 marketSource，
+            // installer 就会被写成默认的小米商店（Google Play 分发的应用直接拒跑跳商店）
+            val priorSource = saved.source
+                ?: existing.lastOrNull()?.request?.marketSource
+                ?: mutableStates.value[saved.packageName]?.source
             check(existing.none { it.phase in ActivePhases }) {
                 "An installation for ${saved.displayName} is already active"
             }
@@ -637,12 +696,16 @@ internal class AndroidDownloadDataSource(
                     false
                 },
                 sourceSavedPackageId = savedPackageId,
+                marketSource = priorSource,
+                apkSize = saved.size,
             )
             InstallTaskRecord(
                 id = id,
                 appId = appId ?: mutableStates.value[saved.packageName]?.appId ?: 0L,
                 request = request,
                 installAfterDownload = true,
+                // 直接从「安装中」起步：本地包没有下载阶段，起手 QUEUED 会闪一下进度条
+                phase = DownloadPhase.INSTALLING,
                 savedPackageId = savedPackageId,
             ).also {
                 tasks.put(it)
@@ -683,7 +746,7 @@ internal class AndroidDownloadDataSource(
             // 目标版本已装上就清理残留：自更新安装会杀死进程，任务可能以 PAUSED/DOWNLOADED
             // 等任意相位持久化，仅清 INSTALLING/AWAITING 会把「已暂停」的僵尸任务留在下载页
             val goalReached = original.request.versionCode > 0L &&
-                    installedVersion != null && installedVersion == original.request.versionCode
+                    installedVersion != null && installedVersion >= original.request.versionCode
             if (goalReached ||
                 (original.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) &&
                     original.request.versionCode > 0L &&
@@ -784,6 +847,7 @@ internal class AndroidDownloadDataSource(
         changeLog = request.changeLog,
         apkSize = request.apkSize,
         installedVersionName = request.installedVersionName,
+        installAfterDownload = installAfterDownload,
     )
 
     private fun DownloadMeta.toInstallRequest(
@@ -952,12 +1016,13 @@ private class SpeedMeter {
     }
 
     private companion object {
-        /** 窗口长度 5 秒。 */
-        const val WINDOW_NANOS = 5_000_000_000L
+        /** 窗口长度 3 秒：太长会让显示速度滞后于真实速度。 */
+        const val WINDOW_NANOS = 3_000_000_000L
         /** 样本最小间隔 200 毫秒。 */
         const val MIN_SAMPLE_INTERVAL_NANOS = 200_000_000L
-        /** 计算速度所需的最小窗口跨度：不足 1 秒不发布，避免起步尖峰。 */
-        const val MIN_WINDOW_NANOS = 1_000_000_000L
-        const val PUBLISH_INTERVAL_NANOS = 1_000_000_000L
+        /** 计算速度所需的最小窗口跨度：不足 500 毫秒不发布，避免起步尖峰。 */
+        const val MIN_WINDOW_NANOS = 500_000_000L
+        /** 显示值发布节流：300 毫秒，降低「速度显示慢半拍」观感。 */
+        const val PUBLISH_INTERVAL_NANOS = 300_000_000L
     }
 }

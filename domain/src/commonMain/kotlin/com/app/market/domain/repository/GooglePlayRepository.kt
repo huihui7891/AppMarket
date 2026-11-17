@@ -11,6 +11,9 @@ interface GooglePlayRepository {
     fun currentGsfId(): String? = null
     /** 手动设置 Google 身份 ID。 */
     fun setGsfId(id: String) = Unit
+
+    /** 当前生效的 Google 设备信息快照（默认 + 真机定向 + 覆盖），设备信息页展示用。 */
+    fun devicePropertiesSnapshot(): Map<String, String> = emptyMap()
     /** 重新获取 Google 身份（换一个 gsfId），结果集不理想时手动触发。 */
     suspend fun resetGoogleIdentity() = Unit
     suspend fun search(keyword: String, page: Int = 0): SearchPage

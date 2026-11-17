@@ -28,7 +28,7 @@ internal class DhizukuInstallerBackend(
 
     override val mode: InstallerMode = InstallerMode.DHIZUKU
 
-    override suspend fun open(): PackageInstallerAccess {
+    override suspend fun open(installerPackageName: String?): PackageInstallerAccess {
         val ready = runCatching { Dhizuku.init(context) }.getOrDefault(false)
         if (!ready) {
             throw InstallPipelineException(

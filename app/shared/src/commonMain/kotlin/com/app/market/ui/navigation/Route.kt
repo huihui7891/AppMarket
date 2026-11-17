@@ -38,6 +38,9 @@ sealed interface Route : NavKey {
     data object ManualUpdate : Route
 
     @Serializable
+    data object Search : Route
+
+    @Serializable
     data object UpdateHistory : Route
 
     @Serializable
@@ -63,6 +66,10 @@ sealed interface Route : NavKey {
     /** 杂项二级页（名称精简 / 剪贴板识别 / 精确搜索 / 日志）。 */
     @Serializable
     data object MiscSettings : Route
+
+    /** 设置-通用-翻译（引擎与 AI 端点配置）。 */
+    @Serializable
+    data object TranslationSettings : Route
 
     /** 设置二级菜单分类页（来源/更新/搜索/应用详情/下载与安装/通用）。 */
     @Serializable

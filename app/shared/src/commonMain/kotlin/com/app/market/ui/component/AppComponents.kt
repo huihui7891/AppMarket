@@ -79,6 +79,7 @@ import com.app.market.resources.collapse_change_log
 import com.app.market.resources.expand_change_log
 import com.app.market.resources.ic_coolapk
 import com.app.market.resources.ic_launcher
+import com.app.market.resources.ic_lsposed
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
 import com.app.market.resources.no_change_log
@@ -226,6 +227,23 @@ fun AppIcon(
             contentScale = ContentScale.Crop,
             modifier = iconModifier,
         )
+    } else if (url == LsposedModuleIconMarker) {
+        // LSPosed 模块在仓库里没有真正的应用图标：图标字段要么是作者头像、要么是
+        // README 里第一张图。统一换成内置的 LSPosed 图标，下载/安装/更新历史一致。
+        Image(
+            painter = painterResource(Res.drawable.ic_lsposed),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = iconModifier,
+        )
+    } else if (url == SelfAppIconMarker) {
+        // AppMarket 自身的任务（自更新、自身历史记录）没有网络图标，用内置启动图标
+        Image(
+            painter = painterResource(Res.drawable.ic_launcher),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = iconModifier,
+        )
     } else {
         AppAsyncImage(
             url = url,
@@ -238,6 +256,12 @@ fun AppIcon(
 
 /** 酷安（com.coolapk.market）自身图标的图床资源标识，命中即用本地内置图标。 */
 private const val CoolapkSelfIconMarker = "icon_10401327_1611306222"
+
+/** LSPosed 模块统一图标标记：命中即用内置 LSPosed 图标，不显示作者头像/README 首图。 */
+const val LsposedModuleIconMarker = "lsposed://module"
+
+/** AppMarket 自身（自更新任务、自身历史记录）的图标标记：命中即用内置启动图标。 */
+const val SelfAppIconMarker = "appmarket://self"
 
 @Composable
 fun RelatedAppsList(
@@ -350,6 +374,16 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 
 private const val CollapsedChangeLogMaxLines = 1
 
+private fun formatRepoStars(value: Long): String = when {
+    value >= 100_000 -> "${value / 1000}k"
+    value >= 1000 -> {
+        val tenth = value / 100
+        val text = if (tenth % 10 == 0L) "${tenth / 10}" else "${tenth / 10}.${tenth % 10}"
+        "${text}k"
+    }
+    else -> value.toString()
+}
+
 @Composable
 private fun LsposedModuleRow(
     app: MarketAppInfo,
@@ -454,7 +488,6 @@ fun AppRow(
     initialChangeLogExpanded: Boolean = false,
     grouped: Boolean = false,
 ) {
-    // LSPosed 是「模块仓库」，卡片信息跟应用商店不一样：
     // 标题 / 包名 / 简介 / 星标数 / 是否可更新 / 更新时间（对齐 LSPosed Manager 的仓库列表）
     if (app.source == AppSource.LSPOSED) {
         LsposedModuleRow(
@@ -521,7 +554,11 @@ fun AppRow(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            appDisplayName(app.displayName, app.source),
+                            if (app.source == AppSource.GITHUB) {
+                                "${app.publisherName}/${app.displayName}"
+                            } else {
+                                appDisplayName(app.displayName, app.source)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MiuixTheme.textStyles.headline1,
@@ -563,6 +600,45 @@ fun AppRow(
                             onOpenDetail = onOpenDetail,
                             onLongPress = onRowLongPress,
                         )
+                    } else if (app.source == AppSource.GITHUB) {
+                        Text(
+                            app.summaryText.ifBlank { app.packageName },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = MiuixIcons.Favorites,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = formatRepoStars(app.downloadCount),
+                                maxLines = 1,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            if (app.releaseTimeText.isNotBlank()) {
+                                Spacer(Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = MiuixIcons.Recent,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = app.releaseTimeText,
+                                    maxLines = 1,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
                     } else {
                         Text(
                             app.publisherName.ifBlank { app.packageName },

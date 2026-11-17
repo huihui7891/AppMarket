@@ -8,6 +8,19 @@ interface InstallerPreferencesRepository {
     suspend fun setMode(mode: InstallerMode)
     suspend fun thirdPartyInstallerPackage(): String
     suspend fun setThirdPartyInstallerPackage(packageName: String)
+    /** Root 提权命令（默认 su）。 */
+    suspend fun privilegeCommand(): String = "su"
+
+    /** 探测当前可用特权（root / shizuku / dhizuku / 系统权限）。 */
+    suspend fun installerPrivileges(): com.app.market.domain.model.installer.InstallerPrivileges =
+        com.app.market.domain.model.installer.InstallerPrivileges()
+
+    suspend fun setPrivilegeCommand(command: String) = Unit
+
+    /** 安装完成后自动删除安装包（默认开）。 */
+    suspend fun deletePackageAfterInstall(): Boolean = true
+
+    suspend fun setDeletePackageAfterInstall(value: Boolean) = Unit
     suspend fun saveToDownloads(): Boolean
     suspend fun setSaveToDownloads(enabled: Boolean)
     fun userActionNotRequiredConfigurable(): Boolean
@@ -52,7 +65,24 @@ interface InstallerPreferencesRepository {
     suspend fun xiaomiIslandOptimizationEnabled(): Boolean
     suspend fun setXiaomiIslandOptimizationEnabled(enabled: Boolean)
 
+    /** 下载通知样式：off / normal / live / island。 */
+    suspend fun downloadNotificationStyle(): String
+    suspend fun setDownloadNotificationStyle(style: String)
+
     /** 每次启动时自动检查新版本（关于页「检查更新」下方开关）。 */
     suspend fun autoCheckUpdatesEnabled(): Boolean
     suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean)
+
+    /** 安装来源（InstallerX Revived 同款 setInstallerPackageName）：default / google_play / custom。 */
+    suspend fun installerSourceMode(): String
+    suspend fun setInstallerSourceMode(mode: String)
+    suspend fun customInstallerSource(): String
+    suspend fun setCustomInstallerSource(packageName: String)
+    /** 安装完成后手动触发 dex2oat（pm compile）；仅 Root/Shizuku 模式生效。 */
+    suspend fun manualDexoptEnabled(): Boolean
+    suspend fun setManualDexoptEnabled(enabled: Boolean)
+    suspend fun dexoptMode(): String
+    suspend fun setDexoptMode(mode: String)
+    suspend fun dexoptForceEnabled(): Boolean
+    suspend fun setDexoptForceEnabled(enabled: Boolean)
 }

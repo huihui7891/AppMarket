@@ -5,6 +5,7 @@ import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Update-screen preferences, ignore lists, and the cached last result. */
 interface UpdatePreferencesRepository {
@@ -30,6 +31,17 @@ interface UpdatePreferencesRepository {
     val googleDeviceSource: StateFlow<Boolean>
     /** Google Play 商店地区：`auto` 或 ISO-3166 两位国家码。 */
     val googleRegion: StateFlow<String>
+
+    /** Google Play 设备信息自定义覆盖：字段名 → 覆盖值（设备信息页编辑）。 */
+    val googleDeviceOverrides: StateFlow<Map<String, String>>
+        get() = MutableStateFlow(emptyMap())
+    val googleDeviceTemplates: StateFlow<List<Pair<String, Map<String, String>>>>
+        get() = MutableStateFlow(emptyList())
+    suspend fun setGoogleDeviceOverride(key: String, value: String) = Unit
+    suspend fun replaceGoogleDeviceOverrides(fields: Map<String, String>) = Unit
+    suspend fun saveGoogleDeviceTemplate(name: String, fields: Map<String, String>) = Unit
+    suspend fun deleteGoogleDeviceTemplate(name: String) = Unit
+    suspend fun removeGoogleDeviceOverride(key: String) = Unit
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
     /** 评论来源；null 表示「跟随应用来源」（应用来源不支持评论时回退小米）。 */
@@ -48,6 +60,10 @@ interface UpdatePreferencesRepository {
     val checkTimeoutSeconds: StateFlow<Int>
     /** 更新来源优先级列表（为「全部」来源自定义检查顺序，空列表回退默认顺序）。 */
     val updateSourcePriority: StateFlow<List<AppSource>>
+
+    /** 自更新是否接收 GitLab 预发布（Upcoming Release）版本。 */
+    val receivePrerelease: StateFlow<Boolean>
+        get() = MutableStateFlow(false)
     val permanentIgnores: StateFlow<List<IgnoredUpdate>>
     val onceIgnores: StateFlow<List<IgnoredUpdate>>
     suspend fun setShowSystemUpdates(value: Boolean)
@@ -59,6 +75,9 @@ interface UpdatePreferencesRepository {
     suspend fun setShowPromotions(value: Boolean)
     suspend fun setDetectClipboardLinks(value: Boolean)
     suspend fun setExactSearch(value: Boolean)
+    /** Release 来源是否包含预发布版本（GitHub/GitLab 的 prerelease、tag 带 beta/rc 等）。 */
+    val includePrereleaseUpdates: StateFlow<Boolean>
+    suspend fun setIncludePrereleaseUpdates(value: Boolean)
     suspend fun setLogEnabled(value: Boolean)
     suspend fun setAutoDeletePackage(value: Boolean)
 
@@ -77,6 +96,8 @@ interface UpdatePreferencesRepository {
     suspend fun setGameCategorySource(value: AppSource)
     suspend fun setUpdateSource(value: AppSource?)
     suspend fun setShowUpdateSource(value: Boolean)
+
+    suspend fun setReceivePrerelease(value: Boolean) = Unit
     suspend fun setCheckTimeoutSeconds(value: Int)
     suspend fun setUpdateSourcePriority(value: List<AppSource>)
     fun isIgnored(app: MarketAppInfo): Boolean

@@ -16,6 +16,8 @@ object UpdatePreferenceKeys {
     val DetectClipboardLinks = BooleanPreferenceKey(NS, "detect_clipboard_links", true)
     /** 搜索只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
     val ExactSearch = BooleanPreferenceKey(NS, "exact_search", true)
+    /** Release 来源（GitHub/GitLab/LSPosed）是否把预发布版本也当作可选更新。 */
+    val IncludePrereleaseUpdates = BooleanPreferenceKey(NS, "include_prerelease_updates", false)
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val LogEnabled = BooleanPreferenceKey(NS, "log_enabled", true)
     /** 安装成功后自动删除已保存的安装包。 */
@@ -23,6 +25,10 @@ object UpdatePreferenceKeys {
     val LastClipboardLink = StringPreferenceKey(NS, "last_clipboard_link")
     /** Google Play 商店地区：auto=跟随出口 IP，其余为 ISO-3166 两位国家码。 */
     val GoogleRegion = StringPreferenceKey(NS, "google_region")
+    /** Google Play 设备信息自定义覆盖：`key=value` 每行一条。 */
+    val GoogleDeviceOverrides = StringPreferenceKey(NS, "google_device_overrides")
+    /** Google Play 设备信息模板：模板名 → 字段覆盖。 */
+    val GoogleDeviceTemplates = StringPreferenceKey(NS, "google_device_templates")
     /** Google Play device source: false=preset (Pixel 9a), true=from device (local Build). */
     val GoogleDeviceSource = BooleanPreferenceKey(NS, "google_device_source", false)
     val HomePage = StringPreferenceKey(NS, "home_page")
@@ -47,6 +53,9 @@ object UpdatePreferenceKeys {
     val CachedUpdates = StringPreferenceKey(NS, "cached_updates")
     /** 单来源检查更新超时（秒），空/非法值回退默认值。 */
     val CheckTimeoutSeconds = StringPreferenceKey(NS, "check_timeout_seconds")
+
+    /** 自更新是否接收 GitLab 预发布（Upcoming Release）版本。 */
+    val ReceivePrerelease = BooleanPreferenceKey(NS, "receive_prerelease", false)
 
     /** 更新来源优先级：用户为「全部」来源自定义的检查顺序，空值回退默认顺序。 */
     val UpdateSourcePriority = StringPreferenceKey(NS, "update_source_priority")

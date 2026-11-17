@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -47,6 +48,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -67,8 +75,8 @@ import com.app.market.resources.confirm
 import com.app.market.resources.download_paused
 import com.app.market.resources.downloading_short
 import com.app.market.resources.install
+import com.app.market.resources.download
 import com.app.market.resources.installing_short
-import com.app.market.resources.waiting_install_confirmation
 import com.app.market.ui.model.AppActionKind
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -321,24 +329,27 @@ fun AppActionButton(
     }
 
     val activePhase = downloadState?.phase in ActiveDownloadPhases
-    // Active transfer or install: the button itself becomes the progress indicator.
-    if (downloadState != null && activePhase) {
+    // 安装中 / 等待安装：没有进度可展示，不走进度按钮，落回下面的纯文字按钮——
+    // 与「下载」「安装」完全同框，点完只把字换成「安装中」，框大小位置都不跳
+    val installing = downloadState != null && (
+            downloadState.phase == DownloadPhase.INSTALLING ||
+                    downloadState.phase == DownloadPhase.AWAITING_USER_ACTION)
+    // Active transfer: the button itself becomes the progress indicator.
+    if (downloadState != null && activePhase && !installing) {
         val downloads = koinInject<DownloadRepository>()
         var removeConfirmVisible by remember { mutableStateOf(false) }
         val percent = downloadState.progress
-        // 安装/等待确认没有进度可展示：隐藏左侧取消入口，但仍走同一个进度按钮，
-        // 这样宽度来源与「下载中」完全一致（否则会因 Button 的 minWidth 更宽）
-        val installing = downloadState.phase == DownloadPhase.INSTALLING ||
-                downloadState.phase == DownloadPhase.AWAITING_USER_ACTION
-        Box(modifier = modifier) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             var progressButtonWidthPx by remember { mutableIntStateOf(0) }
-            Column(
-                horizontalAlignment = Alignment.End,
+            var buttonHeightPx by remember { mutableIntStateOf(0) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ActionCancelGap, Alignment.End),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ActionCancelGap, Alignment.End),
-                ) {
                     // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、图标小而灰，靠拢进度条
                     // 用 AnimatedVisibility 让「下载中 ↔ 安装中」切换时宽度变化走动画，按钮不瞬跳
                     AnimatedVisibility(
@@ -363,7 +374,7 @@ fun AppActionButton(
                         label = when (downloadState.phase) {
                             DownloadPhase.PAUSED -> "继续"
                             DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-                            DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.waiting_install_confirmation)
+                            DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
                             else -> stringResource(Res.string.downloading_short)
                         },
                         percentMode = downloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
@@ -380,32 +391,27 @@ fun AppActionButton(
                             }
                         },
                         progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.onSizeChanged { progressButtonWidthPx = it.width },
+                        modifier = Modifier.onSizeChanged {
+                            progressButtonWidthPx = it.width
+                            buttonHeightPx = it.height
+                        },
                         minHeight = minHeight,
                         insideMargin = insideMargin,
                     )
                 }
-                // 速度文本参与布局（不再 offset 悬浮），出现/消失时高度变化走动画，
-// 父行逐帧重排 → 下载框平滑平移上去，而不是瞬间跳位
-                AnimatedVisibility(
-                    visible = downloadState.phase == DownloadPhase.DOWNLOADING,
-                    enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                    exit = fadeOut(tween(150)) + shrinkVertically(tween(150)),
-                ) {
-                    Text(
-                        text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .width(with(LocalDensity.current) { progressButtonWidthPx.toDp() }),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            // 速度只画一处：按钮正下方，跟着按钮宽度居中，不再用 Popup（Popup 锚点算错时会飘到屏幕中间）
+            if (downloadState.phase == DownloadPhase.DOWNLOADING) {
+                Text(
+                    text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
+                    modifier = Modifier.widthIn(min = ProgressButtonWidth),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         WindowDialog(
@@ -444,11 +450,19 @@ fun AppActionButton(
     // 否则按钮会一直停在「安装」，用户手快点两下就会重复触发安装器。
     val pendingInstall = downloadState?.isComplete == true && actionKind != AppActionKind.OPEN
     val buttonText = when {
+        // 安装中：同款按钮只换字（「等待安装完成」文案已废弃，一律显示安装中）
+        installing -> stringResource(Res.string.installing_short)
         // Downloaded and waiting for the user to install it.
         pendingInstall -> stringResource(Res.string.install)
+        // 「安装」入口改成「下载」：点击后下载并自动安装
+        actionKind == AppActionKind.INSTALL -> stringResource(Res.string.download)
         else -> actionText
     }
-    val click: () -> Unit = if (pendingInstall) ({ onInstallDownloaded(packageName) }) else onAction
+    val click: () -> Unit = when {
+        installing -> ({ })
+        pendingInstall -> ({ onInstallDownloaded(packageName) })
+        else -> onAction
+    }
     // "Open" (already installed) keeps the neutral look; install/更新 use outline style
     // (colored border + colored text, no fill): install green, update primary blue.
     val isInstallAction = actionKind == AppActionKind.INSTALL || pendingInstall
@@ -470,7 +484,8 @@ fun AppActionButton(
         text = buttonText,
         onClick = click,
         enabled = enabled,
-        modifier = modifier,
+        // 与进度按钮同宽：「下载/安装/安装中」和「25%」的框完全一致，切换只换字不换框
+        modifier = modifier.width(ProgressButtonWidth),
         colors = colors,
         // 「打开」外圈灰色细边框、无背景；安装绿框、更新蓝框
         borderColor = if (neutral) AppOpenBorderGray else outlineColor,
@@ -510,8 +525,9 @@ private fun DownloadProgressButton(
     val shownFraction = animatedFraction.value
     Box(
         modifier = modifier
-            // 百分比模式下按钮宽度写死：否则「9%」和「100%」内容宽度不同，框会随数字抖动
-            .then(if (percentMode) Modifier.width(ProgressButtonWidth) else Modifier)
+            // 宽度统一写死：「下载中」「继续」「25%」同框，状态切换不跳；
+            // 百分比数字抖动（9% vs 100%）也被固定宽度吸收
+            .then(Modifier.width(ProgressButtonWidth))
             .widthIn(min = ButtonDefaults.MinWidth)
             .heightIn(min = minHeight)
             .squircleSurface(color = base, cornerRadius = 100.dp)
@@ -573,7 +589,7 @@ private fun DownloadProgressButton(
 private val ProgressLabelFixedWidth = 64.dp
 
 /** 进度按钮固定宽度：放得下「100%」，且不会随数字变化抖动。 */
-private val ProgressButtonWidth = 68.dp
+internal val ProgressButtonWidth = 68.dp
 /** 取消（✕）入口：视觉尺寸与颜色收紧，触控范围保持不变。 */
 private val ActionCancelIconSize = 14.dp
 private val ActionCancelTouchSize = 28.dp
@@ -581,6 +597,19 @@ private val ActionCancelGap = 2.dp
 private val AppCancelGray = Color(0xFF9E9E9E)
 /** 「安装」按钮的实心绿（更新等其余操作保持主色蓝）。 */
 private val AppInstallGreen = Color(0xFF22C55E)
+
+/** 速度行定位：贴着锚点（按钮行）右下角正下方；滚动/布局变化时由 Popup 自动重算。 */
+private class SpeedBelowAnchorProvider : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = IntOffset(
+        anchorBounds.right - popupContentSize.width,
+        anchorBounds.bottom,
+    )
+}
 /** 「打开」按钮的灰色描边。 */
 private val AppOpenBorderGray = Color(0xFF9E9E9E)
 
@@ -595,3 +624,4 @@ fun formatSpeed(bytesPerSecond: Long): String = when {
 @Composable
 private fun contrastColor(background: Color, lightForeground: Color = MiuixTheme.colorScheme.primary): Color =
     if (background.luminance() > 0.5f) lightForeground else Color.White
+

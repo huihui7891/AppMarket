@@ -59,7 +59,7 @@ internal object InstallNotifications {
     data class OngoingContent(
         val title: String,
         val text: String,
-        val percent: Float?,
+        val percent: Int?,
         val installing: Boolean,
         val cancelablePackage: String?,
         val iconUrl: String,
@@ -76,7 +76,7 @@ internal object InstallNotifications {
             return OngoingContent(
                 title = single.displayName,
                 text = phaseLabel(context, single.phase),
-                percent = single.progress?.takeIf { single.phase != DownloadPhase.INSTALLING },
+                percent = single.progress?.takeIf { single.phase != DownloadPhase.INSTALLING }?.toInt(),
                 installing = single.phase == DownloadPhase.INSTALLING,
                 cancelablePackage = single.packageName.takeIf {
                     single.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING)
@@ -92,7 +92,7 @@ internal object InstallNotifications {
         return OngoingContent(
             title = representative.displayName,
             text = context.getString(R.string.notif_multi_progress, completed, active.size),
-            percent = representative.progress?.takeIf { representative.phase != DownloadPhase.INSTALLING },
+            percent = representative.progress?.takeIf { representative.phase != DownloadPhase.INSTALLING }?.toInt(),
             installing = representative.phase == DownloadPhase.INSTALLING,
             cancelablePackage = null,
             iconUrl = representative.icon,
@@ -102,8 +102,8 @@ internal object InstallNotifications {
         )
     }
 
-    private fun downloadRank(state: DownloadState): Float =
-        if (state.phase == DownloadPhase.INSTALLING) 100f else state.progress ?: 0f
+    private fun downloadRank(state: DownloadState): Int =
+        if (state.phase == DownloadPhase.INSTALLING) 100 else state.progress?.toInt() ?: 0
 
     // promoteLiveUpdate=false 时走普通进度条：与超级岛互斥，避免两套胶囊机制并存打架。
     fun ongoing(
@@ -115,10 +115,8 @@ internal object InstallNotifications {
         val builder = progressBuilder(context)
             .setContentTitle(content.title)
             .setContentText(content.text)
-            .setContentIntent(
-                if (content.multiple) downloadsIntent(context)
-                else detailIntent(context, content.packageName)
-            )
+            // 点通知直接进下载管理页（不再进应用详情页）
+            .setContentIntent(downloadsIntent(context))
         largeIcon?.let(builder::setLargeIcon)
 
         content.cancelablePackage?.let { packageName ->
@@ -134,7 +132,7 @@ internal object InstallNotifications {
         } else {
             when {
                 content.installing -> builder.setProgress(0, 0, true)
-                content.percent != null -> builder.setProgress(100, content.percent.toInt(), false)
+                content.percent != null -> builder.setProgress(100, content.percent, false)
                 else -> builder.setProgress(0, 0, true)
             }
         }
@@ -250,7 +248,7 @@ internal object InstallNotifications {
         when {
             // 提交安装后没有进度回调：停在安装段中点，chip 保持活动感
             content.installing -> style.setProgress(SEGMENT_DOWNLOAD + SEGMENT_INSTALL / 2)
-            content.percent != null -> style.setProgress((content.percent * SEGMENT_DOWNLOAD / 100).toInt())
+            content.percent != null -> style.setProgress(content.percent * SEGMENT_DOWNLOAD / 100)
             else -> style.setProgressIndeterminate(true)
         }
         builder.setStyle(style)
@@ -278,7 +276,8 @@ internal object InstallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    // 多任务下载时跳「下载中的应用」页；复用 MainActivity 的 market://downloads 深链
+    // 进度/岛通知的点击目标：「下载中的应用」页（直接打开，不经过详情页）；
+    // 复用 MainActivity 的 market://downloads 深链 + singleTask，不新建实例。
     private fun downloadsIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -288,24 +287,12 @@ internal object InstallNotifications {
                 Uri.parse("market://downloads"),
                 context,
                 MainActivity::class.java,
+            ).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
             ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    // 点通知/岛跳转到该应用详情页；复用 MainActivity 的 market://details 深链
-    private fun detailIntent(context: Context, packageName: String): PendingIntent {
-        if (packageName.isBlank()) return openAppIntent(context)
-        val intent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("market://details?id=$packageName"),
-            context,
-            MainActivity::class.java,
-        )
-        return PendingIntent.getActivity(
-            context,
-            packageName.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
 }
