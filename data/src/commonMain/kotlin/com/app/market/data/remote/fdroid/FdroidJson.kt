@@ -1,7 +1,5 @@
 package com.app.market.data.remote.fdroid
 
-import com.app.market.domain.exception.MarketException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,12 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlin.math.absoluteValue
-
-internal val FdroidJson = Json { ignoreUnknownKeys = true; isLenient = true }
-
-internal fun parseFdroidObject(text: String): JsonObject =
-    (FdroidJson.parseToJsonElement(text) as? JsonObject)
-        ?: throw MarketException("F-Droid 接口返回了非预期的响应格式")
 
 private fun JsonElement?.primitive(key: String): JsonPrimitive? =
     ((this as? JsonObject)?.get(key)) as? JsonPrimitive

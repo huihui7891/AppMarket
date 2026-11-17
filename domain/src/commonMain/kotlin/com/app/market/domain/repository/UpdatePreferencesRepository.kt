@@ -75,9 +75,6 @@ interface UpdatePreferencesRepository {
     suspend fun setShowPromotions(value: Boolean)
     suspend fun setDetectClipboardLinks(value: Boolean)
     suspend fun setExactSearch(value: Boolean)
-    /** Release 来源是否包含预发布版本（GitHub/GitLab 的 prerelease、tag 带 beta/rc 等）。 */
-    val includePrereleaseUpdates: StateFlow<Boolean>
-    suspend fun setIncludePrereleaseUpdates(value: Boolean)
     suspend fun setLogEnabled(value: Boolean)
     suspend fun setAutoDeletePackage(value: Boolean)
 

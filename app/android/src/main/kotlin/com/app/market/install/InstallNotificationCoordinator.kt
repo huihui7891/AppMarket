@@ -267,7 +267,6 @@ internal class InstallNotificationCoordinator(
                     float = false,
                     appIcon = appIcon,
                     capsuleStatus = content.capsuleStatus,
-                    installing = content.installing,
                     actions = content.cancelablePackage?.let { packageName ->
                         listOf(
                             MiIslandExtras.Action(

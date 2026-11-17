@@ -19,14 +19,11 @@ import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.repository.HonorRepository
 import com.app.market.domain.repository.HuaweiRepository
 import com.app.market.domain.repository.MarketRepository
-import com.app.market.domain.repository.ApkPureRepository
 import com.app.market.domain.repository.AppchinaRepository
-import com.app.market.domain.repository.AptoideRepository
 import com.app.market.domain.repository.Box7723Repository
 import com.app.market.domain.repository.KuaibaoRepository
 import com.app.market.domain.repository.TencentRepository
 import com.app.market.domain.repository.CoolapkRepository
-import com.app.market.domain.repository.FdroidRepository
 import com.app.market.domain.repository.GooglePlayRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.OppoRepository
@@ -55,9 +52,6 @@ internal class MarketSourceRepositoryImpl(
     private val appchina: AppchinaRepository,
     private val tencent: TencentRepository,
     private val box7723: Box7723Repository,
-    private val fdroid: FdroidRepository,
-    private val apkPure: ApkPureRepository,
-    private val aptoide: AptoideRepository,
     private val releaseSource: ReleaseSourceRepository,
     private val lsposed: LsposedRepository,
 ) : MarketSourceRepository {
@@ -76,19 +70,9 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APPCHINA -> appchina.search(keyword, page)
         AppSource.TENCENT -> tencent.search(keyword, page)
         AppSource.BOX7723 -> box7723.search(keyword, page)
-        AppSource.FDROID -> fdroid.search(keyword, page)
-        AppSource.APKPURE -> apkPure.search(keyword, page)
-        AppSource.APTOIDE -> aptoide.search(keyword, page)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.search(source, keyword, page)
         AppSource.LSPOSED -> lsposed.search(keyword, page)
     }
-
-    override fun searchIncremental(
-        source: AppSource,
-        keyword: String,
-        page: Int,
-    ): kotlinx.coroutines.flow.Flow<SearchPage>? =
-        if (source == AppSource.GITHUB) releaseSource.searchIncremental(source, keyword, page) else null
 
     override suspend fun lsposedIcon(packageName: String): String? = lsposed.readmeIcon(packageName)
 
@@ -103,11 +87,7 @@ internal class MarketSourceRepositoryImpl(
         source: AppSource,
         app: MarketAppInfo,
     ): List<com.app.market.domain.model.market.ModuleRelease> =
-        when (source) {
-            AppSource.LSPOSED -> lsposed.releases(app.packageName)
-            AppSource.GITHUB, AppSource.GITLAB -> releaseSource.releases(source, app)
-            else -> emptyList()
-        }
+        if (source == AppSource.LSPOSED) lsposed.releases(app.packageName) else emptyList()
 
     override suspend fun categoryApps(
         source: AppSource,
@@ -162,9 +142,6 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APPCHINA -> appchina.appDetail(resolveStoreAppId(source, packageName, appId) { appchina.search(it, 0) }, packageName)
         AppSource.TENCENT -> tencent.appDetail(packageName)
         AppSource.BOX7723 -> box7723.appDetail(resolveStoreAppId(source, packageName, appId) { box7723.search(it, 0) })
-        AppSource.FDROID -> fdroid.appDetail(packageName)
-        AppSource.APKPURE -> apkPure.appDetail(packageName)
-        AppSource.APTOIDE -> aptoide.appDetail(packageName)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.appDetail(source, appId, packageName)
         AppSource.LSPOSED -> lsposed.appDetail(packageName)
     }
@@ -215,9 +192,6 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APPCHINA -> appchina.downloadMeta(app)
         AppSource.TENCENT -> tencent.downloadMeta(app)
         AppSource.BOX7723 -> box7723.downloadMeta(app)
-        AppSource.FDROID -> fdroid.downloadMeta(app)
-        AppSource.APKPURE -> apkPure.downloadMeta(app)
-        AppSource.APTOIDE -> aptoide.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
         AppSource.LSPOSED -> lsposed.downloadMeta(app, assetName)
         }
@@ -243,9 +217,6 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APPCHINA -> appchina.downloadMeta(app)
         AppSource.TENCENT -> tencent.downloadMeta(app)
         AppSource.BOX7723 -> box7723.downloadMeta(app)
-        AppSource.FDROID -> fdroid.downloadMeta(app)
-        AppSource.APKPURE -> apkPure.downloadMeta(app)
-        AppSource.APTOIDE -> aptoide.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
         AppSource.LSPOSED -> lsposed.downloadMeta(app)
         }
@@ -253,9 +224,6 @@ internal class MarketSourceRepositoryImpl(
         // 否则更新页下载的任务水印/详情跳转全按小米走
         return meta.copy(source = source, installedVersionName = app.installedVersionName)
     }
-
-    override suspend fun loadRawCachedUpdates(): List<MarketAppInfo> =
-        market.loadRawCachedUpdates()
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =
         market.loadReconciledCachedUpdates()
@@ -275,10 +243,6 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APPCHINA -> flow { emit(appchina.checkUpdates()) }
         AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
         AppSource.BOX7723 -> flow { emit(emptyList()) }
-        AppSource.FDROID -> flow { emit(fdroid.checkUpdates()) }
-        // APKPure 网页端没有版本接口，不提供独立更新来源
-        AppSource.APKPURE -> flow { emit(emptyList()) }
-        AppSource.APTOIDE -> flow { emit(aptoide.checkUpdates()) }
         AppSource.GITHUB, AppSource.GITLAB -> flow { emit(releaseSource.checkUpdates(source)) }
         AppSource.LSPOSED -> flow { emit(lsposed.checkUpdates()) }
     }
@@ -301,9 +265,6 @@ internal class MarketSourceRepositoryImpl(
             AppSource.APPCHINA -> appchina.checkManualUpdate(request)
             AppSource.TENCENT -> tencent.checkManualUpdate(request)
             AppSource.BOX7723 -> market.checkManualUpdate(request)
-            AppSource.FDROID -> fdroid.checkManualUpdate(request)
-            AppSource.APKPURE -> market.checkManualUpdate(request)
-            AppSource.APTOIDE -> aptoide.checkManualUpdate(request)
             AppSource.GITHUB, AppSource.GITLAB -> releaseSource.checkManualUpdate(source, request)
             AppSource.LSPOSED -> lsposed.checkManualUpdate(request)
         }
@@ -321,8 +282,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.COOLAPK -> today.goldMiFeed(page, pageSize)
             // 好游快爆提供推荐流（KuaibaoApi.recommendations）；其余来源走小米今日
             AppSource.KUAIBAO -> kuaibao.recommendations(page)
-            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE,
+            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
+            
             AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.goldMiFeed(page, pageSize)
         }
@@ -338,8 +299,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.COOLAPK -> today.todayArticle(rId)
             // 好游快爆没有图文体系，rId 是站内应用 id，直接用应用详情拼内容
             AppSource.KUAIBAO -> kuaibao.article(rId)
-            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE,
+            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723,
+            
             AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)
         }

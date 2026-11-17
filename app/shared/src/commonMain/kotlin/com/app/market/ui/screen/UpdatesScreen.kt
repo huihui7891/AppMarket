@@ -8,7 +8,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +27,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -48,9 +48,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,18 +72,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -90,7 +83,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -152,6 +144,7 @@ import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.AppMarketBrandColor
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.appMarketBrandBrush
+import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.formatSize
 import com.app.market.ui.util.markdownToHtml
@@ -326,7 +319,6 @@ private fun UpdatesCardList(
         contentPadding = listPadding,
     ) {
         item(key = "summary") {
-            var cardLeftX by remember { mutableStateOf(0f) }
             // 与刚进更新页弹出的检测进度条同一口径：已拉取到的更新来源 / 更新来源总数
             val batchProgress = if (checkTotal > 0) checkDone.toFloat() / checkTotal else 0f
             // 进度色块：检测期间蓝色铺底，满了回到白卡
@@ -336,11 +328,7 @@ private fun UpdatesCardList(
                     .padding(bottom = 20.dp)
                     .fillMaxWidth(),
             ) {
-BoxWithConstraints(
-                    modifier = Modifier.fillMaxWidth().onGloballyPositioned { cardLeftX = it.localToWindow(Offset.Zero).x },
-                ) {
-                    // 进度块只从左侧铺到 batchProgress 位置：这个宽度就是「蓝色已经盖到哪里」
-                    val barWidth = maxWidth * batchProgress.coerceIn(0f, 1f)
+Box(Modifier.fillMaxWidth()) {
                     if (filling) {
                         Box(
                             Modifier
@@ -361,15 +349,8 @@ BoxWithConstraints(
                         targetValue = if (checking) 0f else 1f,
                         animationSpec = tween(durationMillis = 400, easing = EaseInOutCubic),
                     )
-                    // 文字颜色只做黑白两色：被蓝色进度块盖住的部分画白字，没盖住的部分画常规字色。
-                    // 具体哪些字被盖住按是否被蓝块盖过大半决定（不做补色混合，也不叠图）。
-                    val onFillColor = Color.White
-                    val normalColor = MiuixTheme.colorScheme.onSurface
-                    val normalSubColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    val density = LocalDensity.current
-                    // 蓝块右缘在窗口坐标系里的 x：每段文字自己量出自己的 x，两者相减就是
-                    // 「这段文字被蓝块盖住了多少像素」——不依赖 16dp 内距或列宽推算。
-                    val barEndX = cardLeftX + with(density) { barWidth.toPx() }
+                    val titleColor = if (filling) Color.White else MiuixTheme.colorScheme.onSurface
+                    val subColor = if (filling) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -386,25 +367,17 @@ BoxWithConstraints(
                             ) {
                                 // 居中组只含「待更新」标题 + 检查进度行：这两行的中间 = 内容区中心
                                 Column {
-                                    ToneText(
+                                    Text(
                                         text = titleText,
-                                        baseColor = normalColor,
-                                        fillColor = onFillColor,
-                                        barEndX = barEndX,
-                                        active = checking,
-                                        style = MiuixTheme.textStyles.body1.copy(
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            lineHeight = 26.sp,
-                                        ),
+                                        color = titleColor,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 26.sp,
                                     )
                                     if (checking) {
-                                        ToneText(
+                                        Text(
                                             text = stringResource(Res.string.update_check_progress, checkDone, checkTotal),
-                                            baseColor = normalSubColor,
-                                            fillColor = onFillColor,
-                                            barEndX = barEndX,
-                                            active = checking,
+                                            color = subColor,
                                             style = MiuixTheme.textStyles.body2.copy(lineHeight = 16.sp),
                                         )
                                     }
@@ -422,14 +395,11 @@ BoxWithConstraints(
                             )
                             // 更新总大小：常显在「全部更新」下方（原来挂在检查进度里，检查完会消失）
                             if (totalUpdateSize > 0L) {
-                                Spacer(Modifier.height(6.dp))
-                                ToneText(
+                                Text(
                                     text = formatSize(totalUpdateSize),
-                                    baseColor = normalSubColor,
-                                    fillColor = onFillColor,
-                                    barEndX = barEndX,
-                                    active = checking,
-                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 16.sp),
+                                    color = subColor,
+                                    style = MiuixTheme.textStyles.body2.copy(lineHeight = 14.sp),
+                                    modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
                         }
@@ -1019,44 +989,5 @@ private fun AppListPermissionRequiredState(
             cornerRadius = 100.dp,
             colors = ButtonDefaults.buttonColorsPrimary(),
         )
-    }
-}
-
-/**
- * 逐像素反色文字：常规色把整句画出来，再用同一句白字「只画被蓝块盖住的那一段宽度」
- * （裁剪是硬边界，颜色就是纯 White，不经任何混合、渐变、蒙版插值）。
- *
- * 两层是同一个字符串、同一套排版，位置完全重合，所以不会错位也不会变虚。
- * 被盖住多少像素 = 蓝块右缘的窗口 x - 这段文字自己的窗口 x。
- */
-@Composable
-private fun ToneText(
-    text: String,
-    baseColor: Color,
-    fillColor: Color,
-    barEndX: Float,
-    active: Boolean,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    var selfX by remember { mutableStateOf(0f) }
-    Box(modifier = modifier.onGloballyPositioned { selfX = it.localToWindow(Offset.Zero).x }) {
-        BasicText(text = text, style = style.copy(color = baseColor), maxLines = 1)
-        val right = barEndX - selfX
-        if (active && right > 0f) {
-            BasicText(
-                text = text,
-                style = style.copy(color = fillColor),
-                maxLines = 1,
-                modifier = Modifier.drawWithContent {
-                    val content = this
-                    if (right >= size.width) {
-                        drawContent()
-                    } else {
-                        clipRect(0f, 0f, right, size.height) { content.drawContent() }
-                    }
-                },
-            )
-        }
     }
 }

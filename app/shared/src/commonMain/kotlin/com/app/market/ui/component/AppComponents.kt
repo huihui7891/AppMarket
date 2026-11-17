@@ -374,16 +374,6 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 
 private const val CollapsedChangeLogMaxLines = 1
 
-private fun formatRepoStars(value: Long): String = when {
-    value >= 100_000 -> "${value / 1000}k"
-    value >= 1000 -> {
-        val tenth = value / 100
-        val text = if (tenth % 10 == 0L) "${tenth / 10}" else "${tenth / 10}.${tenth % 10}"
-        "${text}k"
-    }
-    else -> value.toString()
-}
-
 @Composable
 private fun LsposedModuleRow(
     app: MarketAppInfo,
@@ -488,6 +478,7 @@ fun AppRow(
     initialChangeLogExpanded: Boolean = false,
     grouped: Boolean = false,
 ) {
+    // LSPosed 是「模块仓库」，卡片信息跟应用商店不一样：
     // 标题 / 包名 / 简介 / 星标数 / 是否可更新 / 更新时间（对齐 LSPosed Manager 的仓库列表）
     if (app.source == AppSource.LSPOSED) {
         LsposedModuleRow(
@@ -554,11 +545,7 @@ fun AppRow(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (app.source == AppSource.GITHUB) {
-                                "${app.publisherName}/${app.displayName}"
-                            } else {
-                                appDisplayName(app.displayName, app.source)
-                            },
+                            appDisplayName(app.displayName, app.source),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MiuixTheme.textStyles.headline1,
@@ -600,45 +587,6 @@ fun AppRow(
                             onOpenDetail = onOpenDetail,
                             onLongPress = onRowLongPress,
                         )
-                    } else if (app.source == AppSource.GITHUB) {
-                        Text(
-                            app.summaryText.ifBlank { app.packageName },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = MiuixIcons.Favorites,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = formatRepoStars(app.downloadCount),
-                                maxLines = 1,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                            if (app.releaseTimeText.isNotBlank()) {
-                                Spacer(Modifier.width(10.dp))
-                                Icon(
-                                    imageVector = MiuixIcons.Recent,
-                                    contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = app.releaseTimeText,
-                                    maxLines = 1,
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
                     } else {
                         Text(
                             app.publisherName.ifBlank { app.packageName },

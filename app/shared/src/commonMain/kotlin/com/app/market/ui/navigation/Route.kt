@@ -67,10 +67,6 @@ sealed interface Route : NavKey {
     @Serializable
     data object MiscSettings : Route
 
-    /** 设置-通用-翻译（引擎与 AI 端点配置）。 */
-    @Serializable
-    data object TranslationSettings : Route
-
     /** 设置二级菜单分类页（来源/更新/搜索/应用详情/下载与安装/通用）。 */
     @Serializable
     data class SettingsCategory(val category: String) : Route

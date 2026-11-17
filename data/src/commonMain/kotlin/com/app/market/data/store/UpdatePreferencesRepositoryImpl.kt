@@ -59,9 +59,6 @@ internal class UpdatePreferencesRepositoryImpl(
     override val detectClipboardLinks: StateFlow<Boolean> = _detectClipboardLinks.asStateFlow()
     private val _exactSearch = MutableStateFlow(UpdatePreferenceKeys.ExactSearch.default)
     override val exactSearch: StateFlow<Boolean> = _exactSearch.asStateFlow()
-    private val _includePrereleaseUpdates =
-        MutableStateFlow(UpdatePreferenceKeys.IncludePrereleaseUpdates.default)
-    override val includePrereleaseUpdates: StateFlow<Boolean> = _includePrereleaseUpdates.asStateFlow()
     private val _logEnabled = MutableStateFlow(UpdatePreferenceKeys.LogEnabled.default)
     override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
     private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
@@ -125,12 +122,6 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("exactSearch", preferences.observe(UpdatePreferenceKeys.ExactSearch)) {
                 _exactSearch.value = it
             },
-            observe(
-                "includePrereleaseUpdates",
-                preferences.observe(UpdatePreferenceKeys.IncludePrereleaseUpdates),
-            ) {
-                _includePrereleaseUpdates.value = it
-            },
             observe("logEnabled", preferences.observe(UpdatePreferenceKeys.LogEnabled)) {
                 _logEnabled.value = it
             },
@@ -149,12 +140,9 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("googleRegion", preferences.observe(UpdatePreferenceKeys.GoogleRegion)) {
                 val region = it?.lowercase().orEmpty().ifBlank { "auto" }
-                val changed = com.app.market.data.remote.google.GoogleRegion != region
-                _googleRegion.value = region
-                com.app.market.data.remote.google.GoogleRegion = region
-                // 地区变了必须让匿名 token 失效重签：token 绑定的是签发时的国家，
-                // 只改请求参数不改身份，Play 仍按旧国家返回。
-                if (changed) com.app.market.data.remote.google.GoogleRegionGeneration++
+                // 设置项已移除：Play 地区实际只跟出口 IP 走，不再带 gl 参数
+                _googleRegion.value = "auto"
+                com.app.market.data.remote.google.GoogleRegion = "auto"
             },
             observe("googleDeviceTemplates", preferences.observe(UpdatePreferenceKeys.GoogleDeviceTemplates)) {
                 _googleDeviceTemplates.value = parseGoogleDeviceTemplates(it.orEmpty())
@@ -317,8 +305,6 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setExactSearch(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.ExactSearch, value)
-    override suspend fun setIncludePrereleaseUpdates(value: Boolean) =
-        preferences.put(UpdatePreferenceKeys.IncludePrereleaseUpdates, value)
 
     override suspend fun setLogEnabled(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.LogEnabled, value)

@@ -18,6 +18,26 @@ internal object MiIslandExtras {
         val title: String,
         val pendingIntent: PendingIntent,
     )
+    /** 岛胶囊右侧文本预算：按显示宽度算（汉字/全角记 1，ASCII 记 0.5），约 8 个汉字。
+     *
+     * 超长的应用名会把整个胶囊撑宽，所以这里先压到固定预算内；剩下的部分由系统按需滚动。
+     */
+    private const val CAPSULE_TEXT_BUDGET = 8f
+
+    private fun capsuleText(raw: String): String {
+        val text = raw.trim()
+        if (text.isEmpty()) return text
+        var width = 0f
+        val out = StringBuilder()
+        for (ch in text) {
+            val w = if (ch.code < 128) 0.5f else 1f
+            if (width + w > CAPSULE_TEXT_BUDGET) break
+            width += w
+            out.append(ch)
+        }
+        return if (out.isEmpty()) text.take(1) else out.toString()
+    }
+
     fun build(
         context: Context,
         mode: FocusMode,
@@ -27,7 +47,6 @@ internal object MiIslandExtras {
         float: Boolean,
         appIcon: Bitmap? = null,
         capsuleStatus: String? = null,
-        installing: Boolean = false,
         dismissAfterSeconds: Int? = null,
         actions: List<Action> = emptyList(),
     ): Bundle = when (mode) {
@@ -56,16 +75,7 @@ internal object MiIslandExtras {
                             this.title = (capsuleStatus ?: content).ifEmpty { title }
                         }
                     }
-                    if (installing) {
-                        // 安装中：左边「安装中」，右边应用名。文字不再自己压字数，
-                        // 超长交给系统在岛内滚动（自己截断会剩「安装…」这种半截字）。
-                        imageTextInfoRight {
-                            type = 2
-                            textInfo {
-                                this.title = title
-                            }
-                        }
-                    } else if (percent != null) {
+                    if (percent != null) {
                         progressTextInfo {
                             textInfo {
                                 this.title = percent.toString()
@@ -80,7 +90,7 @@ internal object MiIslandExtras {
                         imageTextInfoRight {
                             type = 2
                             textInfo {
-                                this.title = title
+                                this.title = capsuleText(title)
                             }
                         }
                     }

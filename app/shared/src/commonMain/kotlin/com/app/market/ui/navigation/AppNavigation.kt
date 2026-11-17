@@ -44,7 +44,6 @@ import com.app.market.ui.screen.ManualUpdateScreen
 import com.app.market.ui.screen.SavedPackagesScreen
 import com.app.market.ui.screen.ProxySettingsScreen
 import com.app.market.ui.screen.MiscSettingsScreen
-import com.app.market.ui.screen.TranslationSettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
@@ -346,9 +345,6 @@ fun AppNavigation(
             entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
                 MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
             }
-            entry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
-                TranslationSettingsScreen(onBack = { navigator.pop() })
-            }
             entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
@@ -367,7 +363,6 @@ fun AppNavigation(
                     onNavigateAbout = { navigator.push(Route.About) },
                     onNavigateProxy = { navigator.push(Route.ProxySettings) },
                     onNavigateMisc = { navigator.push(Route.MiscSettings) },
-                    onNavigateTranslation = { navigator.push(Route.TranslationSettings) },
                 )
             }
         }

@@ -38,7 +38,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -62,9 +61,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -219,23 +215,6 @@ fun MainPage(
             if (topRightFunctions.values.any { it == "search" }) add(BottomBarTab.SEARCH.key)
             if (topRightFunctions.values.any { it == "download" }) add(BottomBarTab.DOWNLOADS.key)
         }
-    }
-    // 前后台：进前台强制拉一次更新；退后台取消本轮，避免回来就报“某某来源超时”。
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> updatesViewModel.onEnterForeground()
-                Lifecycle.Event.ON_STOP -> updatesViewModel.suspendCheck()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        // 首次注册时若已经在前台（冷启动即 STARTED），不会收到 ON_START，这里补一次
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            updatesViewModel.onEnterForeground()
-        }
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val updatesState by updatesViewModel.uiState.collectAsStateWithLifecycle()
     val multiSelectMode by updatesViewModel.multiSelect.collectAsStateWithLifecycle()
@@ -518,7 +497,7 @@ fun MainPage(
                         // 线性压缩：只有总宽超过「屏宽 - 48dp」才按溢出距离等比缩，每项最窄 68dp
                         // 布局宽度按缩放反算：放大时布局变小、视觉不变，绝不溢屏
                         val baseWidth = linearBottomBarWidth(maxWidth, tabs.size)
-                        val classicLayoutWidth = baseWidth / bottomBarScale
+                        val classicLayoutWidth = if (bottomBarScale > 1f) minOf(baseWidth, (maxWidth - 48.dp) / bottomBarScale) else baseWidth
                         Box(
                             modifier = Modifier.padding(
                                 // 底栏高度 = 距屏幕底部的距离
@@ -579,13 +558,9 @@ fun MainPage(
                     } else {
                         // 悬浮底栏本体不变：「液态玻璃」只换材质（Bionic 液态预设），高度与间距和 OS4 完全一致
                         // 底栏宽度按内容给足，只有整条要碰到屏幕边缘时才压缩；大小/高度来自「底栏自定义」
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth(),
-                            // 限制了布局宽度后必须显式居中，否则 GlassNavigationBar 会贴左边
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val os4BaseWidth = linearBottomBarWidth(maxWidth, tabs.size)
-                        val os4LayoutWidth = os4BaseWidth / bottomBarScale
+                        val os4LayoutWidth = if (bottomBarScale > 1f) minOf(os4BaseWidth, (maxWidth - 48.dp) / bottomBarScale) else os4BaseWidth
                         Box(
                             modifier = Modifier
                                 // 底栏高度 = 距屏幕底部的距离（基准 24dp）
@@ -601,7 +576,6 @@ fun MainPage(
                                     icon = tab.icon,
                                     label = stringResource(tab.labelRes),
                                     contentDescription = stringResource(tab.labelRes),
-                                    badge = navigationBadge(tab, updatesState.updates.size),
                                 )
                             },
                             selectedIndex = mainPagerState.selectedPage,

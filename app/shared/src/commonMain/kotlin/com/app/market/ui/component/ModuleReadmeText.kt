@@ -43,14 +43,8 @@ fun ModuleReadmeText(
     html: String,
     modifier: Modifier = Modifier,
     onOpenLink: (String) -> Unit = {},
-    /**
-     * 仓库的 raw 根地址，例如 https://raw.githubusercontent.com/tiann/KernelSU/main/
-     * 用来补全 README 里的相对链接（GitHub 返回的 HTML 里相对链接没有前缀，
-     * `/repos/../readme` 接口又不带 docBase，不补就整排语言链接都点不了）。
-     */
-    linkBaseUrl: String = "",
 ) {
-    val blocks = remember(html, linkBaseUrl) { parseReadmeBlocks(html, linkBaseUrl) }
+    val blocks = remember(html) { parseReadmeBlocks(html) }
     if (blocks.isEmpty()) return
     val linkColor = MiuixTheme.colorScheme.primary
     val codeSurface = MiuixTheme.colorScheme.surfaceContainerHigh
@@ -319,18 +313,9 @@ private fun plainText(html: String): String =
     unescapeEntities(html.replace(TagRegex, " ")).replace(WhitespaceRegex, " ").trim()
 
 /** HTML → 块列表。只为 README 设计。 */
-private val DataPathRegex = Regex("(?is)data-path=\"([^\"]+)\"")
-
-internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<ReadmeBlock> {
+internal fun parseReadmeBlocks(html: String): List<ReadmeBlock> {
     if (html.isBlank()) return emptyList()
     val docBase = DocBaseRegex.find(html)?.groupValues?.get(1)
-    // README 在子目录里（如 docs/README.md）时，相对链接要带上这个目录
-    val docDir = DataPathRegex.find(html)?.groupValues?.get(1)
-        ?.let { path -> path.substringBeforeLast('/', "").let { if (it.isBlank()) "" else "$it/" } }
-        .orEmpty()
-    val repoBase = linkBaseUrl.takeIf { it.isNotBlank() }?.let { base ->
-        if (base.endsWith("/")) base + docDir else "$base/$docDir"
-    }
 
     fun resolve(url: String): String? {
         val raw = unescapeEntities(url).trim()
@@ -345,7 +330,7 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
         if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
         if (raw.startsWith("//")) return "https:$raw"
         if (raw.startsWith("mailto:") || raw.startsWith("tel:")) return raw
-        val base = docBase ?: repoBase ?: return null
+        val base = docBase ?: return null
         return base + raw.trimStart('/')
     }
 

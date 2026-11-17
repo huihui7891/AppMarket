@@ -16,8 +16,6 @@ object UpdatePreferenceKeys {
     val DetectClipboardLinks = BooleanPreferenceKey(NS, "detect_clipboard_links", true)
     /** 搜索只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
     val ExactSearch = BooleanPreferenceKey(NS, "exact_search", true)
-    /** Release 来源（GitHub/GitLab/LSPosed）是否把预发布版本也当作可选更新。 */
-    val IncludePrereleaseUpdates = BooleanPreferenceKey(NS, "include_prerelease_updates", false)
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val LogEnabled = BooleanPreferenceKey(NS, "log_enabled", true)
     /** 安装成功后自动删除已保存的安装包。 */

@@ -167,7 +167,6 @@ fun SettingsCategoryScreen(
     onNavigateAbout: () -> Unit,
     onNavigateProxy: () -> Unit,
     onNavigateMisc: () -> Unit,
-    onNavigateTranslation: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val releaseToken = koinInject<ReleaseTokenRepository>()
@@ -225,9 +224,9 @@ fun SettingsCategoryScreen(
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     when (category) {
                         SettingsCategories.SOURCES -> {
-                            // 更新来源：含 GitHub / GitLab（Release 仓库源，能参与更新比对）
+                            // GitHub / GitLab 只是附加来源，不进来源设置
                             val updateSourceOptions =
-                                AppSource.UpdateSourceOptions
+                                AppSource.UpdateSourceOptions.filterNot { it in AppSource.ExtraSources }
                             // 评论来源：提供评论接口的来源，可选「跟随应用来源」（null）
                             val commentSourceOptions = AppSource.CommentSources
                             // 下拉首项固定为「跟随应用来源」；索引用可变状态，点选即时反馈
@@ -241,12 +240,10 @@ fun SettingsCategoryScreen(
                                 )
                             }
                             val todaySourceOptions = AppSource.entries
-                                // 今日流只给「原生提供今日内容」的来源；GitHub / GitLab 没有今日概念
-                                // （它们只是回退到小米今日），不能出现在这里给用户选
                                 .filter { it.capabilities.supportsTodayFeed && it !in AppSource.ExtraSources }
                             val categorySourceOptions = AppSource.CategorySourceOptions
                             val searchSourceOptions =
-                                AppSource.SearchSourceOptions
+                                AppSource.SearchSourceOptions.filterNot { it in AppSource.ExtraSources }
                             AppSpinnerPreference(
                                 title = stringResource(Res.string.today_source),
                                 summary = stringResource(Res.string.today_source_summary),
@@ -346,14 +343,6 @@ fun SettingsCategoryScreen(
                                 onSelectedIndexChange = { index ->
                                     updatesViewModel.setCheckTimeoutSeconds(timeoutOptions[index])
                                 },
-                            )
-                            val includePrerelease by updatesViewModel.includePrereleaseUpdates
-                                .collectAsStateWithLifecycle()
-                            SwitchPreference(
-                                title = "包含预览版更新",
-                                summary = "GitHub / LSPosed 来源把 prerelease、beta、rc 版本也算作新版本",
-                                checked = includePrerelease,
-                                onCheckedChange = updatesViewModel::setIncludePrereleaseUpdates,
                             )
                             SwitchPreference(
                                 title = stringResource(Res.string.show_system_apps),
@@ -585,11 +574,6 @@ fun SettingsCategoryScreen(
                                 title = "杂项",
                                 summary = "名称精简、剪贴板识别、日志",
                                 onClick = onNavigateMisc,
-                            )
-                            ArrowPreference(
-                                title = "翻译",
-                                summary = "翻译引擎、AI接口地址与密钥",
-                                onClick = onNavigateTranslation,
                             )
                             ArrowPreference(
                                 title = stringResource(Res.string.device_profile),
