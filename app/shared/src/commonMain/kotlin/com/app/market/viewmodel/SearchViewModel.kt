@@ -259,13 +259,37 @@ class SearchViewModel(
             }
         }
         searchJob = viewModelScope.launch {
-            val sources = sourceOverride ?: _uiState.value.sources
+            val targetSources = sourceOverride ?: _uiState.value.sources
             // 流式渲染：每个来源完成就立即上屏 —— 慢源（Google 经代理）不再拖住快源
             val fetched = LinkedHashMap<AppSource, Result<SearchPage>>()
             val gate = Mutex()
             kotlinx.coroutines.coroutineScope {
-                sources.forEach { src ->
+                targetSources.forEach { src ->
                     launch {
+                        // GitHub 仓库源：逐条上屏，不等到全部解析完
+                        val incremental = runCatching { sources.searchIncremental(src, keyword, 0) }.getOrNull()
+                        if (incremental != null) {
+                            incremental.collect { page ->
+                                val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
+                                    fetched[src] = Result.success(page)
+                                    fetched.toMap()
+                                }
+                                val streamed = toItems(
+                                    mergeApps(emptyList(), orderedApps(snapshot, keyword)),
+                                    emptyList(),
+                                )
+                                _uiState.update {
+                                    it.copy(
+                                        loading = false,
+                                        results = streamed,
+                                        activeKeyword = keyword,
+                                        paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
+                                        showNoResults = streamed.isEmpty(),
+                                    )
+                                }
+                            }
+                            return@launch
+                        }
                         val one = fetchPages(keyword, mapOf(src to 0))
                         val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
                             fetched.putAll(one)
@@ -278,7 +302,7 @@ class SearchViewModel(
                                 loading = false,
                                 results = streamed,
                                 activeKeyword = keyword,
-                                paging = pagingOf(snapshot, pages = sources.associateWith { 0 }),
+                                paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
                                 showNoResults = streamed.isEmpty(),
                             )
                         }
@@ -293,7 +317,7 @@ class SearchViewModel(
                 return@launch
             }
             var currentApps = mergeApps(emptyList(), orderedApps(all, keyword))
-            var pagingNow = pagingOf(all, pages = sources.associateWith { 0 })
+            var pagingNow = pagingOf(all, pages = targetSources.associateWith { 0 })
             var items = toItems(currentApps, emptyList())
             var fillAttempts = 0
             val fillDeadline = System.currentTimeMillis() + FillBudgetMs

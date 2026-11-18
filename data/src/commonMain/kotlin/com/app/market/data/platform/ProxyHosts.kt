@@ -12,6 +12,8 @@ import com.app.market.domain.model.market.AppSource
 object ProxyHosts {
     private val table: List<Pair<String, AppSource>> = listOf(
         // 小米
+        // F-Droid
+        "f-droid.org" to AppSource.FDROID,
         "market.xiaomi.com" to AppSource.XIAOMI,
         "app.mi.com" to AppSource.XIAOMI,
         "updateinfo.market.xiaomi.com" to AppSource.XIAOMI,
@@ -49,6 +51,11 @@ object ProxyHosts {
         // 应用宝（腾讯）
         "qq.com" to AppSource.TENCENT,
         "myapp.com" to AppSource.TENCENT,
+        // APKPure（网页端 + 下载直链）；图床在 winudf.com
+        "apkpure.com" to AppSource.APKPURE,
+        "winudf.com" to AppSource.APKPURE,
+        // Aptoide（WebServices + 官方 CDN）
+        "aptoide.com" to AppSource.APTOIDE,
         // GitHub
         "github.com" to AppSource.GITHUB,
         "githubusercontent.com" to AppSource.GITHUB,

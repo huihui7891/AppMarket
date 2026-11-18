@@ -1,6 +1,8 @@
 package com.app.market.di
 
 import android.content.Context
+import com.app.market.data.remote.fdroid.FdroidIndexCache
+import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
 import com.app.market.data.remote.releases.JvmReleaseApkInspector
 import com.app.market.data.remote.releases.ReleaseApkInspector
 import java.io.File
@@ -114,6 +116,9 @@ internal actual val platformDataModule: Module = module {
     singleOf(::AndroidInstallRepositoryImpl) { bind<InstallRepository>() }
     singleOf(::RemotePackageDownloader)
     singleOf(::SavedPackageRepositoryImpl) { bind<SavedPackageRepository>() }
+    // F-Droid 索引缓存：缺了这个 Koin 会解析不到 FdroidIndexCache
+    single<FdroidIndexCache> { JvmFdroidIndexCache(File(get<Context>().cacheDir, "fdroid"), get(), get()) }
+
     singleOf(::AndroidDownloadDataSource) {
         bind<PlatformDownloadDataSource>()
         bind<InstallTaskProcessor>()

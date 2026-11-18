@@ -40,10 +40,11 @@ import com.app.market.ui.screen.SearchTab
 import com.app.market.ui.screen.HistoricalVersionsScreen
 import com.app.market.ui.screen.IgnoredAppsScreen
 import com.app.market.ui.screen.InstallerSettingsScreen
-import com.app.market.ui.screen.ManualUpdateScreen
+import com.app.market.ui.screen.MultiThreadSettingsScreen
 import com.app.market.ui.screen.SavedPackagesScreen
 import com.app.market.ui.screen.ProxySettingsScreen
 import com.app.market.ui.screen.MiscSettingsScreen
+import com.app.market.ui.screen.TranslationSettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
 import com.app.market.ui.screen.ThemeSettingsScreen
 import com.app.market.ui.screen.TodayArticleScreen
@@ -56,7 +57,6 @@ import com.app.market.viewmodel.DownloadingAppsViewModel
 import com.app.market.viewmodel.HistoricalVersionsViewModel
 import com.app.market.viewmodel.IgnoredAppsViewModel
 import com.app.market.viewmodel.InstallerSettingsViewModel
-import com.app.market.viewmodel.ManualUpdateViewModel
 import com.app.market.viewmodel.SavedPackagesViewModel
 import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.ThemeSettingsViewModel
@@ -86,6 +86,8 @@ fun AppNavigation(
     onExternalSearchConsumed: (String) -> Unit = {},
     externalOpenDownloads: Boolean = false,
     onExternalDownloadsConsumed: () -> Unit = {},
+    externalManualQuery: String? = null,
+    onExternalManualConsumed: (String) -> Unit = {},
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val navigator = remember { Navigator(backStack) }
@@ -127,6 +129,12 @@ fun AppNavigation(
             navigator.push(Route.DownloadingApps)
         }
         onExternalDownloadsConsumed()
+    }
+    // 系统分享进来的包名：直接打开应用详情
+    LaunchedEffect(externalManualQuery) {
+        val query = externalManualQuery ?: return@LaunchedEffect
+        navigator.openMarketLink(MarketLink(packageName = query, source = null))
+        onExternalManualConsumed(query)
     }
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
@@ -219,25 +227,9 @@ fun AppNavigation(
                 IgnoredAppsScreen(
                     viewModel = vm,
                     onOpenDetail = {
-                        val activeSource = updatesViewModel.updateSource.value ?: AppSource.DefaultUpdateSource
+                        val activeSource = updatesViewModel.updateSources.value.firstOrNull()
+                            ?: AppSource.DefaultUpdateSource
                         navigator.push(ignoredDetailRoute(it, activeSource))
-                    },
-                    onBack = { navigator.pop() },
-                )
-            }
-            entry<Route.ManualUpdate>(swipeDismiss = swipeBackDirection) {
-                val vm = koinViewModel<ManualUpdateViewModel>()
-                ManualUpdateScreen(
-                    viewModel = vm,
-                    onOpenDetail = {
-                        navigator.push(
-                            Route.AppDetail(
-                                it.appId,
-                                it.packageName,
-                                it.displayName,
-                                source = it.source,
-                            )
-                        )
                     },
                     onBack = { navigator.pop() },
                 )
@@ -253,7 +245,7 @@ fun AppNavigation(
                                 it.packageName,
                                 it.displayName,
                                 source = it.source
-                                    ?: updatesViewModel.updateSource.value
+                                    ?: updatesViewModel.updateSources.value.firstOrNull()
                                     ?: AppSource.DefaultUpdateSource,
                             )
                         )
@@ -272,7 +264,7 @@ fun AppNavigation(
                                 it.packageName,
                                 it.displayName,
                                 source = it.source
-                                    ?: updatesViewModel.updateSource.value
+                                    ?: updatesViewModel.updateSources.value.firstOrNull()
                                     ?: AppSource.DefaultUpdateSource,
                             )
                         )
@@ -328,6 +320,9 @@ fun AppNavigation(
             entry<Route.InstallerSettings>(swipeDismiss = swipeBackDirection) {
                 InstallerSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
             }
+            entry<Route.MultiThreadSettings>(swipeDismiss = swipeBackDirection) {
+                MultiThreadSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
+            }
             entry<Route.About>(swipeDismiss = swipeBackDirection) {
                 val uriHandler = LocalUriHandler.current
                 AboutScreen(
@@ -345,6 +340,9 @@ fun AppNavigation(
             entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
                 MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
             }
+            entry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
+                TranslationSettingsScreen(onBack = { navigator.pop() })
+            }
             entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
@@ -352,7 +350,7 @@ fun AppNavigation(
                     installerSettingsViewModel = installerSettingsViewModel,
                     onBack = { navigator.pop() },
                     onNavigateIgnored = { navigator.push(Route.IgnoredApps) },
-                    onNavigateManualUpdate = { navigator.push(Route.ManualUpdate) },
+                    onNavigateMultiThread = { navigator.push(Route.MultiThreadSettings) },
                     onNavigateUpdateHistory = { navigator.push(Route.UpdateHistory) },
                     onNavigateInstallHistory = { navigator.push(Route.InstallHistory) },
                     onNavigateSavedPackages = { navigator.push(Route.SavedPackages) },
@@ -363,6 +361,7 @@ fun AppNavigation(
                     onNavigateAbout = { navigator.push(Route.About) },
                     onNavigateProxy = { navigator.push(Route.ProxySettings) },
                     onNavigateMisc = { navigator.push(Route.MiscSettings) },
+                    onNavigateTranslation = { navigator.push(Route.TranslationSettings) },
                 )
             }
         }
@@ -403,4 +402,3 @@ internal fun Navigator.openMarketLink(link: MarketLink, xiaomiQuery: String? = n
 
 /** 仅凭包名即可加载详情的来源（已用真实请求验证）。 */
 private val PackageResolvableSources = setOf(AppSource.XIAOMI, AppSource.HUAWEI, AppSource.HONOR, AppSource.TAPTAP)
-

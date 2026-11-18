@@ -31,7 +31,9 @@ class MainActivity : ComponentActivity(), KoinComponent {
     private val externalDetailRequest = MutableStateFlow<ExternalDetailRequest?>(null)
     private val externalSearchKeyword = MutableStateFlow<String?>(null)
     private val externalDownloadsRequest = MutableStateFlow(false)
+    private val externalManualQuery = MutableStateFlow<String?>(null)
     private val permissions: AndroidPermissionCoordinator by inject()
+    private val saveLocations: com.app.market.platform.AndroidSaveLocationCoordinator by inject()
     private val updatePreferences: UpdatePreferencesRepository by inject()
     private val themePreferences: ThemePreferencesRepository by inject()
     private var contentReady = false
@@ -44,7 +46,10 @@ class MainActivity : ComponentActivity(), KoinComponent {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             permissions.dispatchNotificationsResult()
         }
-
+    private val saveLocationLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            saveLocations.dispatchResult(result.data?.dataString)
+        }
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -52,6 +57,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
         consumeExternalIntent(intent)
         permissions.registerInstalledApps(installedAppsPermissionLauncher)
         permissions.registerNotifications(postNotificationsPermissionLauncher)
+        saveLocations.register(saveLocationLauncher)
         setContent {
             val colorMode by themePreferences.colorMode.collectAsState()
             val darkMode = when (colorMode) {
@@ -73,6 +79,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
             val detailRequest by externalDetailRequest.collectAsState()
             val searchKeyword by externalSearchKeyword.collectAsState()
             val downloadsRequest by externalDownloadsRequest.collectAsState()
+            val manualQuery by externalManualQuery.collectAsState()
             val preferencesReady by updatePreferences.initialized.collectAsState()
             val themePreferencesReady by themePreferences.initialized.collectAsState()
             if (preferencesReady && themePreferencesReady) {
@@ -92,6 +99,12 @@ class MainActivity : ComponentActivity(), KoinComponent {
                     },
                     externalOpenDownloads = downloadsRequest,
                     onExternalDownloadsConsumed = { externalDownloadsRequest.value = false },
+                    externalManualQuery = manualQuery,
+                    onExternalManualConsumed = { consumed ->
+                        if (externalManualQuery.value == consumed) {
+                            externalManualQuery.value = null
+                        }
+                    },
                 )
                 SideEffect { contentReady = true }
             }
@@ -112,6 +125,11 @@ class MainActivity : ComponentActivity(), KoinComponent {
         val keyword = intent.searchKeyword()
         if (keyword != null) {
             externalSearchKeyword.value = keyword
+            return
+        }
+        val manualQuery = intent.manualQueryRequest()
+        if (manualQuery != null) {
+            externalManualQuery.value = manualQuery
             return
         }
         externalDetailRequest.value = intent.detailRequest()
@@ -150,6 +168,19 @@ class MainActivity : ComponentActivity(), KoinComponent {
         permissions.unregisterNotifications(postNotificationsPermissionLauncher)
         super.onDestroy()
     }
+
+    // 系统分享文本（ACTION_SEND text/*）：抠出包名后落到「手动检查更新」页预填
+    private fun Intent?.manualQueryRequest(): String? {
+        if (this?.action != Intent.ACTION_SEND) return null
+        if (type?.startsWith("text/") != true) return null
+        val text = getStringExtra(Intent.EXTRA_TEXT)?.take(2000) ?: return null
+        MarketLinkParser.parseText(text)?.packageName?.takeIf(String::isNotBlank)?.let { return it }
+        return text.trim().takeIf(::isPkgLikeText)
+    }
+
+    private fun isPkgLikeText(value: String): Boolean =
+        value.length in 3..255 && value.any { it == '.' } &&
+            value.all { it.isLetterOrDigit() || it == '_' || it == '.' }
 
     private fun Intent?.detailRequest(): ExternalDetailRequest? {
         if (this?.action != Intent.ACTION_VIEW) return null

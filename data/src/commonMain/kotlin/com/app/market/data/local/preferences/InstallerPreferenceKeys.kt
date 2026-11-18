@@ -14,6 +14,11 @@ internal object InstallerPreferenceKeys {
     val DeletePackageAfterInstall = BooleanPreferenceKey(Namespace, "delete_package_after_install", default = true)
     val SaveToDownloads = BooleanPreferenceKey(Namespace, "save_to_downloads", default = false)
     val SaveToDownloadsMigrated = BooleanPreferenceKey(Namespace, "save_to_downloads_migrated")
+    /** 下载完成后另存安装包副本到指定文件夹（与「保存到 Download」相互独立）。 */
+    val ApkCopyEnabled = BooleanPreferenceKey(Namespace, "apk_copy_enabled", default = false)
+    /** 另存目标文件夹（绝对路径）；空值回退 Download/AppMarketPackages。 */
+    val ApkCopyDirectory = StringPreferenceKey(Namespace, "apk_copy_directory")
+    val PackageSaveDirectory = StringPreferenceKey(Namespace, "package_save_directory")
     val LegacyDeleteAfterInstall = BooleanPreferenceKey(Namespace, "delete_after_install")
     val UserActionNotRequired = BooleanPreferenceKey(Namespace, "user_action_not_required", default = false)
     val DeltaUpdate = BooleanPreferenceKey(Namespace, "delta_update", default = true)

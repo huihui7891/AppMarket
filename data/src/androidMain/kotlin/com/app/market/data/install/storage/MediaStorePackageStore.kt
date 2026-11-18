@@ -19,12 +19,14 @@ import java.io.OutputStream
 internal class MediaStorePackageStore(
     private val context: Context,
     private val index: SavedPackageIndex,
+    private val preferences: com.app.market.domain.repository.InstallerPreferencesRepository,
 ) {
     suspend fun createPending(request: InstallRequest): PendingSavedPackage = withContext(Dispatchers.IO) {
         val targets = mutableListOf<PendingArtifactTarget>()
         try {
+            val configuredDir = preferences.packageSaveDirectory()
             request.artifacts.forEachIndexed { artifactIndex, artifact ->
-                targets += createTarget(request, artifactIndex, artifact.name)
+                targets += createTarget(request, artifactIndex, artifact.name, configuredDir)
             }
             PendingSavedPackage(request, targets, context, index)
         } catch (error: Throwable) {
@@ -169,10 +171,17 @@ internal class MediaStorePackageStore(
         }
     }
 
-    private fun createTarget(request: InstallRequest, index: Int, sessionName: String): PendingArtifactTarget {
+    private fun createTarget(
+        request: InstallRequest,
+        index: Int,
+        sessionName: String,
+        configuredDir: String,
+    ): PendingArtifactTarget {
         val fileName = displayFileName(request, index, sessionName)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val relativePath = buildRelativePath(request)
+        val subPath = buildSubPath(request)
+        val relBase = mediaRelativePath(configuredDir)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relBase != null) {
+            val relativePath = if (subPath.isEmpty()) relBase else "$relBase/$subPath"
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                 put(MediaStore.Downloads.MIME_TYPE, APK_MIME)
@@ -183,29 +192,36 @@ internal class MediaStorePackageStore(
                 ?: error("Unable to create download entry")
             PendingArtifactTarget(uri, fileName)
         } else {
-            val base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                ?: error("External downloads directory is unavailable")
-            val directory = File(base, buildLegacySubdirectory(request)).apply { mkdirs() }
+            // 配置目录在公共下载域之外（或 Android 10 以下）：直接写文件到该目录
+            val base = File(configuredDir)
+            val directory = (if (subPath.isEmpty()) base else File(base, subPath)).apply { mkdirs() }
             val file = uniqueFile(directory, fileName)
             PendingArtifactTarget(Uri.fromFile(file), file.name)
         }
     }
-
+    /** 配置路径映射为 MediaStore 相对路径（须在公共下载根之下）；域外返回 null，由 File 分支落位。 */
+    private fun mediaRelativePath(configuredDir: String): String? {
+        val norm = configuredDir.trim().trimEnd('/')
+        if (norm.isEmpty()) return "${Environment.DIRECTORY_DOWNLOADS}/AppMarket"
+        val downloadRoot = Environment
+            .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            .absolutePath.trimEnd('/')
+        return when {
+            norm == downloadRoot -> Environment.DIRECTORY_DOWNLOADS
+            norm.startsWith("$downloadRoot/") ->
+                "${Environment.DIRECTORY_DOWNLOADS}${norm.removePrefix(downloadRoot)}"
+            else -> null
+        }
+    }
+    /** split 包按包名-版本号分目录，单包直接放根目录。 */
+    private fun buildSubPath(request: InstallRequest): String =
+        if (request.artifacts.size == 1) ""
+        else sanitizeFileName("${request.packageName}-${request.versionCode}")
     private fun displayFileName(request: InstallRequest, index: Int, sessionName: String): String {
         if (request.artifacts.size > 1) return sanitizeFileName(sessionName).ensureApkSuffix()
         val version = request.versionName.ifBlank { request.versionCode.toString() }
         return sanitizeFileName("${request.displayName}-$version").ensureApkSuffix()
     }
-
-    private fun buildRelativePath(request: InstallRequest): String {
-        val root = "${Environment.DIRECTORY_DOWNLOADS}/AppMarket"
-        if (request.artifacts.size == 1) return root
-        return "$root/${sanitizeFileName("${request.packageName}-${request.versionCode}")}"
-    }
-
-    private fun buildLegacySubdirectory(request: InstallRequest): String =
-        if (request.artifacts.size == 1) "AppMarket"
-        else "AppMarket/${sanitizeFileName("${request.packageName}-${request.versionCode}")}"
 
     private fun uniqueFile(directory: File, requestedName: String): File {
         val base = requestedName.removeSuffix(".apk")

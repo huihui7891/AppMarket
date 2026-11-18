@@ -14,6 +14,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
@@ -102,6 +105,7 @@ fun UpdateSourcePriorityPicker(
     onCommit: (List<AppSource>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     val localOrder = remember(show) { mutableStateListOf<AppSource>().apply { addAll(order) } }
     var draggingSource by remember(show) { mutableStateOf<AppSource?>(null) }
     var dragOffset by remember(show) { mutableFloatStateOf(0f) }
@@ -125,6 +129,7 @@ fun UpdateSourcePriorityPicker(
     }
 
     fun startDrag(source: AppSource) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         draggingSource = source
         dragOffset = 0f
     }
@@ -213,6 +218,106 @@ fun UpdateSourcePriorityPicker(
                                 fontWeight = FontWeight.Medium,
                                 color = colors.summaryColor,
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+/**
+ * 更新来源多选面板。
+ *
+ * 与 [UpdateSourcePriorityPicker] 共用同一套玻璃弹层外壳与行样式，
+ * 只是尾部的拖动柄换成勾选标记：点一行即切换该来源是否参与更新检查，关闭面板时提交。
+ */
+@Composable
+fun UpdateSourceSelectionPicker(
+    show: Boolean,
+    options: List<AppSource>,
+    selected: Set<AppSource>,
+    anchorBounds: Rect,
+    onCommit: (Set<AppSource>) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val localSelected = remember(show) { mutableStateListOf<AppSource>().apply { addAll(selected) } }
+    GlassWindowListPopup(
+        show = show,
+        anchorBounds = anchorBounds,
+        onDismissRequest = {
+            // 至少保留一个来源，否则更新检查没有可跑的源
+            onCommit(localSelected.toSet().ifEmpty { selected })
+            onDismissRequest()
+        },
+    ) {
+        ListPopupColumn {
+            options.forEach { source ->
+                key(source) {
+                    val checked = source in localSelected
+                    val colors = DropdownDefaults.dropdownColors()
+                    val topPadding =
+                        if (source == options.first()) DropdownDefaults.FirstLastVerticalPadding
+                        else DropdownDefaults.MiddleVerticalPadding
+                    val bottomPadding =
+                        if (source == options.last()) DropdownDefaults.FirstLastVerticalPadding
+                        else DropdownDefaults.MiddleVerticalPadding
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                if (checked) localSelected.remove(source) else localSelected.add(source)
+                            }
+                            .drawBehind { drawRect(colors.containerColor) }
+                            .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
+                            .padding(top = topPadding, bottom = bottomPadding),
+                    ) {
+                        Row(
+                            modifier = Modifier.widthIn(max = DropdownDefaults.MaxItemTextWidth),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start,
+                        ) {
+                            // 字号/字重与原生下拉项一致（DropdownImpl 用 headline1 + Medium），
+                            // 选中项文字取主题色，和系统下拉的选中态完全一样
+                            Text(
+                                text = appSourceLabel(source),
+                                fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                                fontWeight = FontWeight.Medium,
+                                color = if (checked) MiuixTheme.colorScheme.primary else colors.contentColor,
+                            )
+                        }
+                        // 尾部勾选槽位与 DropdownImpl 的 Check 图标同规格：
+                        // 用主题色画勾（两条圆头线），避免「✓」字体在不同机型上大小/基线乱跳
+                        Box(
+                            modifier = Modifier
+                                .padding(start = DropdownDefaults.CheckIconStartPadding)
+                                .size(DropdownDefaults.CheckIconSize),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (checked) {
+                                val checkColor = MiuixTheme.colorScheme.primary
+                                androidx.compose.foundation.Canvas(Modifier.size(DropdownDefaults.CheckIconSize)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val stroke = w * 0.11f
+                                    val path = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(w * 0.20f, h * 0.52f)
+                                        lineTo(w * 0.42f, h * 0.74f)
+                                        lineTo(w * 0.80f, h * 0.28f)
+                                    }
+                                    drawPath(
+                                        path = path,
+                                        color = checkColor,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = stroke,
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package com.app.market.di
 
+import com.app.market.data.remote.fdroid.FdroidIndexCache
+import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
 import com.app.market.data.download.PlatformDownloadDataSource
 import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.PreferencesDataSourceImpl
@@ -60,4 +62,6 @@ internal actual val platformDataModule: Module = module {
     singleOf(::DesktopInstallRepositoryImpl) { bind<InstallRepository>() }
     single { DesktopPackageDownloader(get()) }
     singleOf(::DesktopDownloadDataSource) { bind<PlatformDownloadDataSource>() }
+    single<FdroidIndexCache> { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid"), get(), get()) }
+
 }

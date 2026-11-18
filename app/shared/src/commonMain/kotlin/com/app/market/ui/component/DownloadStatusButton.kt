@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.app.market.domain.model.download.DownloadPhase
+import com.app.market.domain.model.market.AppSource
+import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -106,12 +108,19 @@ fun DownloadStatusButton(
                         )
                     }
                 }
-                AppAsyncImage(
-                    url = active.icon,
+                // 与下载管理页同一套图标规则：自更新/LSPosed 模块没有可用网络图标，
+                // 统一换成内置图标（用户看到的就是下载管理里那个缩略图）
+                AppIcon(
+                    url = when {
+                        active.appId == SELF_UPDATE_APP_ID || active.icon.isBlank() -> SelfAppIconMarker
+                        active.source == AppSource.LSPOSED -> LsposedModuleIconMarker
+                        else -> active.icon
+                    },
                     contentDescription = active.displayName,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape),
+                    size = 20.dp,
+                    modifier = Modifier.size(20.dp),
+                    // 套在圆形进度环里，缩略图按正圆裁剪
+                    circular = true,
                 )
             }
         }

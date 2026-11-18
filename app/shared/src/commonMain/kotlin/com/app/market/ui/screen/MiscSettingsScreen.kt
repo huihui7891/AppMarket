@@ -16,6 +16,7 @@ import com.app.market.resources.clipboard_link_detect_summary
 import com.app.market.resources.strip_name_subtitle
 import com.app.market.resources.strip_name_subtitle_summary
 import com.app.market.ui.component.MarketScaffold
+import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
@@ -36,6 +37,10 @@ fun MiscSettingsScreen(
     val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
     val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
     val logEnabled by updatesViewModel.logEnabled.collectAsStateWithLifecycle()
+    val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
+    // 日志限制档位：字节数 → 显示文案（0 = 不限制）
+    val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
+    val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", "不限制")
 
     MarketScaffold(title = "杂项", onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
         LazyColumn(
@@ -71,6 +76,14 @@ fun MiscSettingsScreen(
                         summary = "关闭后不再生成日志，也不在 Download 目录创建文件",
                         checked = logEnabled,
                         onCheckedChange = updatesViewModel::setLogEnabled,
+                    )
+                    AppSpinnerPreference(
+                        items = logLimitLabels,
+                        selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
+                        title = "日志限制",
+                        summary = "超过上限时截断旧日志，只保留最新内容",
+                        onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
+                        enabled = logEnabled,
                     )
                 }
             }

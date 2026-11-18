@@ -225,9 +225,6 @@ private class SearchPreferences : UpdatePreferencesRepository {
     override val removeSearchAds = MutableStateFlow(false)
     override val filterQuickGames = MutableStateFlow(false)
     override val filterReservationApps = MutableStateFlow(false)
-    override val showAppComments = MutableStateFlow(false)
-    override val showSameDeveloper = MutableStateFlow(false)
-    override val showPromotions = MutableStateFlow(false)
     override val stripAppNameSubtitle = MutableStateFlow(false)
     override val detectClipboardLinks = MutableStateFlow(false)
     override val homePage = MutableStateFlow(HomePage.SEARCH)
@@ -237,7 +234,7 @@ private class SearchPreferences : UpdatePreferencesRepository {
     override val categorySource = MutableStateFlow(AppSource.XIAOMI)
     override val appCategorySource = MutableStateFlow(AppSource.XIAOMI)
     override val gameCategorySource = MutableStateFlow(AppSource.XIAOMI)
-    override val updateSource = MutableStateFlow<AppSource?>(AppSource.HONOR)
+    override val updateSources = MutableStateFlow(setOf(AppSource.HONOR))
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
     override val onceIgnores: StateFlow<List<IgnoredUpdate>> = MutableStateFlow(emptyList())
 
@@ -257,17 +254,8 @@ private class SearchPreferences : UpdatePreferencesRepository {
         filterReservationApps.value = value
     }
 
-    override suspend fun setShowAppComments(value: Boolean) {
-        showAppComments.value = value
-    }
 
-    override suspend fun setShowSameDeveloper(value: Boolean) {
-        showSameDeveloper.value = value
-    }
 
-    override suspend fun setShowPromotions(value: Boolean) {
-        showPromotions.value = value
-    }
 
     override suspend fun setDetectClipboardLinks(value: Boolean) {
         detectClipboardLinks.value = value
@@ -307,8 +295,8 @@ private class SearchPreferences : UpdatePreferencesRepository {
         todaySource.value = value
     }
 
-    override suspend fun setUpdateSource(value: AppSource?) {
-        updateSource.value = value
+    override suspend fun setUpdateSources(value: Set<AppSource>) {
+        updateSources.value = value
     }
 
     override fun isIgnored(app: MarketAppInfo) = false

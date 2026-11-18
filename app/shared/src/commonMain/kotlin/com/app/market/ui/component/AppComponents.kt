@@ -7,6 +7,8 @@ import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.appSourceLabelBackground
 import com.app.market.ui.util.appSourceLabelBrush
 import com.app.market.ui.util.toPlainStoreText
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -205,11 +207,20 @@ fun AppIcon(
     contentDescription: String?,
     size: Dp,
     modifier: Modifier = Modifier,
+    /** 顶栏下载入口用：图标放在圆形进度环里，按正圆裁剪（默认仍是 squircle 应用图标样式） */
+    circular: Boolean = false,
 ) {
-    val iconModifier = modifier
-        .size(size)
-        .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
-        .squircleClip(size * 0.25f)
+    val iconModifier = if (circular) {
+        modifier
+            .size(size)
+            .border(0.2.dp, Color.Gray, CircleShape)
+            .clip(CircleShape)
+    } else {
+        modifier
+            .size(size)
+            .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
+            .squircleClip(size * 0.25f)
+    }
     if (url.isBlank()) {
         // 无网络图标（如 AppMarket 自更新行）：用本地启动图标兜底，避免空白
         Image(
@@ -317,7 +328,7 @@ fun RelatedAppsCard(
 @Composable
 fun RelatedAppRow(
     app: MarketAppInfo,
-    title: String = app.displayName,
+    title: String? = null,
     summary: String,
     onOpenApp: () -> Unit,
     action: @Composable () -> Unit,
@@ -331,7 +342,7 @@ fun RelatedAppRow(
     ) {
         AppIcon(
             url = app.icon,
-            contentDescription = appDisplayName(app.displayName, app.source),
+            contentDescription = appDisplayName(app),
             size = 48.dp,
         )
         Spacer(Modifier.width(8.dp))
@@ -342,7 +353,7 @@ fun RelatedAppRow(
                     .fillMaxWidth(),
             ) {
                 Text(
-                    text = appDisplayName(title, app.source),
+                    text = title?.let { appDisplayName(it, app.source) } ?: appDisplayName(app),
                     color = MiuixTheme.colorScheme.onSurface,
                     style = MiuixTheme.textStyles.headline1,
                     fontWeight = FontWeight.Medium,
@@ -374,6 +385,16 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 
 private const val CollapsedChangeLogMaxLines = 1
 
+private fun formatRepoStars(value: Long): String = when {
+    value >= 100_000 -> "${value / 1000}k"
+    value >= 1000 -> {
+        val tenth = value / 100
+        val text = if (tenth % 10 == 0L) "${tenth / 10}" else "${tenth / 10}.${tenth % 10}"
+        "${text}k"
+    }
+    else -> value.toString()
+}
+
 @Composable
 private fun LsposedModuleRow(
     app: MarketAppInfo,
@@ -391,7 +412,7 @@ private fun LsposedModuleRow(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = app.displayName,
+                text = appDisplayName(app),
                 style = MiuixTheme.textStyles.headline1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -478,7 +499,6 @@ fun AppRow(
     initialChangeLogExpanded: Boolean = false,
     grouped: Boolean = false,
 ) {
-    // LSPosed 是「模块仓库」，卡片信息跟应用商店不一样：
     // 标题 / 包名 / 简介 / 星标数 / 是否可更新 / 更新时间（对齐 LSPosed Manager 的仓库列表）
     if (app.source == AppSource.LSPOSED) {
         LsposedModuleRow(
@@ -537,7 +557,7 @@ fun AppRow(
             ) {
                 AppIcon(
                     url = app.icon,
-                    contentDescription = appDisplayName(app.displayName, app.source),
+                    contentDescription = appDisplayName(app),
                     size = if (grouped) 48.dp else 52 * spSize,
                     modifier = Modifier
                         .padding(start = if (grouped) 0.dp else 3 * spSize),
@@ -545,7 +565,11 @@ fun AppRow(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            appDisplayName(app.displayName, app.source),
+                            if (app.source == AppSource.GITHUB) {
+                                "${app.publisherName}/${app.displayName}"
+                            } else {
+                                appDisplayName(app)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MiuixTheme.textStyles.headline1,
@@ -587,6 +611,45 @@ fun AppRow(
                             onOpenDetail = onOpenDetail,
                             onLongPress = onRowLongPress,
                         )
+                    } else if (app.source == AppSource.GITHUB) {
+                        Text(
+                            app.summaryText.ifBlank { app.packageName },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = MiuixIcons.Favorites,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = formatRepoStars(app.downloadCount),
+                                maxLines = 1,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            if (app.releaseTimeText.isNotBlank()) {
+                                Spacer(Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = MiuixIcons.Recent,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = app.releaseTimeText,
+                                    maxLines = 1,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
                     } else {
                         Text(
                             app.publisherName.ifBlank { app.packageName },
@@ -869,7 +932,11 @@ private fun ChangeLogActionText(
 private fun appVersionSizeText(app: MarketAppInfo) = buildAnnotatedString {
     val fullSize = formatSize(app.apkSize)
     val deltaSize = formatSize(app.deltaSize)
-    if (fullSize.isBlank()) return@buildAnnotatedString
+    // 体积缺失时也要把版本号亮出来（Google 网页通道的体积可能没补上）
+    if (fullSize.isBlank()) {
+        if (app.versionName.isNotBlank()) append(app.versionName)
+        return@buildAnnotatedString
+    }
     if (app.versionName.isNotBlank()) {
         append(app.versionName)
         append("  ")

@@ -57,6 +57,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -123,7 +124,6 @@ fun AppButton(
         AppButtonText(text)
     }
 }
-
 @Composable
 fun AppButton(
     onClick: () -> Unit,
@@ -160,6 +160,7 @@ fun AppTextButton(
     minHeight: Dp = ButtonDefaults.MinHeight,
     colors: TextButtonColors = ButtonDefaults.textButtonColors(),
     insideMargin: PaddingValues = ButtonDefaults.InsideMargin,
+    textStyle: TextStyle? = null,
 ) {
     val mappedColors = remember(colors) {
         ButtonColors(
@@ -179,7 +180,7 @@ fun AppTextButton(
         colors = mappedColors,
         insideMargin = insideMargin,
     ) {
-        AppButtonText(text)
+        AppButtonText(text, textStyle = textStyle)
     }
 }
 
@@ -193,8 +194,9 @@ fun AppButtonText(
     autoSize: Boolean = true,
     // 百分比这类文本宁可溢出也不压成「96…」，所以允许调用方改成 Visible
     overflow: TextOverflow = TextOverflow.Ellipsis,
+    textStyle: TextStyle? = null,
 ) {
-    val style = MiuixTheme.textStyles.body2
+    val style = textStyle ?: MiuixTheme.textStyles.body2
     val maxFontSize = style.fontSize.takeUnless { it == TextUnit.Unspecified } ?: 14.sp
     val minFontSize = if (maxFontSize.value < AppButtonMinFontSize.value) maxFontSize else AppButtonMinFontSize
     Text(
@@ -339,7 +341,11 @@ fun AppActionButton(
         val downloads = koinInject<DownloadRepository>()
         var removeConfirmVisible by remember { mutableStateOf(false) }
         val percent = downloadState.progress
-        Box(modifier = modifier) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             var progressButtonWidthPx by remember { mutableIntStateOf(0) }
             var buttonHeightPx by remember { mutableIntStateOf(0) }
             Row(
@@ -395,27 +401,19 @@ fun AppActionButton(
                         insideMargin = insideMargin,
                     )
                 }
-            // 速度文本走最顶层 Popup：绘制在所有内容之上，谁也盖不住；
-            // 位置仍是按钮右下角正下方，不参与布局、按钮不偏移
+            // 速度只画一处：按钮正下方，跟着按钮宽度居中，不再用 Popup（Popup 锚点算错时会飘到屏幕中间）
             if (downloadState.phase == DownloadPhase.DOWNLOADING) {
-                Popup(
-                    popupPositionProvider = remember { SpeedBelowAnchorProvider() },
-                    properties = PopupProperties(focusable = false),
-                ) {
-                    Text(
-                        text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .width(with(LocalDensity.current) { progressButtonWidthPx.toDp() }),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
+                    modifier = Modifier.widthIn(min = ProgressButtonWidth),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         WindowDialog(

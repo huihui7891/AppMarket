@@ -21,6 +21,10 @@ private const val DEFAULT_CONCURRENT_DOWNLOADS = 3
 data class InstallerSettingsUiState(
     val mode: InstallerMode = InstallerMode.STANDARD,
     val saveToDownloads: Boolean = false,
+    /** 另存应用安装包到指定文件夹（独立于「保存到 Download」）。 */
+    val apkCopyEnabled: Boolean = false,
+    val apkCopyDirectory: String = "",
+    val packageSaveDirectory: String = "/storage/emulated/0/Download/AppMarket/",
     val userActionNotRequiredConfigurable: Boolean = false,
     val userActionNotRequiredEnabled: Boolean = false,
     val deltaUpdateSupported: Boolean = false,
@@ -54,7 +58,7 @@ data class InstallerSettingsUiState(
 class InstallerSettingsViewModel(
     private val controller: InstallerPreferencesRepository,
     private val discovery: InstallerDiscoveryRepository,
-    platform: UiPlatform,
+    private val platform: UiPlatform,
 ) : ViewModel() {
 
     private val installationSupported = platform.packageInstallationSupported
@@ -105,6 +109,9 @@ class InstallerSettingsViewModel(
         _uiState.value = InstallerSettingsUiState(
             mode = mode,
             saveToDownloads = controller.saveToDownloads(),
+            apkCopyEnabled = controller.apkCopyEnabled(),
+            apkCopyDirectory = controller.apkCopyDirectory(),
+            packageSaveDirectory = controller.packageSaveDirectory(),
             userActionNotRequiredConfigurable = controller.userActionNotRequiredConfigurable(),
             userActionNotRequiredEnabled = controller.userActionNotRequiredEnabled(),
             deltaUpdateSupported = controller.deltaUpdateSupported(),
@@ -207,6 +214,26 @@ class InstallerSettingsViewModel(
     fun setSaveToDownloads(enabled: Boolean) {
         _uiState.update { it.copy(saveToDownloads = enabled) }
         viewModelScope.launch { controller.setSaveToDownloads(enabled) }
+    }
+    fun setApkCopyEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(apkCopyEnabled = enabled) }
+        viewModelScope.launch { controller.setApkCopyEnabled(enabled) }
+    }
+    fun setApkCopyDirectory(value: String) {
+        _uiState.update { it.copy(apkCopyDirectory = value) }
+        viewModelScope.launch { controller.setApkCopyDirectory(value) }
+    }
+    fun setPackageSaveDirectory(value: String) {
+        _uiState.update { it.copy(packageSaveDirectory = value) }
+        // 日志跟随安装包路径（应用启动时按此配置落位）
+        viewModelScope.launch { controller.setPackageSaveDirectory(value) }
+    }
+    /** 📂：弹系统文件管理选目录，回填到安装包保存路径。 */
+    fun pickSaveDirectory() {
+        viewModelScope.launch {
+            val path = platform.pickDirectoryPath() ?: return@launch
+            setPackageSaveDirectory(if (path.endsWith("/")) path else "$path/")
+        }
     }
 
     fun setUserActionNotRequiredEnabled(enabled: Boolean) {

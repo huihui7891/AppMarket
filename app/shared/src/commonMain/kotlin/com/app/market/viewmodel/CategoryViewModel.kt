@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 data class CategoryUiState(
     val items: List<SearchResultItem> = emptyList(),
     val loading: Boolean = false,
+    val refreshingByPull: Boolean = false,
     val loadingMore: Boolean = false,
     val hasMore: Boolean = true,
     val errorMessage: String = "",
@@ -48,6 +49,8 @@ data class CategorySelection(
     /** 来源动态提供的大类 id（OPPO）；选项加载完成前为 null，之后默认选第一项。 */
     val appOption: String? = null,
     val gameOption: String? = null,
+    /** Google Play 榜单类型（AuroraStore 引擎四选一：免费/付费/畅销/飙升）。 */
+    val chart: com.app.market.domain.model.market.ChartKind = com.app.market.domain.model.market.ChartKind.FREE,
 )
 
 /** 分区列表的加载键：应用按子分类、游戏按榜单（TapTap）/ 细分类（小米）/ 动态大类（OPPO）各自独立翻页与缓存。 */
@@ -59,6 +62,8 @@ data class CategoryKey(
     val option: String?,
     /** 来源也进 key：否则切来源会直接命中上一个来源的缓存，看起来像「切了没反应」。 */
     val source: AppSource? = null,
+    /** Google Play 榜单类型也进 key：四种榜单各自独立缓存与翻页。 */
+    val chart: com.app.market.domain.model.market.ChartKind = com.app.market.domain.model.market.ChartKind.FREE,
 )
 
 private fun sectionKey(
@@ -66,9 +71,9 @@ private fun sectionKey(
     selection: CategorySelection,
     source: AppSource,
 ): CategoryKey = when (category) {
-    AppCategory.APPS -> CategoryKey(category, selection.appSubCategory, null, null, selection.appOption, source)
+    AppCategory.APPS -> CategoryKey(category, selection.appSubCategory, null, null, selection.appOption, source, selection.chart)
     AppCategory.GAMES ->
-        CategoryKey(category, null, selection.gameRanking, selection.gameSubCategory, selection.gameOption, source)
+        CategoryKey(category, null, selection.gameRanking, selection.gameSubCategory, selection.gameOption, source, selection.chart)
 }
 
 /** 取指定分区状态，尚未加载时为空状态。 */
@@ -106,6 +111,7 @@ class CategoryViewModel(
     private val sections = MutableStateFlow<Map<CategoryKey, CategoryUiState>>(emptyMap())
     val sectionStates: StateFlow<Map<CategoryKey, CategoryUiState>> = sections.asStateFlow()
     private val nextPage = mutableMapOf<CategoryKey, Int>()
+    private val refreshedCacheKeys = mutableSetOf<String>()
     private val jobs = mutableMapOf<CategoryKey, Job>()
     private var activeSource = prefs.categorySource.value
     /** 各分区当前生效的来源，用于判断来源是否真的变化。 */
@@ -118,11 +124,21 @@ class CategoryViewModel(
     private fun activeSource(category: AppCategory): AppSource =
         activeSources[category] ?: prefs.appCategorySource.value
     private var generation = 0L
+    private var activeGoogleEngine = prefs.googlePlayEngine.value
     private val pendingDownloads = mutableSetOf<String>()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
 
     init {
+        viewModelScope.launch {
+            prefs.googlePlayEngine.collectLatest { engine ->
+                if (engine != activeGoogleEngine) {
+                    activeGoogleEngine = engine
+                    if (activeSource(AppCategory.APPS) == AppSource.GOOGLE) invalidate(AppCategory.APPS)
+                    if (activeSource(AppCategory.GAMES) == AppSource.GOOGLE) invalidate(AppCategory.GAMES)
+                }
+            }
+        }
         viewModelScope.launch {
             // 应用页来源变化：只作废应用分区，游戏分区不受影响（两页来源已解耦）
             prefs.appCategorySource.collectLatest { source ->
@@ -141,12 +157,16 @@ class CategoryViewModel(
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
+                // 安装/卸载事件补丁：事件缺版本号时回查一次，避免「只显示未安装」的过滤依据过期
+                val code = change.installedVersionCode
+                    ?: runCatching { packages.installedVersionCodes(listOf(change.packageName))[change.packageName] }
+                        .getOrNull()
+                    ?: 0L
                 sections.update { all ->
                     all.mapValues { (_, state) ->
                         state.copy(items = state.items.map { item ->
                             if (item.app.packageName != change.packageName) item
                             else {
-                                val code = change.installedVersionCode ?: 0L
                                 val app = item.app.copy(
                                     installedVersionCode = code,
                                     installedVersionName = change.installedVersionName,
@@ -165,6 +185,7 @@ class CategoryViewModel(
         generation++
         val keys = sections.value.keys.filter { it.category == valueOf }
         keys.forEach { key ->
+            if (nextPage[key] == null) refreshedCacheKeys.remove(cacheKey(key))
             jobs[key]?.cancel()
             jobs.remove(key)
             nextPage.remove(key)
@@ -181,6 +202,10 @@ class CategoryViewModel(
     fun selectGameRanking(value: GameRanking) = _selection.update { it.copy(gameRanking = value) }
     fun selectGameSubCategory(value: GameSubCategory) = _selection.update { it.copy(gameSubCategory = value) }
     fun selectSubCategory(value: AppSubCategory) = _selection.update { it.copy(appSubCategory = value) }
+    /** Google Play 榜单类型（AuroraStore 引擎）：免费/付费/畅销/飙升。 */
+    fun selectChart(value: com.app.market.domain.model.market.ChartKind) = _selection.update { it.copy(chart = value) }
+    /** 「Google Play 来源设置」引擎（aurorastore 时榜单走 Aurora 方案）。 */
+    val googlePlayEngine: StateFlow<String> = prefs.googlePlayEngine
 
     /** 页面下拉直接切来源：写回偏好，init 里的 collect 会作废该分区缓存并触发重新加载。 */
     fun setSource(category: AppCategory, source: AppSource) {
@@ -198,7 +223,9 @@ class CategoryViewModel(
 
     /** 该来源提供动态选项（目前仅 OPPO）而本分区还没加载过选项。 */
     private fun needsOptions(category: AppCategory) =
-        activeSource(category) == AppSource.OPPO && _options.value[category] == null
+        (activeSource(category) == AppSource.OPPO ||
+            (activeSource(category) == AppSource.GOOGLE && prefs.googlePlayEngine.value != "aurorastore")) &&
+            _options.value[category] == null
 
     /** 先取选项并默认选第一项；选择变化会让界面重新调用 [ensureLoaded] 继续加载列表。 */
     private fun loadOptions(category: AppCategory) {
@@ -241,7 +268,12 @@ class CategoryViewModel(
 
     /** 失败重试与下拉刷新共用：重载第一页，成功前保留现有列表。 */
     fun refresh(category: AppCategory) {
-        if (needsOptions(category)) loadOptions(category) else load(keyOf(category), replace = true)
+        if (needsOptions(category)) loadOptions(category) else load(keyOf(category), replace = true, restoreCache = false)
+    }
+
+    fun refreshFromPull(category: AppCategory) {
+        if (needsOptions(category)) loadOptions(category)
+        else load(keyOf(category), replace = true, restoreCache = false, fromPull = true)
     }
 
     fun loadMore(category: AppCategory) {
@@ -251,14 +283,37 @@ class CategoryViewModel(
         load(key, replace = false)
     }
 
-    private fun load(key: CategoryKey, replace: Boolean) {
+    private fun cacheKey(key: CategoryKey): String = listOf(
+        "category", key.source?.token.orEmpty(), key.category.name, key.subCategory?.name.orEmpty(),
+        key.ranking?.name.orEmpty(), key.gameSubCategory?.name.orEmpty(),
+        key.option?.substringBefore(":S:").orEmpty(), key.chart.name,
+        if (key.source == AppSource.GOOGLE) prefs.googlePlayEngine.value else "",
+    ).joinToString("_")
+
+    private fun load(key: CategoryKey, replace: Boolean, restoreCache: Boolean = true, fromPull: Boolean = false) {
         if (jobs[key]?.isActive == true) return
+        val storedKey = cacheKey(key)
         val source = activeSource(key.category)
         val gen = generation
-        if (replace) nextPage[key] = 0
-        val page = nextPage[key] ?: 0
-        update(key) { it.copy(loading = replace, loadingMore = !replace, errorMessage = "") }
+        val page = if (replace) 0 else nextPage[key] ?: 0
+        update(key) { it.copy(loading = replace, refreshingByPull = fromPull, loadingMore = !replace, errorMessage = "") }
         jobs[key] = viewModelScope.launch {
+            if (restoreCache && replace && sections.value[key]?.items.isNullOrEmpty()) {
+                val cached = runCatchingCancellable { prefs.readPageCache(storedKey) }.getOrNull()
+                    ?.let(PageCacheCodec::decodeCategory)
+                if (gen != generation) return@launch
+                if (cached != null) {
+                    val restored = resolveItems(cached.first)
+                    if (gen != generation) return@launch
+                    nextPage[key] = cached.third
+                    update(key) { it.copy(items = restored, loading = true, hasMore = cached.second) }
+                    if (!refreshedCacheKeys.add(storedKey)) {
+                        update(key) { it.copy(loading = false) }
+                        return@launch
+                    }
+                }
+            }
+            if (replace) refreshedCacheKeys.add(storedKey)
             val result = runCatchingCancellable {
                 sources.categoryApps(
                     source = source,
@@ -268,6 +323,7 @@ class CategoryViewModel(
                     gameSubCategory = key.gameSubCategory ?: GameSubCategory.ALL,
                     optionId = key.option,
                     page = page,
+                    chart = key.chart,
                 )
             }
             if (gen != generation) return@launch
@@ -276,6 +332,7 @@ class CategoryViewModel(
                 update(key) {
                     it.copy(
                         loading = false,
+                        refreshingByPull = false,
                         loadingMore = false,
                         errorMessage = result.exceptionOrNull()?.message ?: "Load failed",
                     )
@@ -291,10 +348,15 @@ class CategoryViewModel(
                 it.copy(
                     items = existing + incoming,
                     loading = false,
+                    refreshingByPull = false,
                     loadingMore = false,
                     hasMore = fetched.hasMore && fetched.items.isNotEmpty(),
                     epoch = if (replace) it.epoch + 1 else it.epoch,
                 )
+            }
+            val snapshot = sections.value[key]
+            if (snapshot != null) runCatchingCancellable {
+                prefs.writePageCache(storedKey, PageCacheCodec.encodeCategory(snapshot.items.map { it.app }, snapshot.hasMore, page + 1))
             }
         }
     }

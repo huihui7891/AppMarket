@@ -202,7 +202,7 @@ fun UpdateHistoryScreen(
 
     detailEntry?.let { entry ->
         HistoryDetailDialog(
-            title = appDisplayName(entry.displayName, entry.source),
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
                 "版本变化" to if (entry.previousVersionName.isEmpty()) {
@@ -253,7 +253,7 @@ private fun HistoryRow(
             entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
             else -> entry.icon
         },
-            title = appDisplayName(entry.displayName, entry.source),
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             subtitle = if (entry.previousVersionName.isEmpty()) {
                 stringResource(Res.string.update_history_first_install, entry.versionName)
             } else {

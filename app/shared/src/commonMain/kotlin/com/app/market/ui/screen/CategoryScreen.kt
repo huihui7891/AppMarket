@@ -63,6 +63,9 @@ import com.app.market.domain.model.market.GameRanking
 import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.resources.Res
+import com.app.market.resources.ranking_paid
+import com.app.market.resources.ranking_grossing
+import com.app.market.resources.ranking_movers
 import com.app.market.resources.pull_refresh_done
 import com.app.market.resources.pull_refresh_pull
 import com.app.market.resources.pull_refresh_refreshing
@@ -157,10 +160,13 @@ fun CategoryTab(
     val sections by viewModel.sectionStates.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
+    val googlePlayEngine by viewModel.googlePlayEngine.collectAsStateWithLifecycle()
     val appCategorySource by viewModel.appCategorySource.collectAsStateWithLifecycle()
     val gameCategorySource by viewModel.gameCategorySource.collectAsStateWithLifecycle()
     /** 本页使用的来源，下拉的选中项以此为准。 */
     val pageSource = if (category == AppCategory.GAMES) gameCategorySource else appCategorySource
+    /** Google Play 走 AuroraStore 引擎：榜单用 Aurora 方案（四种榜单 × 应用/游戏）。 */
+    val auroraCharts = pageSource == AppSource.GOOGLE && googlePlayEngine == "aurorastore"
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
     // 切来源后旧来源的列表不能继续显示（key 里带 source，取不到就是空状态 → 走加载动画）
     val state = sections.of(category, selection, pageSource)
@@ -187,12 +193,12 @@ fun CategoryTab(
     }
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
-    val dynamicOptions = pageSource == AppSource.OPPO
+    val dynamicOptions = pageSource == AppSource.OPPO || (pageSource == AppSource.GOOGLE && !auroraCharts)
     val waitingForOptions = dynamicOptions && options[category] == null
     val optionList = options[category].orEmpty()
 
     // 切到本页（或切换子分类 / 榜单 / 来源）时才发起首屏请求，避免未访问的页签空耗网络
-    LaunchedEffect(category, selection, isCurrentPage, pageSource) {
+    LaunchedEffect(category, selection, isCurrentPage, pageSource, googlePlayEngine) {
         if (isCurrentPage) viewModel.ensureLoaded(category)
     }
     LaunchedEffect(listState, category, selection) {
@@ -253,15 +259,10 @@ fun CategoryTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (showCategoryToggle && onSelectCategory != null) {
-                    if (pageSource == AppSource.GOOGLE) {
-                        // Play 网页只给一份 Top 免费榜（游戏/应用不分开），两个页签没有意义
-                        RankingSingleTab(label = stringResource(Res.string.ranking_free))
-                    } else {
-                        RankingCategoryToggle(
-                            selected = category,
-                            onSelect = onSelectCategory,
-                        )
-                    }
+                    RankingCategoryToggle(
+                        selected = category,
+                        onSelect = onSelectCategory,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(Res.string.only_uninstalled),
@@ -280,7 +281,22 @@ fun CategoryTab(
             }
             // 子分类/榜单 chips 固定在页签下方：原来放在 LazyColumn 里，
             // 切页签时整块被 Crossfade 重建，视觉上就是「标签闪一下」。
-            if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
+            if (auroraCharts) {
+                // Aurora 榜单：四种榜单类型（免费/付费/畅销/飙升），应用/游戏由页签区分
+                SelectionChips(
+                    items = com.app.market.domain.model.market.ChartKind.entries,
+                    selected = selection.chart,
+                    label = {
+                        when (it) {
+                            com.app.market.domain.model.market.ChartKind.FREE -> stringResource(Res.string.ranking_free)
+                            com.app.market.domain.model.market.ChartKind.PAID -> stringResource(Res.string.ranking_paid)
+                            com.app.market.domain.model.market.ChartKind.GROSSING -> stringResource(Res.string.ranking_grossing)
+                            com.app.market.domain.model.market.ChartKind.MOVERS -> stringResource(Res.string.ranking_movers)
+                        }
+                    },
+                    onSelect = viewModel::selectChart,
+                )
+            } else if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
                 SelectionChips(
                     items = AppSubCategory.entries,
                     selected = selection.appSubCategory,
@@ -315,10 +331,8 @@ fun CategoryTab(
             }
         }
         val loadingSection = state.items.isEmpty() && lastItems.isEmpty() && (state.loading || !sectionReady)
-        val showLoading = loadingSection || (waitingForOptions && state.errorMessage.isEmpty())
+        val showLoading = (loadingSection && state.errorMessage.isEmpty()) || (waitingForOptions && state.errorMessage.isEmpty())
         val contentKey = if (showLoading) "loading-${category.name}" else "list-${category.name}-${selection.hashCode()}"
-        // 与底栏完全同款的切换动画：整块内容横向滑动，弹簧曲线用 miuix 的 folmeSpring
-        val pageSpec = folmeSpring<IntOffset>(damping = 1f, response = 0.3f)
         val sectionIndex = when (category) {
             AppCategory.GAMES -> when {
                 pageSource == AppSource.TAPTAP -> selection.gameRanking.ordinal
@@ -331,22 +345,27 @@ fun CategoryTab(
                 else -> selection.appSubCategory.ordinal
             }
         }
-        // 页签切换、分类切换都用同一套「整块横向滑动」动画（底栏同款）
+        // 切换动画：仅换来源/榜单类型时柔和淡入淡出；页签/分类切换小位移滑动（整块横滑会被看成「乱飞」）
         AnimatedContent(
-            targetState = category to sectionIndex,
+            targetState = listOf(category.ordinal, sectionIndex, pageSource.ordinal, selection.chart.ordinal),
             transitionSpec = {
-                val sameCategory = initialState.first == targetState.first
+                val sameCategory = initialState[0] == targetState[0]
+                val sameIndex = initialState[1] == targetState[1]
                 val forward = if (sameCategory) {
-                    targetState.second >= initialState.second
+                    targetState[1] >= initialState[1]
                 } else {
-                    targetState.first == AppCategory.APPS
+                    targetState[0] == AppCategory.APPS.ordinal
                 }
-                (slideInHorizontally(pageSpec) { width -> if (forward) width else -width } +
-                    fadeIn(tween(120)))
-                    .togetherWith(
-                        slideOutHorizontally(pageSpec) { width -> if (forward) -width / 5 else width / 5 } +
-                            fadeOut(tween(120)),
-                    )
+                if (sameCategory && sameIndex) {
+                    fadeIn(tween(170)).togetherWith(fadeOut(tween(130)))
+                } else {
+                    (slideInHorizontally(tween(260)) { width -> if (forward) width / 4 else -width / 4 } +
+                        fadeIn(tween(170)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(200)) { width -> if (forward) -width / 6 else width / 6 } +
+                                fadeOut(tween(130)),
+                        )
+                }
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
             label = contentKey,
@@ -355,8 +374,8 @@ fun CategoryTab(
                 LoadingBox(Modifier.fillMaxSize().padding(PaddingValues(PageVerticalPadding)))
             } else {
                 PullToRefresh(
-                    isRefreshing = state.loading && state.items.isNotEmpty(),
-                    onRefresh = { viewModel.refresh(category) },
+                    isRefreshing = state.refreshingByPull,
+                    onRefresh = { viewModel.refreshFromPull(category) },
                     pullToRefreshState = pullToRefreshState,
                     contentPadding = PaddingValues(),
                     refreshTexts = listOf(
@@ -406,7 +425,7 @@ fun CategoryTab(
                             val downloadState by remember(packageName) {
                                 derivedStateOf { downloadStates.value[packageName] }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem()) {
                                 Text(
                                     text = "${index + 1}",
                                     style = MiuixTheme.textStyles.headline1,

@@ -1,0 +1,63 @@
+package com.app.market.viewmodel
+
+import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.model.market.MarketAppInfo
+import com.app.market.domain.model.today.TodayFeaturedItem
+import com.app.market.domain.model.today.TodayFeedPage
+import kotlinx.serialization.json.*
+
+/** Durable snapshots use source-specific keys; bad or older snapshots are ignored. */
+internal object PageCacheCodec {
+    private val json = Json { ignoreUnknownKeys = true }
+    private fun JsonObject.s(key: String, default: String = "") = (this[key] as? JsonPrimitive)?.contentOrNull ?: default
+    private fun JsonObject.l(key: String) = (this[key] as? JsonPrimitive)?.longOrNull ?: 0L
+    private fun JsonObject.b(key: String, default: Boolean = false) = (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
+    private fun app(a: MarketAppInfo) = buildJsonObject {
+        put("id", a.appId); put("pkg", a.packageName); put("name", a.displayName); put("publisher", a.publisherName)
+        put("version", a.versionName); put("code", a.versionCode); put("icon", a.icon); put("size", a.apkSize)
+        put("delta", a.deltaSize); put("rating", a.ratingScore); put("changes", a.changeLog); put("system", a.isSystemApp)
+        put("link", a.openLink); put("installedName", a.installedVersionName); put("installedCode", a.installedVersionCode)
+        put("hash", a.installedOldApkHash); put("path", a.installedBaseApkPath); put("splits", a.installedSplits)
+        put("type", a.type); put("ad", a.isAd); put("subscribe", a.subscribeState); put("blocked", a.downloadBlockReason)
+        put("source", a.source.token); put("category", a.category); put("downloads", a.downloadCount)
+        put("summary", a.summaryText); put("release", a.releaseTimeText); put("label", a.localLabel)
+    }
+    private fun app(o: JsonObject): MarketAppInfo = MarketAppInfo(
+        appId = o.l("id"), packageName = o.s("pkg"), displayName = o.s("name"), publisherName = o.s("publisher"),
+        versionName = o.s("version"), versionCode = o.l("code"), icon = o.s("icon"), apkSize = o.l("size"),
+        deltaSize = o.l("delta"), ratingScore = (o["rating"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
+        changeLog = o.s("changes"), isSystemApp = o.b("system"), openLink = o.s("link"),
+        installedVersionName = o.s("installedName"), installedVersionCode = o.l("installedCode"),
+        installedOldApkHash = o.s("hash", "0"), installedBaseApkPath = o.s("path"), installedSplits = o.s("splits", "0"),
+        type = o.s("type"), isAd = o.b("ad"), subscribeState = o.l("subscribe").toInt(), downloadBlockReason = o.s("blocked"),
+        source = AppSource.fromToken(o.s("source")) ?: AppSource.XIAOMI, category = o.s("category"),
+        downloadCount = o.l("downloads"), summaryText = o.s("summary"), releaseTimeText = o.s("release"), localLabel = o.s("label"),
+    )
+    fun encodeCategory(apps: List<MarketAppInfo>, hasMore: Boolean, nextPage: Int): String = buildJsonObject {
+        put("hasMore", hasMore); put("nextPage", nextPage); put("items", buildJsonArray { apps.forEach { add(app(it)) } })
+    }.toString()
+    fun decodeCategory(raw: String): Triple<List<MarketAppInfo>, Boolean, Int>? = runCatching {
+        val o = json.parseToJsonElement(raw).jsonObject
+        Triple(o["items"]!!.jsonArray.map { app(it.jsonObject) }, o.b("hasMore"), o.l("nextPage").toInt())
+    }.getOrNull()
+    fun encodeToday(feed: TodayFeedPage, nextPage: Int): String = buildJsonObject {
+        put("hasMore", feed.hasMore); put("nextPage", nextPage)
+        put("items", buildJsonArray { feed.items.forEach { item -> add(buildJsonObject {
+            put("id", item.rId); put("title", item.title); put("summary", item.summary); put("cover", item.coverImage)
+            put("link", item.articleLink); put("award", item.awardName); put("titleLabel", item.showTitleLabel)
+            put("coverText", item.showCoverText); item.app?.let { put("app", app(it)) }
+            put("apps", buildJsonArray { item.apps.forEach { add(app(it)) } })
+        }) } })
+    }.toString()
+    fun decodeToday(raw: String): Pair<TodayFeedPage, Int>? = runCatching {
+        val o = json.parseToJsonElement(raw).jsonObject
+        val items = o["items"]!!.jsonArray.map { e ->
+            val item = e.jsonObject
+            TodayFeaturedItem(rId = item.s("id"), title = item.s("title"), summary = item.s("summary"),
+                coverImage = item.s("cover"), app = (item["app"] as? JsonObject)?.let(::app),
+                articleLink = item.s("link"), apps = (item["apps"] as? JsonArray)?.map { app(it.jsonObject) }.orEmpty(),
+                awardName = item.s("award"), showTitleLabel = item.b("titleLabel", true), showCoverText = item.b("coverText", true))
+        }
+        TodayFeedPage(items, o.b("hasMore")) to o.l("nextPage").toInt()
+    }.getOrNull()
+}

@@ -15,6 +15,8 @@ enum class InstallHistoryAction { DOWNLOAD, INSTALL }
 data class InstallHistoryEntry(
     val packageName: String,
     val displayName: String,
+    /** 本地真实应用名（显示层按「获取真实应用名」开关即时选用，不持久化）。 */
+    val localLabel: String = "",
     val versionName: String,
     /** 安装包体积（字节）。老记录没有这个字段时为 0，界面就直接不显示。 */
     val apkSize: Long = 0L,

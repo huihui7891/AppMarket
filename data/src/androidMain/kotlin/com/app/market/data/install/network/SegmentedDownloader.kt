@@ -340,7 +340,10 @@ internal class SegmentedDownloader(
             }
         }
         val tookMs = (System.currentTimeMillis() - partStartedAt).coerceAtLeast(1L)
-        AppLog.log("Part ${segment.from}-${segment.to} done ${segment.done}B in ${tookMs}ms avg=${segment.done / tookMs}KB/s")
+        if (tookMs > 30_000L) {
+            // 慢分片才留痕；正常分片完成不打日志（一个下载十几片，全是垃圾行）
+            AppLog.log("Part ${segment.from}-${segment.to} done ${segment.done}B in ${tookMs}ms avg=${segment.done / tookMs}KB/s")
+        }
     }
 
     private suspend fun fetchRange(

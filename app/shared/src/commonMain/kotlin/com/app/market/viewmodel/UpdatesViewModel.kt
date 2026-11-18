@@ -9,6 +9,7 @@ import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.model.market.CommentSourceSetting
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
@@ -92,6 +93,7 @@ class UpdatesViewModel(
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
     private val selfUpdateRepository: SelfUpdateRepository,
+    private val google: com.app.market.domain.repository.GooglePlayRepository,
 ) : ViewModel() {
 
     // Seeded loading=true so Compose can request notification permission before the first live check
@@ -107,24 +109,23 @@ class UpdatesViewModel(
     val homePage: StateFlow<HomePage> = prefs.homePage
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
     val todaySource: StateFlow<AppSource> = prefs.todaySource
-    val commentSource: StateFlow<AppSource?> = prefs.commentSource
+    val commentSource: StateFlow<CommentSourceSetting> = prefs.commentSource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
     val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
     val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
-    val updateSource: StateFlow<AppSource?> = prefs.updateSource
+    val updateSources: StateFlow<Set<AppSource>> = prefs.updateSources
     val updateSourcePriority: StateFlow<List<AppSource>> = prefs.updateSourcePriority
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
-    val showAppComments: StateFlow<Boolean> = prefs.showAppComments
-    val showSameDeveloper: StateFlow<Boolean> = prefs.showSameDeveloper
-    val showPromotions: StateFlow<Boolean> = prefs.showPromotions
 
     /** 进入应用时识别剪贴板中的商店链接。 */
     val detectClipboardLinks: StateFlow<Boolean> = prefs.detectClipboardLinks
     /** 精确搜索：只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
     val exactSearch: StateFlow<Boolean> = prefs.exactSearch
+    val includePrereleaseUpdates: StateFlow<Boolean> = prefs.includePrereleaseUpdates
     /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val logEnabled: StateFlow<Boolean> = prefs.logEnabled
+    val logMaxSize: StateFlow<Int> = prefs.logMaxSize
     /** 安装成功后自动删除已保存的安装包。 */
     val autoDeletePackage: StateFlow<Boolean> = prefs.autoDeletePackage
 
@@ -148,10 +149,22 @@ class UpdatesViewModel(
     private val pendingDownloads = mutableSetOf<String>()
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
+    /** 磁盘缓存加载任务：进前台时要先等它把缓存铺好，再决定是否联网。 */
+    private var cacheLoadJob: kotlinx.coroutines.Job? = null
+    /** 进前台处理中（防抖：冷启动会被 ON_START 触发两次）。 */
+    private var foregroundHandling = false
+    /** 进前台的异步任务（等缓存 → 决定是否联网），切后台要一起取消。 */
+    private var foregroundJob: kotlinx.coroutines.Job? = null
+    /** 本轮尚未检查完的来源（切后台被打断时保留，回前台只补这些）。 */
+    private val remainingCheckSources = linkedSetOf<AppSource>()
+    /** 本轮是否已完整跑完（跑完后回前台不再重查）。 */
+    private var checkRoundCompleted = false
     /** 「全部」模式下最近一次分源检查结果；优先级变更时据此重合并，无需重新联网。 */
     private var latestPerSourceResults: Map<AppSource, List<MarketAppInfo>> = emptyMap()
     /** 检查更新过程中收到安装完成事件的「包名 → 已装版本号」，用于剔除被来源结果重新带回来的条目。 */
     private val installedDuringCheck = mutableMapOf<String, Long>()
+    /** 本轮检查的来源总数（续跑时用它算「已完成多少」，进度条不回退）。 */
+    private var roundTotal = 0
     /** 本轮检查因超时被跳过的来源；UI 消费后调 [clearSkippedSources] 复位。 */
     private val _skippedSources = MutableStateFlow<List<AppSource>>(emptyList())
     val skippedSources: StateFlow<List<AppSource>> = _skippedSources.asStateFlow()
@@ -222,10 +235,10 @@ class UpdatesViewModel(
         }
 
         viewModelScope.launch {
-            var activeSource = prefs.updateSource.value
-            prefs.updateSource.collect { nextSource ->
-                if (nextSource == activeSource) return@collect
-                activeSource = nextSource
+            var activeSources = prefs.updateSources.value
+            prefs.updateSources.collect { nextSources ->
+                if (nextSources == activeSources) return@collect
+                activeSources = nextSources
                 // Source-owned IDs, refs and delta metadata cannot survive a source switch.
                 _raw.value = RawUpdates(loading = initialCheckStarted)
                 if (initialCheckStarted) runCheck()
@@ -253,12 +266,12 @@ class UpdatesViewModel(
     fun setRemoveSearchAds(value: Boolean) = persist { prefs.setRemoveSearchAds(value) }
     fun setFilterQuickGames(value: Boolean) = persist { prefs.setFilterQuickGames(value) }
     fun setFilterReservationApps(value: Boolean) = persist { prefs.setFilterReservationApps(value) }
-    fun setShowAppComments(value: Boolean) = persist { prefs.setShowAppComments(value) }
-    fun setShowSameDeveloper(value: Boolean) = persist { prefs.setShowSameDeveloper(value) }
-    fun setShowPromotions(value: Boolean) = persist { prefs.setShowPromotions(value) }
     fun setDetectClipboardLinks(value: Boolean) = persist { prefs.setDetectClipboardLinks(value) }
     fun setExactSearch(value: Boolean) = persist { prefs.setExactSearch(value) }
+    fun setIncludePrereleaseUpdates(value: Boolean) =
+        persist { prefs.setIncludePrereleaseUpdates(value) }
     fun setLogEnabled(value: Boolean) = persist { prefs.setLogEnabled(value) }
+    fun setLogMaxSize(value: Int) = persist { prefs.setLogMaxSize(value) }
     fun setAutoDeletePackage(value: Boolean) = persist { prefs.setAutoDeletePackage(value) }
     fun setStripAppNameSubtitle(value: Boolean) = persist { prefs.setStripAppNameSubtitle(value) }
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
@@ -268,6 +281,18 @@ class UpdatesViewModel(
     fun setCheckTimeoutSeconds(value: Int) = persist { prefs.setCheckTimeoutSeconds(value) }
     /** 单来源检查超时毫秒数；卡死的源超过该时长即跳过。 */
     private fun checkTimeoutMillis(): Long = prefs.checkTimeoutSeconds.value.coerceAtLeast(1) * 1000L
+
+    /**
+     * 单个来源的超时。
+     *
+     * Google Play 要先把一批已装包（几百个）分批发 fdfe/getItems，首轮还要先做一次匿名鉴权，
+     * 默认超时里跑不完就只能整源放弃，表现就是「更新页里看不到 Gmail、Google 这些 GP 应用的更新」，
+     * 而下拉刷新（token/连接已热）又突然能出来。所以给 GP 一个更宽的下限，其它源维持用户设置。
+     */
+    private fun checkTimeoutFor(source: AppSource): Long {
+        val base = checkTimeoutMillis()
+        return if (source == AppSource.GOOGLE) maxOf(base, 30_000L) else base
+    }
 
     /** 从更新列表里移除某个应用（安装被系统拒绝后，这条更新已经没有意义）。 */
     private fun removeUpdateRow(packageName: String) {
@@ -290,8 +315,11 @@ class UpdatesViewModel(
     fun setAppCategorySource(value: AppSource) = persist { prefs.setAppCategorySource(value) }
     fun setGameCategorySource(value: AppSource) = persist { prefs.setGameCategorySource(value) }
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
-    fun setCommentSource(value: AppSource?) = persist { prefs.setCommentSource(value) }
-    fun setUpdateSource(value: AppSource?) = persist { prefs.setUpdateSource(value) }
+    fun setCommentSource(value: CommentSourceSetting) = persist { prefs.setCommentSource(value) }
+    /** 「Google Play 来源设置」：appmarket（自研）/ aurorastore（Aurora 网页通道）。 */
+    val googlePlayEngine: StateFlow<String> = prefs.googlePlayEngine
+    fun setGooglePlayEngine(value: String) = persist { prefs.setGooglePlayEngine(value) }
+    fun setUpdateSources(value: Set<AppSource>) = persist { prefs.setUpdateSources(value) }
     fun setUpdateSourcePriority(value: List<AppSource>) = persist { prefs.setUpdateSourcePriority(value) }
     /** 更新页卡片来源角标（更新来源为「全部」时显示）。 */
     val showUpdateSource: StateFlow<Boolean> = prefs.showUpdateSource
@@ -308,43 +336,126 @@ class UpdatesViewModel(
     }
 
     /**
-     * 进入应用的初始化：只把上次的检查结果摆出来，不发起任何网络请求。
-     *
-     * 之前这里直接 runCheck() + checkSelfUpdate()，于是每次界面重建（切换页面、退出重进、
-     * 点通知进入、进程被回收后再点亮）都会重新检查一遍，更新列表跟着闪一下。
-     * 现在自动流程完全不联网：要刷新只能下拉 / 点检查更新（见 [refresh]）。
+     * 应用进入前台（冷启动、从后台切回）：
+     * 1. 先把磁盘缓存直接铺到列表上（不联网、不等接口，进程被回收也不会丢）；
+     * 2. 缓存就绪后再决定要不要联网：本轮没跑完只补没检查过的来源，跑完了就不重查。
      */
-    fun startInitialCheck() {
-        if (initialCheckStarted) return
-        initialCheckStarted = true
-        viewModelScope.launch {
-            val cached = runCatchingCancellable { sources.loadReconciledCachedUpdates() }.getOrDefault(emptyList())
-            _raw.update { current ->
-                // 已经拿到本次会话的结果（例如用户手动刷新过）就不要被缓存盖掉
-                if (current.all.isNotEmpty()) current
-                else current.copy(loading = false, checkFailed = false, all = orderByPriority(cached))
+    fun onEnterForeground() {
+        // MainScreen 里 addObserver 会立刻补发一次 ON_START，加上首次注册的手动补触发，
+        // 冷启动时这里会被调两次；不加防抖就会把刚发起的检查再取消重来一遍。
+        if (foregroundHandling) return
+        // 当前已经有一轮检查在跑（冷启动时 ON_START 会来两次），不要打断重来
+        if (checkJob?.isActive == true) return
+        foregroundHandling = true
+        startInitialCheck()
+        foregroundJob = viewModelScope.launch {
+            // 等缓存先落到列表上，避免下面的联网检查把空列表当成「无缓存」而显示进度圈
+            cacheLoadJob?.join()
+            try {
+                when {
+                    // 本轮没跑完：只补没检查过的来源
+                    remainingCheckSources.isNotEmpty() -> runCheck(remainingCheckSources.toList())
+                    // 已经完整跑过一轮：回来不重查
+                    checkRoundCompleted -> Unit
+                    else -> refresh()
+                }
+            } finally {
+                foregroundHandling = false
             }
         }
     }
 
-    private fun runCheck() {
+    /**
+     * 应用退到后台：检查继续跑，不暂停、不取消。
+     *
+     * 只撤掉「等缓存就绪再决定要不要联网」这道调度，检查本身（checkJob）保留：
+     * 回到前台时 onEnterForeground 看到 checkJob 还活着就直接返回，不会重头再拉一遍，
+     * 进度自然从当前位置接着走。
+     */
+    fun suspendCheck() {
+        foregroundJob?.cancel()
+        foregroundJob = null
+        foregroundHandling = false
+    }
+
+    /**
+     * 进入应用的初始化：只把上次的检查结果（磁盘缓存）摆出来，不发起任何网络请求。
+     *
+     * 缓存是持久化的（UpdatePreferenceKeys.CachedUpdates），退出应用、进程被回收都不会丢；
+     * 读出时会按本地已安装版本对账：本地版本已经追平或超过缓存版本的条目直接剔除。
+     */
+    fun startInitialCheck() {
+        if (initialCheckStarted) return
+        initialCheckStarted = true
+        cacheLoadJob = viewModelScope.launch {
+            // 第一步（毫秒级）：读磁盘缓存，只查这几十个包名的本地版本来过滤「已装上」的行，
+            // 立刻铺列表 —— 第一眼看到的是缓存，不是进度圈。
+            // 之前为了压制「更新完幽灵行」改成先全量对账再铺，但全量扫描要 1~2 秒，
+            // 那段时间 loading=true，页面只能先显示进度条，就是用户抱怨的那个现象。
+            val raw = runCatchingCancellable { sources.loadRawCachedUpdates() }
+                .getOrDefault(emptyList())
+            val installed = if (raw.isEmpty()) emptyMap()
+            else runCatchingCancellable {
+                packages.installedVersionCodes(raw.map { it.packageName }.distinct())
+            }.getOrDefault(emptyMap())
+            // 登记本地版本：dropAlreadyInstalled 据此剔除已装上/已装更新版本的行，
+            // 后续检查结果再把这些行带回来也会被同样剔掉
+            installed.forEach { (name, code) -> installedDuringCheck[name] = code }
+            val list = dropAlreadyInstalled(raw)
+            if (list.isEmpty()) return@launch
+            val ordered = orderByPriority(list)
+            _raw.update { current ->
+                if (current.all.isNotEmpty()) current
+                else current.copy(loading = false, checkFailed = false, all = ordered)
+            }
+            // 第二步（后台）：全量扫描对账 + 结果写回磁盘（loadReconciledCachedUpdates 内部
+            // 就会把对账结果写回缓存），只做事、不碰列表。
+            // 不能拿 settled 去覆盖 current.all：检查已经在跑，列表里可能已有本轮新发现
+            // （或合并中）的条目，覆盖会把它们抹掉，等检查完合并又「回来」——那正是用户
+            // 报的「更新检查过程被移除，检查完又回来」。
+            runCatchingCancellable { sources.loadReconciledCachedUpdates() }
+        }
+    }
+
+    private fun runCheck(onlySources: List<AppSource>? = null) {
         checkJob?.cancel()
+        if (onlySources == null) {
+            checkRoundCompleted = false
+            remainingCheckSources.clear()
+            // 单一来源模式只跑那一个，否则会把整份来源列表当成〘未完成〙无限续跑
+            remainingCheckSources.addAll(
+                prefs.updateSources.value.ifEmpty { AppSource.UpdateSourceOptions.toSet() }
+            )
+            roundTotal = remainingCheckSources.size
+        } else {
+            remainingCheckSources.clear()
+            remainingCheckSources.addAll(onlySources)
+            if (roundTotal < onlySources.size) roundTotal = onlySources.size
+        }
+        // 续跑时进度不回退：从「本轮已完成的来源数」接着走，而不是从 0 重来
+        val startDone = (roundTotal - remainingCheckSources.size).coerceIn(0, roundTotal)
+        // 注意：这里只置 loading / 进度，绝不清空 all —— 列表内容由下面的「按来源增量合并」决定
         _raw.update {
             it.copy(
                 loading = true,
                 checkFailed = false,
                 appListPermissionRequired = false,
-                checkDone = 0,
-                checkTotal = 0,
+                checkDone = startDone,
+                checkTotal = roundTotal,
             )
         }
         checkJob = viewModelScope.launch {
             // 本轮检查因超时被跳过的来源，检查结束后统一提示
             val timedOut = mutableListOf<AppSource>()
-            // 下拉刷新时列表里已有内容：中间结果先不往 UI 推（否则每来一个来源就把列表刷成一小撮，
-            // 用户看到的就是「缓存被清空了」），等全部来源跑完一次性替换。
-            val keepPrevious = _raw.value.all.isNotEmpty()
-            // 单来源结果推 UI：刷新中只更新内存里的最终值，不动列表
+            // 检查开始前列表里已有的内容（磁盘缓存 / 上一轮结果）。
+            // 整个检查过程都不清空它：只有「某个来源真的返回了结果」才用结果替换这个来源的旧条目，
+            // 拉取失败 / 超时 / 本轮没轮到的来源，旧条目原样保留（缓存不会被空结果或半截结果冲掉）。
+            val listBeforeCheck = _raw.value.all
+            val keepPrevious = listBeforeCheck.isNotEmpty()
+            // 本次真正拿到完整结果的来源；只有这些来源的条目允许被覆盖
+            val refreshedSources = linkedSetOf<AppSource>()
+            val perSourceResults = mutableMapOf<AppSource, List<MarketAppInfo>>()
+            // 没有缓存时才把中间结果推给 UI；有缓存时等全部跑完一次性替换（和下拉刷新一致）
             fun publish(list: List<MarketAppInfo>) {
                 if (keepPrevious) return
                 _raw.update { current ->
@@ -355,13 +466,15 @@ class UpdatesViewModel(
                 }
             }
             try {
-                val selectedSource = prefs.updateSource.value
+                // 多选：只勾了一路时走单源分支（保留原有的单源提示/对账行为），
+                // 勾了多路就走并发合并分支
+                val selectedSource = prefs.updateSources.value.ifEmpty {
+                    AppSource.UpdateSourceOptions.toSet()
+                }.singleOrNull()
                 var latestLiveUpdates: List<MarketAppInfo>? = null
                 if (selectedSource == null) {
                     // 全部来源：并发检查，单源失败不拖垮整体，同一应用取最高版本号展示
-                    val pendingSources = AppSource.UpdateSourceOptions
-                    _raw.update { it.copy(checkTotal = pendingSources.size, checkDone = 0) }
-                    val perSourceResults = mutableMapOf<AppSource, List<MarketAppInfo>>()
+                    val pendingSources = remainingCheckSources.toList()
                     var succeededSources = 0
                     coroutineScope {
                         pendingSources.forEach { source ->
@@ -369,6 +482,7 @@ class UpdatesViewModel(
                                 // 「完成」和「超时」必须分开记：collect 正常结束但结果为空，
                                 // 或者来源自己抛异常，都不该显示成「检查超时」。
                                 var completed = false
+                                var cancelled = false
                                 try {
                                     // 卡住的来源（lsposed / GitHub / GitLab 等自建源常见）不能拖住整体：
                                     // 超时即视为该源失败，进度条推进，最后统一提示哪几个源跳过了。
@@ -377,7 +491,7 @@ class UpdatesViewModel(
                                     // 主线程被占满，检查的续体迟迟拿不到线程，wall-clock 超时就会先到 —— 表现为
                                     // 「检查更新时打开设置就提示检查超时」。放到 Default 后与 UI 线程解耦。
                                     withContext(Dispatchers.Default) {
-                                    withTimeoutOrNull(checkTimeoutMillis()) {
+                                    withTimeoutOrNull(checkTimeoutFor(source)) {
                                     sources.checkUpdatesFlow(source).collect { updates ->
                                         perSourceResults[source] = updates
                                         latestPerSourceResults = perSourceResults.toMap()
@@ -393,6 +507,7 @@ class UpdatesViewModel(
                                     }
                                     }
                                 } catch (e: CancellationException) {
+                                    cancelled = true
                                     throw e
                                 } catch (e: InstalledPackagesUnavailableException) {
                                     throw e
@@ -402,9 +517,18 @@ class UpdatesViewModel(
                                         "UpdateCheck[$source] failed: ${e::class.simpleName}: ${e.message}",
                                     )
                                 } finally {
-                                    // 只有真正没跑完（超时）才计入「跳过」，空结果不算
-                                    if (!completed && perSourceResults[source] == null) {
-                                        synchronized(timedOut) { timedOut.add(source) }
+                                    if (cancelled) {
+                                        // 切后台被打断：保留在待检查列表，回前台续跑，不算超时
+                                    } else {
+                                        synchronized(refreshedSources) {
+                                            remainingCheckSources.remove(source)
+                                            // 只有完整跑完的来源才允许覆盖旧条目
+                                            if (completed) refreshedSources.add(source)
+                                        }
+                                        // 只有真正没跑完（超时）才计入「跳过」，空结果不算
+                                        if (!completed && perSourceResults[source] == null) {
+                                            synchronized(timedOut) { timedOut.add(source) }
+                                        }
                                     }
                                     _raw.update { current ->
                                         current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
@@ -417,11 +541,11 @@ class UpdatesViewModel(
                         throw IllegalStateException("All update sources failed")
                     }
                 } else {
-                    _raw.update { it.copy(checkTotal = 1, checkDone = 0) }
                     var completed = false
+                    var cancelled = false
                     try {
                         withContext(Dispatchers.Default) {
-                        withTimeoutOrNull(checkTimeoutMillis()) {
+                        withTimeoutOrNull(checkTimeoutFor(selectedSource)) {
                         sources.checkUpdatesFlow(selectedSource).collect { updates ->
                             latestLiveUpdates = updates
                             publish(updates)
@@ -429,30 +553,62 @@ class UpdatesViewModel(
                         completed = true
                         }
                         }
+                    } catch (e: CancellationException) {
+                        cancelled = true
+                        throw e
                     } finally {
-                        if (!completed && latestLiveUpdates == null) {
-                            synchronized(timedOut) { timedOut.add(selectedSource) }
-                        }
-                        _raw.update { current ->
-                            current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
+                        if (cancelled) {
+                            // 切后台被打断：保留待检查，回前台续跑
+                        } else {
+                            remainingCheckSources.remove(selectedSource)
+                            if (completed) refreshedSources.add(selectedSource)
+                            if (!completed && latestLiveUpdates == null) {
+                                synchronized(timedOut) { timedOut.add(selectedSource) }
+                            }
+                            _raw.update { current ->
+                                current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
+                            }
                         }
                     }
                 }
-                val finalUpdates = latestLiveUpdates ?: _raw.value.all
-                // 列表顺序按「更新来源优先级」排：优先级高的来源排前面，同来源内按显示名。
-                // mergeByPriority 只负责同包名去重（保留优先级最高那条），不负责排序，
-                // 之前列表顺序完全取决于各来源检查完成的先后，看起来是乱的。
-                val orderedUpdates = orderByPriority(finalUpdates)
+                checkRoundCompleted = remainingCheckSources.isEmpty()
+                // 按来源对齐缓存：本轮「完整拉到结果」的来源，以这次结果为准 ——
+                // 缓存里属于这些来源、但这次结果里没有的应用，一律移除（来源撤下的更新不再残留）。
+                // 失败 / 超时 / 本轮没跑到的来源，旧条目原样保留，不会被空结果冲掉。
+                val freshFromRefreshed = (latestLiveUpdates ?: emptyList())
+                    .filter { it.source in refreshedSources }
+                val keptFromBefore = listBeforeCheck.filter { it.source !in refreshedSources }
+                val orderedUpdates = if (refreshedSources.isEmpty()) {
+                    orderByPriority(listBeforeCheck)
+                } else {
+                    orderByPriority(
+                        mergeByPriority(
+                            freshFromRefreshed + keptFromBefore,
+                            prefs.updateSourcePriority.value,
+                        ),
+                    )
+                }
+                // 有来源成功时，即使它这次一条更新都没有，也照此覆盖（= 清掉该来源的失效缓存）；
+                // 只有「一个来源都没跑成」时才沿用检查前的列表。
+                val finalList = if (refreshedSources.isEmpty() && listBeforeCheck.isNotEmpty()) {
+                    listBeforeCheck
+                } else {
+                    orderedUpdates
+                }
                 _raw.update {
                     it.copy(
                         loading = false,
                         checkFailed = false,
                         appListPermissionRequired = false,
-                        all = orderedUpdates,
+                        all = finalList,
                     )
                 }
-                // 结果落盘：下次进入应用直接展示这份结果，不再自动联网重查（见 startInitialCheck）
-                runCatchingCancellable { prefs.saveCachedUpdates(orderedUpdates) }
+                // 结果落盘：下次进入应用直接展示这份结果（见 startInitialCheck）。
+                // 有来源成功就写（空列表也写，等于把被来源撤下的旧缓存清掉）；
+                // 全失败时既不覆盖列表也不覆盖缓存。
+                if (finalList.isNotEmpty() || refreshedSources.isNotEmpty()) {
+                    runCatchingCancellable { prefs.saveCachedUpdates(finalList) }
+                }
                 // 有来源因超时被跳过：提示用户（不阻断其他来源的检查结果）
                 if (timedOut.isNotEmpty()) {
                     _skippedSources.value = timedOut.distinct()
@@ -462,6 +618,7 @@ class UpdatesViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
+                // 整体失败：保留 listBeforeCheck（缓存）不动，只标记失败
                 _raw.update { it.copy(loading = false, checkFailed = true, appListPermissionRequired = false) }
             }
         }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -49,7 +50,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +71,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -216,6 +229,23 @@ fun MainPage(
             if (topRightFunctions.values.any { it == "download" }) add(BottomBarTab.DOWNLOADS.key)
         }
     }
+    // 前后台：进前台强制拉一次更新；退后台取消本轮，避免回来就报“某某来源超时”。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> updatesViewModel.onEnterForeground()
+                Lifecycle.Event.ON_STOP -> updatesViewModel.suspendCheck()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        // 首次注册时若已经在前台（冷启动即 STARTED），不会收到 ON_START，这里补一次
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            updatesViewModel.onEnterForeground()
+        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val updatesState by updatesViewModel.uiState.collectAsStateWithLifecycle()
     val multiSelectMode by updatesViewModel.multiSelect.collectAsStateWithLifecycle()
     val multiSelected by updatesViewModel.multiSelected.collectAsStateWithLifecycle()
@@ -294,6 +324,10 @@ fun MainPage(
     // not just when a tab is tapped (animateToPage).
     LaunchedEffect(mainPagerState.pagerState.currentPage) {
         mainPagerState.syncPage()
+    }
+
+    LaunchedEffect(selectedPage, tabs) {
+        todayViewModel.setPageVisible(tabs.getOrNull(selectedPage) == MainTab.Today)
     }
 
     // Update checking (and its permission dance) only applies where app management is supported.
@@ -383,7 +417,6 @@ fun MainPage(
                 )
 
                 MainTab.Settings -> SettingsTab(
-                    updatesViewModel = updatesViewModel,
                     bottomPadding = bottomPadding,
                     appManagementSupported = appManagementSupported,
                     onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
@@ -497,7 +530,7 @@ fun MainPage(
                         // 线性压缩：只有总宽超过「屏宽 - 48dp」才按溢出距离等比缩，每项最窄 68dp
                         // 布局宽度按缩放反算：放大时布局变小、视觉不变，绝不溢屏
                         val baseWidth = linearBottomBarWidth(maxWidth, tabs.size)
-                        val classicLayoutWidth = if (bottomBarScale > 1f) minOf(baseWidth, (maxWidth - 48.dp) / bottomBarScale) else baseWidth
+                        val classicLayoutWidth = baseWidth / bottomBarScale
                         Box(
                             modifier = Modifier.padding(
                                 // 底栏高度 = 距屏幕底部的距离
@@ -558,15 +591,21 @@ fun MainPage(
                     } else {
                         // 悬浮底栏本体不变：「液态玻璃」只换材质（Bionic 液态预设），高度与间距和 OS4 完全一致
                         // 底栏宽度按内容给足，只有整条要碰到屏幕边缘时才压缩；大小/高度来自「底栏自定义」
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth(),
+                            // 限制了布局宽度后必须显式居中，否则 GlassNavigationBar 会贴左边
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
                         val os4BaseWidth = linearBottomBarWidth(maxWidth, tabs.size)
-                        val os4LayoutWidth = if (bottomBarScale > 1f) minOf(os4BaseWidth, (maxWidth - 48.dp) / bottomBarScale) else os4BaseWidth
+                        val os4LayoutWidth = os4BaseWidth / bottomBarScale
                         Box(
                             modifier = Modifier
                                 // 底栏高度 = 距屏幕底部的距离（基准 24dp）
                                 .padding(bottom = (bottomBarHeight - 24f).dp),
                         ) {
                         CompositionLocalProvider(LocalDensity provides barDensity) {
+                        var badgeAnchor by remember { mutableStateOf<Rect?>(null) }
+                        var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
                         Box(
                             modifier = Modifier.width(os4LayoutWidth),
                         ) {
@@ -576,6 +615,7 @@ fun MainPage(
                                     icon = tab.icon,
                                     label = stringResource(tab.labelRes),
                                     contentDescription = stringResource(tab.labelRes),
+                                    badge = navigationBadge(tab, updatesState.updates.size) { badgeAnchor = it },
                                 )
                             },
                             selectedIndex = mainPagerState.selectedPage,
@@ -587,6 +627,28 @@ fun MainPage(
                                 else -> GlassDefaults.Style
                             },
                             )
+                            // 角标置顶层：长按时灰色按压胶囊会盖在库内角标上（缺一角），
+                            // 占位角标只定尺寸，真角标画在整条底栏之上
+                            badgeAnchor?.let { anchor ->
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
+                                ) {
+                                    Box(
+                                        Modifier.offset {
+                                            IntOffset(
+                                                (anchor.left - overlayOrigin.x).roundToInt(),
+                                                (anchor.top - overlayOrigin.y).roundToInt(),
+                                            )
+                                        },
+                                    ) {
+                                        Badge {
+                                            Text(updatesState.updates.size.toString())
+                                        }
+                                    }
+                                }
+                            }
                         }
                         }
                         }
@@ -628,9 +690,14 @@ fun MainPage(
                     }
                 } else {
                 // 右上角功能按当前页面配置显示：下载（图标 + 环形进度 + 总速度）/ 搜索 / 关闭
-                val currentTopRight = tabs.getOrNull(mainPagerState.selectedPage)
+                val currentTab = tabs.getOrNull(mainPagerState.selectedPage)
+                val currentTopRight = currentTab
                     ?.let { topRightFunctions[it.topRightKey()] } ?: "off"
-                if (currentTopRight == "download" || currentTopRight == "search") {
+                // 下载管理页自己也有一份速度（每个任务按钮下方），顶栏再画一个就成了两个速度，
+                // 所以下载 tab 上不显示顶栏下载入口
+                if ((currentTopRight == "download" || currentTopRight == "search") &&
+                    currentTab != MainTab.Downloads
+                ) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -690,11 +757,26 @@ private val MainTab.labelRes
 private fun navigationBadge(
     tab: MainTab,
     updateCount: Int,
+    onAnchor: ((Rect) -> Unit)? = null,
 ): (@Composable () -> Unit)? {
     if (!LocalEnableNavigationBadge.current || tab != MainTab.Updates || updateCount <= 0) return null
     return {
-        Badge {
-            Text(updateCount.toString())
+        if (onAnchor == null) {
+            Badge {
+                Text(updateCount.toString())
+            }
+        } else {
+            // 占位角标：只定尺寸与锚点位置，真角标由底栏顶层浮层绘制，
+            // 避免长按时被灰色按压胶囊盖住一角
+            Box(
+                Modifier
+                    .onGloballyPositioned { onAnchor(it.boundsInWindow()) }
+                    .alpha(0f),
+            ) {
+                Badge {
+                    Text(updateCount.toString())
+                }
+            }
         }
     }
 }

@@ -579,12 +579,12 @@ private fun SingleArticleAppBar(
         ) {
             AppIcon(
                 url = app.icon,
-                contentDescription = appDisplayName(app.displayName, app.source),
+                contentDescription = appDisplayName(app),
                 size = 48.dp,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = appDisplayName(app.displayName, app.source),
+                    text = appDisplayName(app),
                     color = MiuixTheme.colorScheme.onPrimary,
                     style = MiuixTheme.textStyles.headline1.copy(lineHeight = 22.sp),
                     fontWeight = FontWeight.Medium,

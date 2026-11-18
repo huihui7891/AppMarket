@@ -27,6 +27,8 @@ import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -58,7 +60,9 @@ fun AppPreferenceRow(
     enabled: Boolean = true,
     insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
     onBoundsChanged: ((Rect) -> Unit)? = null,
+    anchorModifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     BasicComponent(
         modifier = if (onBoundsChanged != null) {
             modifier.onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) }
@@ -70,6 +74,7 @@ fun AppPreferenceRow(
         insideMargin = insideMargin,
         endActions = {
             Row(
+                modifier = anchorModifier,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (value.isNotEmpty()) {
@@ -86,7 +91,7 @@ fun AppPreferenceRow(
                 )
             }
         },
-        onClick = onRowClick,
+        onClick = { haptics.performHapticFeedback(HapticFeedbackType.ContextClick); onRowClick() },
         enabled = enabled,
     )
 }

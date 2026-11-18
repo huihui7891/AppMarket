@@ -188,7 +188,7 @@ fun InstallHistoryScreen(
     detailEntry?.let { entry ->
         val actionLabel = if (entry.action == InstallHistoryAction.INSTALL) "安装" else "下载"
         HistoryDetailDialog(
-            title = appDisplayName(entry.displayName, entry.source),
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
                 "操作类型" to actionLabel,
@@ -235,7 +235,7 @@ private fun InstallHistoryRow(entry: InstallHistoryEntry) {
             entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
             else -> entry.icon
         },
-        title = appDisplayName(entry.displayName, entry.source),
+        title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
         //副标题给版本号 / 体积 / 详情；名字已经在标题上，别再重复包名
         subtitle = buildString {
             if (entry.versionName.isNotBlank()) append("v").append(entry.versionName)

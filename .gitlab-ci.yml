@@ -1,4 +1,6 @@
 # GitLab CI：Android 构建 + Pages 发布
+# 全部 job 只能手动触发：push / MR / tag 不会创建任何 pipeline（完全不会自动跑）。
+# 出包方式：CI/CD → Pipelines → Run pipeline（选分支） 。
 stages:
   - build
   - deploy
@@ -46,9 +48,10 @@ build-android:
         echo "未配置 SIGNING_KEY，改为 debug 构建（仅验证编译）"
         ./gradlew :app:android:assembleDebug --no-daemon --max-workers=4 --build-cache --console=plain
       fi
-    # 产物收敛到 out/ 并给个短名字，避免下载的压缩包里是长路径
+    # 产物收敛到 out/，文件名沿用 Gradle 输出（自带版本号与 versionCode）
     - mkdir -p out
-    - cp app/android/build/outputs/apk/*/*.apk "out/AppMarket-v2.4.7-237.apk"
+    - cp app/android/build/outputs/apk/*/*.apk out/
+    - ls -lh out
   artifacts:
     name: "AppMarket-APK"
     paths:
@@ -63,11 +66,13 @@ build-android:
       - .gradle-home/wrapper
       - .android-sdk
     policy: pull-push
+  # 只有手动 Run pipeline（或在 Pipelines 页点 ▶）才会构建；push / MR / tag 都不创建构建
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - when: never
 
-# 把 website/ 发布到 GitLab Pages
+# 把 website/ 发布到 GitLab Pages（同样手动）
 pages:
   stage: deploy
   script:
@@ -78,4 +83,6 @@ pages:
     paths:
       - public
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - when: never

@@ -74,6 +74,7 @@ import com.app.market.resources.about_license_intro_hiddenapi
 import com.app.market.resources.about_license_intro_hypernotification
 import com.app.market.resources.about_license_intro_shizuku
 import com.app.market.resources.about_license_intro_composemedia
+import com.app.market.resources.about_license_intro_aurora
 import com.app.market.resources.about_license_intro_installerx
 import com.app.market.resources.about_license_intro_appharbor
 import com.app.market.resources.about_title
@@ -510,6 +511,12 @@ private fun AboutContent(
                             intro = stringResource(Res.string.about_license_intro_installerx),
                             license = "GPL-3.0",
                             onClick = { onOpenUrl("https://github.com/wxxsfxyzm/InstallerX-Revived") },
+                        )
+                        LicenseRow(
+                            name = "Aurora Store",
+                            intro = stringResource(Res.string.about_license_intro_aurora),
+                            license = "GPL-3.0",
+                            onClick = { onOpenUrl("https://github.com/whyorean/AuroraStore") },
                         )
                     }
 

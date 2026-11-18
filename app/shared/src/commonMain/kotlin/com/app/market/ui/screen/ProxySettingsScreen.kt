@@ -142,7 +142,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     // 当前生效模式对应的那份名单
     val activeSources = if (mode == ProxyMode.WHITELIST) whitelist else blacklist
     // 已选中的排在最前，其余按来源顺序
-    val availableSources = AppSource.entries
+    val availableSources = AppSource.orderLikeUpdateSources(AppSource.entries)
     val orderedSources = availableSources.sortedByDescending { it in activeSources }
 
     /** 起内核并把系统代理指向它（端口由内核决定，可能随机）。 */
