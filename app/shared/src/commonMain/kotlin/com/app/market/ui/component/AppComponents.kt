@@ -7,8 +7,6 @@ import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.appSourceLabelBackground
 import com.app.market.ui.util.appSourceLabelBrush
 import com.app.market.ui.util.toPlainStoreText
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -207,20 +205,11 @@ fun AppIcon(
     contentDescription: String?,
     size: Dp,
     modifier: Modifier = Modifier,
-    /** 顶栏下载入口用：图标放在圆形进度环里，按正圆裁剪（默认仍是 squircle 应用图标样式） */
-    circular: Boolean = false,
 ) {
-    val iconModifier = if (circular) {
-        modifier
-            .size(size)
-            .border(0.2.dp, Color.Gray, CircleShape)
-            .clip(CircleShape)
-    } else {
-        modifier
-            .size(size)
-            .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
-            .squircleClip(size * 0.25f)
-    }
+    val iconModifier = modifier
+        .size(size)
+        .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
+        .squircleClip(size * 0.25f)
     if (url.isBlank()) {
         // 无网络图标（如 AppMarket 自更新行）：用本地启动图标兜底，避免空白
         Image(
@@ -328,7 +317,7 @@ fun RelatedAppsCard(
 @Composable
 fun RelatedAppRow(
     app: MarketAppInfo,
-    title: String? = null,
+    title: String = app.displayName,
     summary: String,
     onOpenApp: () -> Unit,
     action: @Composable () -> Unit,
@@ -342,7 +331,7 @@ fun RelatedAppRow(
     ) {
         AppIcon(
             url = app.icon,
-            contentDescription = appDisplayName(app),
+            contentDescription = appDisplayName(app.displayName, app.source),
             size = 48.dp,
         )
         Spacer(Modifier.width(8.dp))
@@ -353,7 +342,7 @@ fun RelatedAppRow(
                     .fillMaxWidth(),
             ) {
                 Text(
-                    text = title?.let { appDisplayName(it, app.source) } ?: appDisplayName(app),
+                    text = appDisplayName(title, app.source),
                     color = MiuixTheme.colorScheme.onSurface,
                     style = MiuixTheme.textStyles.headline1,
                     fontWeight = FontWeight.Medium,
@@ -412,7 +401,7 @@ private fun LsposedModuleRow(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = appDisplayName(app),
+                text = app.displayName,
                 style = MiuixTheme.textStyles.headline1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -557,7 +546,7 @@ fun AppRow(
             ) {
                 AppIcon(
                     url = app.icon,
-                    contentDescription = appDisplayName(app),
+                    contentDescription = appDisplayName(app.displayName, app.source),
                     size = if (grouped) 48.dp else 52 * spSize,
                     modifier = Modifier
                         .padding(start = if (grouped) 0.dp else 3 * spSize),
@@ -568,7 +557,7 @@ fun AppRow(
                             if (app.source == AppSource.GITHUB) {
                                 "${app.publisherName}/${app.displayName}"
                             } else {
-                                appDisplayName(app)
+                                appDisplayName(app.displayName, app.source)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -932,11 +921,7 @@ private fun ChangeLogActionText(
 private fun appVersionSizeText(app: MarketAppInfo) = buildAnnotatedString {
     val fullSize = formatSize(app.apkSize)
     val deltaSize = formatSize(app.deltaSize)
-    // 体积缺失时也要把版本号亮出来（Google 网页通道的体积可能没补上）
-    if (fullSize.isBlank()) {
-        if (app.versionName.isNotBlank()) append(app.versionName)
-        return@buildAnnotatedString
-    }
+    if (fullSize.isBlank()) return@buildAnnotatedString
     if (app.versionName.isNotBlank()) {
         append(app.versionName)
         append("  ")

@@ -11,7 +11,6 @@ import com.app.market.data.install.backend.PackageInstallerAccess
 import com.app.market.data.install.backend.XIAOMI_MARKET_PACKAGE_NAME
 import com.app.market.data.install.network.ArtifactSourceReader
 import com.app.market.data.install.platform.InstallStatusIntentFactory
-import com.app.market.data.install.storage.ApkCopySaver
 import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.install.InstallEvent
@@ -86,8 +85,6 @@ internal class AndroidInstallRepositoryImpl(
             val staged = stagingDownloader.stage(request) { completed, total ->
                 send(InstallEvent.Progress(completed, total))
             }
-            // 「另存应用安装包」：下载一完成就把副本写到用户指定文件夹
-            ApkCopySaver.save(context, request, staged, preferences)
             // 64 位专用机型（abilist 只有 arm64-v8a）遇到只带 32 位原生库的包，系统会在
             // 会话里抛 INSTALL_FAILED_NO_MATCHING_ABIS，用户看到的就是一串看不懂的英文码。
             // 包已经下完了，先扫一遍 APK 的 lib/ 目录，提前给出人话说明，别白等一次安装。
@@ -102,9 +99,7 @@ internal class AndroidInstallRepositoryImpl(
             val desiredInstaller = if (canImpersonate) desiredInstallerFor(request, mode) else null
             access = backends.get(mode).open(desiredInstaller)
             pendingPackage = request.takeIf {
-                // 安装包总是落位到「安装包保存路径」；安装后是否删除由
-                // 「安装完成后自动删除安装包」决定，与 saveToDownloads 无关
-                it.sourceSavedPackageId == null
+                it.saveToDownloads && it.sourceSavedPackageId == null
             }?.let { packageStore.createPending(it) }
 
             val params = createSessionParams(

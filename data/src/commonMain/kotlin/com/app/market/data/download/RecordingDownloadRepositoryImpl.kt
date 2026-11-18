@@ -164,9 +164,9 @@ internal class RecordingDownloadRepositoryImpl(
         }
     }
 
-    override fun start(meta: DownloadMeta, installAfterDownload: Boolean, saveUri: String?) {
+    override fun start(meta: DownloadMeta, installAfterDownload: Boolean) {
         if (!installAfterDownload) {
-            delegate.start(meta, installAfterDownload = false, saveUri = saveUri)
+            delegate.start(meta, installAfterDownload = false)
             return
         }
         scope.launch {
@@ -193,7 +193,7 @@ internal class RecordingDownloadRepositoryImpl(
                 }.onFailure { debugLog("UpdateHistory") { "mark ${meta.packageName} pending failed: $it" } }
             }
             // 在存储可用时，pending 先于 start 落盘；历史故障不阻断下载主流程。
-            delegate.start(meta, installAfterDownload, saveUri)
+            delegate.start(meta, installAfterDownload)
         }
     }
 

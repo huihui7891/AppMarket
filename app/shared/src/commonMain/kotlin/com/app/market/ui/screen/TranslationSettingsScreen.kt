@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,13 +47,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
     var baseUrlDraft by remember(aiBaseUrl) { mutableStateOf(aiBaseUrl) }
     var apiKeyDraft by remember(aiApiKey) { mutableStateOf(aiApiKey) }
     var modelDraft by remember(aiModel) { mutableStateOf(aiModel) }
-    // 翻译提示词展示生效中的提示词（默认提示词原文），用户直接在此修改；
-    // 只在未编辑过时跟随 aiPrompt（异步加载的已存值），编辑后不被回写覆盖。
-    var promptDraft by remember { mutableStateOf(translations.defaultAiPrompt) }
-    var promptEdited by remember { mutableStateOf(false) }
-    LaunchedEffect(aiPrompt) {
-        if (!promptEdited) promptDraft = aiPrompt.ifBlank { translations.defaultAiPrompt }
-    }
+    var promptDraft by remember(aiPrompt) { mutableStateOf(aiPrompt) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var testResult by remember { mutableStateOf("") }
     var testFailed by remember { mutableStateOf(false) }
@@ -103,7 +96,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     baseUrlDraft = it
                                     scope.launch { translations.setAiBaseUrl(it) }
                                 },
-                                label = "接口地址",
+                                label = "接口地址（如 https://api.openai.com/v1）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -128,7 +121,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                         modelDraft = it
                                         scope.launch { translations.setAiModel(it) }
                                     },
-                                    label = "模型 ID",
+                                    label = "模型 ID（留空用 gpt-4o-mini）",
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -166,11 +159,10 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                             TextField(
                                 value = promptDraft,
                                 onValueChange = {
-                                    promptEdited = true
                                     promptDraft = it
                                     scope.launch { translations.setAiPrompt(it) }
                                 },
-                                label = "翻译提示词",
+                                label = "翻译提示词（留空用默认，可自定义语气/术语）",
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             // 只有 AI 需要「测试连接」：URL/Key/模型都可能填错

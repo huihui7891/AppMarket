@@ -12,11 +12,8 @@ import com.app.market.R
 import com.app.market.data.install.HyperOsFocusCapability
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
-import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
-import com.app.market.domain.repository.UpdatePreferencesRepository
-import com.app.market.ui.util.splitAppDisplayName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +30,6 @@ internal class InstallNotificationCoordinator(
     private val context: Context,
     private val downloads: DownloadRepository,
     private val preferences: InstallerPreferencesRepository,
-    private val updatePrefs: UpdatePreferencesRepository,
     private val firewall: XmsfFirewallGate,
     private val icons: NotificationIconLoader,
 ) {
@@ -86,19 +82,7 @@ internal class InstallNotificationCoordinator(
     fun foregroundNotification(): Notification {
         val active = downloads.states.value.values.filter { it.phase in ActivePhases }
         if (active.isEmpty()) return InstallNotifications.preparing(context)
-        return InstallNotifications.ongoing(context, InstallNotifications.ongoingContent(context, active) {
-            tracked[it.packageName]?.displayName ?: it.displayName
-        }).build()
-    }
-
-    /** 通知显示名：开关「获取真实应用名」开时优先本地真实 label；否则就地裁剪商店名宣传语。 */
-    private suspend fun realName(packageName: String, raw: String, source: AppSource?): String {
-        val label = if (updatePrefs.stripAppNameSubtitle.value) {
-            runCatching { com.app.market.data.platform.installedAppLabel(packageName) }.getOrNull()?.ifBlank { null }
-        } else {
-            null
-        }
-        return label ?: raw.splitAppDisplayName(source).appName
+        return InstallNotifications.ongoing(context, InstallNotifications.ongoingContent(context, active)).build()
     }
 
     fun onForegroundChanged(active: Boolean) {
@@ -128,12 +112,7 @@ internal class InstallNotificationCoordinator(
         val icon = downloads.states.value[packageName]?.icon?.let { icons.remoteIcon(it) }
         notificationManager.notify(
             InstallNotifications.alertId(packageName),
-            InstallNotifications.awaitingConfirm(
-                context,
-                realName(packageName, displayName, downloads.states.value[packageName]?.source),
-                confirmIntent,
-                icon,
-            ),
+            InstallNotifications.awaitingConfirm(context, displayName, confirmIntent, icon),
         )
         return false
     }
@@ -146,7 +125,7 @@ internal class InstallNotificationCoordinator(
     private suspend fun onStates(states: Map<String, DownloadState>) {
         states.forEach { (packageName, state) ->
             val previous = tracked[packageName]?.phase
-            tracked[packageName] = TrackedTask(realName(packageName, state.displayName, state.source), state.phase, state.icon)
+            tracked[packageName] = TrackedTask(state.displayName, state.phase, state.icon)
             if (previous != state.phase) {
                 onPhaseTransition(packageName, previous, state)
             }
@@ -172,11 +151,10 @@ internal class InstallNotificationCoordinator(
                 state.errorMessage.isNotBlank() -> postFailure(state)
                 previous == DownloadPhase.QUEUED || previous == DownloadPhase.DOWNLOADING -> {
                     val icon = icons.remoteIcon(state.icon)
-                    val name = tracked[packageName]?.displayName ?: state.displayName
                     postAlert(
                         packageName = packageName,
-                        notification = InstallNotifications.downloadComplete(context, name, icon),
-                        islandTitle = name,
+                        notification = InstallNotifications.downloadComplete(context, state.displayName, icon),
+                        islandTitle = state.displayName,
                         islandContent = context.getString(R.string.notif_download_complete),
                         icon = icon,
                         dismissAfterSeconds = InstallNotifications.AUTO_HIDE_SECONDS,
@@ -220,11 +198,10 @@ internal class InstallNotificationCoordinator(
             return
         }
         val icon = icons.remoteIcon(state.icon)
-        val name = tracked[state.packageName]?.displayName ?: state.displayName
         postAlert(
             packageName = state.packageName,
-            notification = InstallNotifications.installFailed(context, name, state.errorMessage, icon),
-            islandTitle = name,
+            notification = InstallNotifications.installFailed(context, state.displayName, state.errorMessage, icon),
+            islandTitle = state.displayName,
             islandContent = state.errorMessage.ifBlank { context.getString(R.string.notif_install_failed) },
             icon = icon,
         )
@@ -274,9 +251,7 @@ internal class InstallNotificationCoordinator(
         lastPhaseSignature = phaseSignature
         lastOngoingTime = now
 
-        val content = InstallNotifications.ongoingContent(context, active) {
-            tracked[it.packageName]?.displayName ?: it.displayName
-        }
+        val content = InstallNotifications.ongoingContent(context, active)
         val appIcon = content.iconUrl.takeIf { it.isNotBlank() }?.let { icons.remoteIcon(it) }
         val focus = if (style == "island") resolveFocus() else null
         // 只有「实时通知」档才申请 Live Update 晋升；挂岛载荷时二者互斥
@@ -296,15 +271,10 @@ internal class InstallNotificationCoordinator(
                     actions = content.cancelablePackage?.let { packageName ->
                         listOf(
                             MiIslandExtras.Action(
-                                key = "miui_action_pause",
-                                title = context.getString(R.string.notif_action_pause),
-                                pendingIntent = InstallNotifications.pauseIntent(context, packageName),
-                            ),
-                            MiIslandExtras.Action(
                                 key = "miui_action_cancel",
                                 title = context.getString(R.string.notif_action_cancel),
                                 pendingIntent = InstallNotifications.cancelIntent(context, packageName),
-                            ),
+                            )
                         )
                     } ?: emptyList(),
                 )

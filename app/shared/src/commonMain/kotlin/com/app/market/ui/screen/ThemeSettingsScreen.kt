@@ -287,9 +287,7 @@ private fun ReorderableBottomBarTabs(
                     },
             ) {
                 CardSegmentContainer(
-                    // 整个板块共一张分段卡：第一行负责上方圆角，
-                    // 下方圆角由末尾「设置」段（isLast）收底，中间行首尾都不圆
-                    isFirst = index == 0,
+                    isFirst = false,
                     isLast = false,
                     horizontalPadding = 0.dp,
                 ) {

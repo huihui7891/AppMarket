@@ -1,7 +1,6 @@
 package com.app.market.domain.repository
 
 import com.app.market.domain.model.market.AppSource
-import com.app.market.domain.model.market.CommentSourceSetting
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
@@ -15,6 +14,9 @@ interface UpdatePreferencesRepository {
     val removeSearchAds: StateFlow<Boolean>
     val filterQuickGames: StateFlow<Boolean>
     val filterReservationApps: StateFlow<Boolean>
+    val showAppComments: StateFlow<Boolean>
+    val showSameDeveloper: StateFlow<Boolean>
+    val showPromotions: StateFlow<Boolean>
 
     /** 进入应用时识别剪贴板中的商店链接并询问是否打开。 */
     val detectClipboardLinks: StateFlow<Boolean>
@@ -22,14 +24,9 @@ interface UpdatePreferencesRepository {
     val exactSearch: StateFlow<Boolean>
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val logEnabled: StateFlow<Boolean>
-    /** 日志文件体积上限（字节）；0 = 不限制。超限时截断旧内容，只保留最新日志。 */
-    val logMaxSize: StateFlow<Int>
-        get() = MutableStateFlow(DEFAULT_LOG_MAX_BYTES)
     /** 安装成功后自动删除已保存的安装包。 */
     val autoDeletePackage: StateFlow<Boolean>
     val stripAppNameSubtitle: StateFlow<Boolean>
-    /** Google Play 来源实现：`appmarket`（自研）/ `aurorastore`（Aurora 网页通道）。 */
-    val googlePlayEngine: StateFlow<String>
     /** Google Play device source: false=preset, true=from device. */
     val googleDeviceSource: StateFlow<Boolean>
     /** Google Play 商店地区：`auto` 或 ISO-3166 两位国家码。 */
@@ -47,8 +44,8 @@ interface UpdatePreferencesRepository {
     suspend fun removeGoogleDeviceOverride(key: String) = Unit
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
-    /** 评论来源：关闭 / 跟随应用来源 / 指定来源。 */
-    val commentSource: StateFlow<CommentSourceSetting>
+    /** 评论来源；null 表示「跟随应用来源」（应用来源不支持评论时回退小米）。 */
+    val commentSource: StateFlow<AppSource?>
     val todaySource: StateFlow<AppSource>
     val categorySource: StateFlow<AppSource>
     /** 应用页内容来源；与 [gameCategorySource] 解耦，各页独立设置。 */
@@ -73,26 +70,26 @@ interface UpdatePreferencesRepository {
     suspend fun setRemoveSearchAds(value: Boolean)
     suspend fun setFilterQuickGames(value: Boolean)
     suspend fun setFilterReservationApps(value: Boolean)
+    suspend fun setShowAppComments(value: Boolean)
+    suspend fun setShowSameDeveloper(value: Boolean)
+    suspend fun setShowPromotions(value: Boolean)
     suspend fun setDetectClipboardLinks(value: Boolean)
     suspend fun setExactSearch(value: Boolean)
     /** Release 来源是否包含预发布版本（GitHub/GitLab 的 prerelease、tag 带 beta/rc 等）。 */
     val includePrereleaseUpdates: StateFlow<Boolean>
     suspend fun setIncludePrereleaseUpdates(value: Boolean)
     suspend fun setLogEnabled(value: Boolean)
-    /** 设置日志文件体积上限（字节）；0 = 不限制。 */
-    suspend fun setLogMaxSize(value: Int) = Unit
     suspend fun setAutoDeletePackage(value: Boolean)
 
     /** 上次已询问过的剪贴板链接（统一格式），同一链接只询问一次。 */
     suspend fun lastClipboardLink(): String
     suspend fun setLastClipboardLink(value: String)
     suspend fun setStripAppNameSubtitle(value: Boolean)
-    suspend fun setGooglePlayEngine(value: String)
     suspend fun setGoogleDeviceSource(value: Boolean)
     suspend fun setGoogleRegion(value: String)
     suspend fun setHomePage(value: HomePage)
     suspend fun setSearchSources(value: Set<AppSource>)
-    suspend fun setCommentSource(value: CommentSourceSetting)
+    suspend fun setCommentSource(value: AppSource?)
     suspend fun setTodaySource(value: AppSource)
     suspend fun setCategorySource(value: AppSource)
     suspend fun setAppCategorySource(value: AppSource)
@@ -103,11 +100,6 @@ interface UpdatePreferencesRepository {
     suspend fun setReceivePrerelease(value: Boolean) = Unit
     suspend fun setCheckTimeoutSeconds(value: Int)
     suspend fun setUpdateSourcePriority(value: List<AppSource>)
-    /** 手动检查更新的最近查询（包名 → 版本号，最新在前，最多 8 条）。 */
-    val manualUpdateRecent: StateFlow<List<Pair<String, String>>>
-        get() = MutableStateFlow(emptyList())
-    suspend fun addManualUpdateRecent(packageName: String, versionCode: String) = Unit
-    suspend fun clearManualUpdateRecent() = Unit
     fun isIgnored(app: MarketAppInfo): Boolean
     suspend fun ignoreOnce(app: MarketAppInfo)
     suspend fun ignorePermanently(app: MarketAppInfo)
@@ -118,11 +110,7 @@ interface UpdatePreferencesRepository {
     suspend fun currentFilterReservationApps(): Boolean
     suspend fun loadCachedUpdates(): List<MarketAppInfo>
     suspend fun saveCachedUpdates(updates: List<MarketAppInfo>)
-    suspend fun readPageCache(key: String): String? = null
-    suspend fun writePageCache(key: String, value: String) = Unit
 }
 
 /** 单来源检查更新默认超时（秒）。 */
 const val DEFAULT_CHECK_TIMEOUT_SECONDS: Int = 20
-/** 日志文件体积上限默认值：1MB。 */
-const val DEFAULT_LOG_MAX_BYTES: Int = 1_048_576

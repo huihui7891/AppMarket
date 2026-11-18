@@ -84,8 +84,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -140,19 +138,9 @@ fun TodayTab(
     ) { topPadding, backdropModifier, scrollBehavior ->
         val initialLoading = state.feedLoading && state.feed.items.isEmpty()
         // 今日来源快捷切换：与搜索页同款下拉，切换后立即重载今日内容
-        val todaySourceOptions = com.app.market.domain.model.market.AppSource.orderLikeUpdateSources(
-            com.app.market.domain.model.market.AppSource.entries.filter { it.capabilities.supportsTodayFeed }
-        )
+        val todaySourceOptions = com.app.market.domain.model.market.AppSource.entries
+            .filter { it.capabilities.supportsTodayFeed }
         val todaySourceIndex = todaySourceOptions.indexOf(state.source).coerceAtLeast(0)
-        val refreshState = rememberPullToRefreshState()
-        PullToRefresh(
-            isRefreshing = state.feedRefreshingByPull,
-            onRefresh = viewModel::refreshFeed,
-            pullToRefreshState = refreshState,
-            // contentPadding 的顶部值用来定位刷新图标：对齐标题栏下沿，别吸在屏幕顶端
-            contentPadding = PaddingValues(top = topPadding),
-            refreshTexts = listOf("", "", "", ""),
-        ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(TodayGridMinCellWidth),
             state = listState,
@@ -221,7 +209,6 @@ fun TodayTab(
                         )
                     }
                 }
-        }
         }
     }
 }
@@ -327,7 +314,7 @@ private fun StaticIconRow(
             ) {
                 AppIcon(
                     url = app.icon,
-                    contentDescription = appDisplayName(app),
+                    contentDescription = appDisplayName(app.displayName, app.source),
                     size = iconSize,
                 )
             }
@@ -400,7 +387,7 @@ internal fun ScrollingIconRow(
                         AppIcon(
                             url = app.icon,
                             contentDescription = if (copyIndex == 0 && index < apps.size) {
-                                appDisplayName(app)
+                                appDisplayName(app.displayName, app.source)
                             } else {
                                 null
                             },
@@ -443,7 +430,7 @@ internal fun AdaptiveAppIconRow(
                 apps.forEach { app ->
                     AppIcon(
                         url = app.icon,
-                        contentDescription = appDisplayName(app),
+                        contentDescription = appDisplayName(app.displayName, app.source),
                         size = iconSize,
                     )
                 }
@@ -608,12 +595,12 @@ private fun AppFeatureContent(
     ) {
         AppIcon(
             url = app.icon,
-            contentDescription = appDisplayName(app),
+            contentDescription = appDisplayName(app.displayName, app.source),
             size = 48.dp,
         )
         Column(Modifier.weight(1f)) {
             Text(
-                text = appDisplayName(app),
+                text = appDisplayName(app.displayName, app.source),
                 color = MiuixTheme.colorScheme.onPrimary,
                 style = MiuixTheme.textStyles.headline1.copy(
                     fontWeight = FontWeight.Medium,

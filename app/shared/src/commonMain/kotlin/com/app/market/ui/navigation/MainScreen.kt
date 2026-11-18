@@ -50,16 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -326,10 +317,6 @@ fun MainPage(
         mainPagerState.syncPage()
     }
 
-    LaunchedEffect(selectedPage, tabs) {
-        todayViewModel.setPageVisible(tabs.getOrNull(selectedPage) == MainTab.Today)
-    }
-
     // Update checking (and its permission dance) only applies where app management is supported.
     LaunchedEffect(Unit) {
         if (appManagementSupported && !notificationPermissionRequested) {
@@ -417,6 +404,7 @@ fun MainPage(
                 )
 
                 MainTab.Settings -> SettingsTab(
+                    updatesViewModel = updatesViewModel,
                     bottomPadding = bottomPadding,
                     appManagementSupported = appManagementSupported,
                     onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
@@ -604,8 +592,6 @@ fun MainPage(
                                 .padding(bottom = (bottomBarHeight - 24f).dp),
                         ) {
                         CompositionLocalProvider(LocalDensity provides barDensity) {
-                        var badgeAnchor by remember { mutableStateOf<Rect?>(null) }
-                        var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
                         Box(
                             modifier = Modifier.width(os4LayoutWidth),
                         ) {
@@ -615,7 +601,7 @@ fun MainPage(
                                     icon = tab.icon,
                                     label = stringResource(tab.labelRes),
                                     contentDescription = stringResource(tab.labelRes),
-                                    badge = navigationBadge(tab, updatesState.updates.size) { badgeAnchor = it },
+                                    badge = navigationBadge(tab, updatesState.updates.size),
                                 )
                             },
                             selectedIndex = mainPagerState.selectedPage,
@@ -627,28 +613,6 @@ fun MainPage(
                                 else -> GlassDefaults.Style
                             },
                             )
-                            // 角标置顶层：长按时灰色按压胶囊会盖在库内角标上（缺一角），
-                            // 占位角标只定尺寸，真角标画在整条底栏之上
-                            badgeAnchor?.let { anchor ->
-                                Box(
-                                    Modifier
-                                        .matchParentSize()
-                                        .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
-                                ) {
-                                    Box(
-                                        Modifier.offset {
-                                            IntOffset(
-                                                (anchor.left - overlayOrigin.x).roundToInt(),
-                                                (anchor.top - overlayOrigin.y).roundToInt(),
-                                            )
-                                        },
-                                    ) {
-                                        Badge {
-                                            Text(updatesState.updates.size.toString())
-                                        }
-                                    }
-                                }
-                            }
                         }
                         }
                         }
@@ -757,26 +721,11 @@ private val MainTab.labelRes
 private fun navigationBadge(
     tab: MainTab,
     updateCount: Int,
-    onAnchor: ((Rect) -> Unit)? = null,
 ): (@Composable () -> Unit)? {
     if (!LocalEnableNavigationBadge.current || tab != MainTab.Updates || updateCount <= 0) return null
     return {
-        if (onAnchor == null) {
-            Badge {
-                Text(updateCount.toString())
-            }
-        } else {
-            // 占位角标：只定尺寸与锚点位置，真角标由底栏顶层浮层绘制，
-            // 避免长按时被灰色按压胶囊盖住一角
-            Box(
-                Modifier
-                    .onGloballyPositioned { onAnchor(it.boundsInWindow()) }
-                    .alpha(0f),
-            ) {
-                Badge {
-                    Text(updateCount.toString())
-                }
-            }
+        Badge {
+            Text(updateCount.toString())
         }
     }
 }

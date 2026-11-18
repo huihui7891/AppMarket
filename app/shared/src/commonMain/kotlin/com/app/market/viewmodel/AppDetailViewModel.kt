@@ -3,8 +3,6 @@ package com.app.market.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.app.market.domain.model.download.DownloadMeta
-import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
@@ -47,44 +45,10 @@ class AppDetailViewModel(
     private val downloads: DownloadRepository,
     private val prefs: UpdatePreferencesRepository,
     private val uiPlatform: UiPlatform,
-    private val google: com.app.market.domain.repository.GooglePlayRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AppDetailUiState())
     val uiState: StateFlow<AppDetailUiState> = _uiState.asStateFlow()
-
-    /** 历史版本目录（下载指定版本面板用）；按包名缓存，换应用重新取。 */
-    data class HistoricalVersionsState(
-        val packageName: String = "",
-        val loading: Boolean = false,
-        val loaded: Boolean = false,
-        val errorMessage: String = "",
-        val versions: List<com.app.market.domain.model.market.AppHistoricalVersion> = emptyList(),
-    )
-
-    private val _historicalVersions = MutableStateFlow(HistoricalVersionsState())
-    val historicalVersions: StateFlow<HistoricalVersionsState> = _historicalVersions.asStateFlow()
-    private var historyJob: Job? = null
-
-    fun loadHistoricalVersions(packageName: String, force: Boolean = false) {
-        val state = _historicalVersions.value
-        if (state.loading && state.packageName == packageName) return
-        // 同一应用已成功取过就复用；失败过的允许重取（重新打开面板或点重试）
-        if (!force && state.loaded && state.errorMessage.isEmpty() && state.packageName == packageName) return
-        historyJob?.cancel()
-        historyJob = viewModelScope.launch {
-            _historicalVersions.update { it.copy(packageName = packageName, loading = true, errorMessage = "") }
-            val result = runCatchingCancellable { google.historicalVersions(packageName) }
-            _historicalVersions.update {
-                it.copy(
-                    loading = false,
-                    loaded = result.isSuccess,
-                    errorMessage = result.exceptionOrNull()?.message.orEmpty(),
-                    versions = result.getOrDefault(emptyList()),
-                )
-            }
-        }
-    }
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
 
@@ -92,7 +56,7 @@ class AppDetailViewModel(
     private val _moduleAssets = MutableStateFlow<List<com.app.market.domain.model.market.ModuleAsset>>(emptyList())
     val moduleAssets: StateFlow<List<com.app.market.domain.model.market.ModuleAsset>> = _moduleAssets.asStateFlow()
 
-    /** LSPosed 模块的历史发布（新到旧），用于「显示历史版本」。 */
+    /** LSPosed 模块的历史发布（新到旧），用于「显示较早版本」。 */
     private val _moduleReleases =
         MutableStateFlow<List<com.app.market.domain.model.market.ModuleRelease>>(emptyList())
     val moduleReleases: StateFlow<List<com.app.market.domain.model.market.ModuleRelease>> =
@@ -122,6 +86,10 @@ class AppDetailViewModel(
         _selectedAssetName.value = name
     }
 
+    // Detail-page sections gated by user preference (all default off).
+    val showComments: StateFlow<Boolean> = prefs.showAppComments
+    val showSameDeveloper: StateFlow<Boolean> = prefs.showSameDeveloper
+    val showPromotions: StateFlow<Boolean> = prefs.showPromotions
 
     // in-flight 去重靠 job 而非布尔标记：失败后必须允许重新加载，否则错误态永久卡死
     private var loadJob: Job? = null
@@ -166,16 +134,15 @@ class AppDetailViewModel(
         viewModelScope.launch {
             prefs.initialized.first { it }
             supervisorScope {
-                // 评论：由「评论来源」决定取不取——关闭、或跟随到取不到评论的来源，就不显示
-                val commentSource = prefs.commentSource.value.resolve(source)
-                if (commentSource == null) {
-                    // 关闭：只丢弃评论正文（不显示评论列表），评论数量仍保留展示
-                    updateCurrentDetail(detail) {
-                        it.copy(comments = emptyList())
-                    }
-                } else launch {
+                if (prefs.showAppComments.value) launch {
                     runCatchingCancellable {
-                        sources.appComments(commentSource, detail.app)
+                        sources.appComments(
+                            com.app.market.domain.model.market.AppSource.effectiveCommentSource(
+                                prefs.commentSource.value,
+                                source,
+                            ),
+                            detail.app,
+                        )
                     }
                         .onSuccess { comments ->
                             updateCurrentDetail(detail) {
@@ -185,6 +152,10 @@ class AppDetailViewModel(
                                 )
                             }
                         }
+                }
+                if (prefs.showSameDeveloper.value) launch {
+                    runCatchingCancellable { sources.sameDeveloperApps(source, detail.app) }
+                        .onSuccess { apps -> updateCurrentDetail(detail) { it.copy(sameDeveloperApps = apps) } }
                 }
             }
         }
@@ -275,50 +246,6 @@ class AppDetailViewModel(
         }
     }
 
-    /** 下载指定 versionCode（Google Play 历史版本）：按用户输入的版本号取包，不做新旧比较。仅下载不安装。 */
-    fun installVersion(app: MarketAppInfo, versionCode: Long, versionName: String) {
-        if (app.isReservation() || app.isDownloadBlocked()) return
-        if (!pendingDownloads.add(app.packageName)) return
-        viewModelScope.launch {
-            try {
-                runCatchingCancellable {
-                    downloadMeta(app.copy(versionCode = versionCode), update = true)
-                }
-                    .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false) }
-                    .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
-            } finally {
-                pendingDownloads.remove(app.packageName)
-            }
-        }
-    }
-
-    /** 「另存」历史版本：弹系统文档创建器选保存位置，下载完成后把安装包写到所选位置（仅下载不安装）。 */
-    fun saveVersionAs(app: MarketAppInfo, versionCode: Long, versionName: String) {
-        if (app.isReservation() || app.isDownloadBlocked()) return
-        if (!pendingDownloads.add(app.packageName)) return
-        viewModelScope.launch {
-            try {
-                val fileName = "${app.displayName}-$versionCode.apk"
-                val uri = uiPlatform.pickSaveUri(fileName, "application/vnd.android.package-archive")
-                if (uri == null) return@launch
-                runCatchingCancellable {
-                    downloadMeta(app.copy(versionCode = versionCode), update = true)
-                }
-                    .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false, saveUri = uri) }
-                    .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
-            } finally {
-                pendingDownloads.remove(app.packageName)
-            }
-        }
-    }
-
-    /** 历史版本「另存/下载」：下载管理的版本行只显示所选版本，而不是「当前版本 → 最新版本」。 */
-    private fun DownloadMeta.asPickedVersion(versionName: String): DownloadMeta =
-        copy(
-            versionName = versionName.ifBlank { versionCode.toString() },
-            installedVersionName = "",
-        )
-
     fun redownload(app: MarketAppInfo) {
         if (app.isDownloadBlocked()) return
         if (!pendingDownloads.add(app.packageName)) return
@@ -336,38 +263,6 @@ class AppDetailViewModel(
     private suspend fun downloadMeta(app: MarketAppInfo, update: Boolean, assetName: String? = null) =
         if (update) sources.downloadUpdateMeta(app.source, app)
         else sources.downloadMeta(app.source, app, app.displayName, assetName)
-
-    /** 历史版本卡片的附件下载：downloadMeta 解析链路只认最新版，这里直接用发布资产直链。 */
-    fun downloadReleaseAsset(
-        app: MarketAppInfo,
-        versionName: String,
-        versionCode: Long,
-        asset: com.app.market.domain.model.market.ModuleAsset,
-    ) {
-        if (!pendingDownloads.add(asset.name)) return
-        viewModelScope.launch {
-            try {
-                downloads.start(
-                    DownloadMeta(
-                        appId = app.appId,
-                        packageName = app.packageName,
-                        displayName = app.displayName,
-                        versionName = versionName,
-                        versionCode = versionCode,
-                        url = asset.url,
-                        size = asset.size,
-                        parts = listOf(DownloadPart(asset.name, "base", asset.url, asset.size)),
-                        icon = app.icon,
-                        source = app.source,
-                    ),
-                    // 只有 APK 才下完即装；zip/内核镜像等只下载，去下载页取
-                    installAfterDownload = asset.name.endsWith(".apk", ignoreCase = true),
-                )
-            } finally {
-                pendingDownloads.remove(asset.name)
-            }
-        }
-    }
 
     fun openApp(app: MarketAppInfo) {
         // OPPO/三星/华为的 openLink 只是商店深链回退，不是已安装应用的启动目标

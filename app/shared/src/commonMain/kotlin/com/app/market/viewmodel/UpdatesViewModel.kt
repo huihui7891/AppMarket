@@ -9,7 +9,6 @@ import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
-import com.app.market.domain.model.market.CommentSourceSetting
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
@@ -93,7 +92,6 @@ class UpdatesViewModel(
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
     private val selfUpdateRepository: SelfUpdateRepository,
-    private val google: com.app.market.domain.repository.GooglePlayRepository,
 ) : ViewModel() {
 
     // Seeded loading=true so Compose can request notification permission before the first live check
@@ -109,7 +107,7 @@ class UpdatesViewModel(
     val homePage: StateFlow<HomePage> = prefs.homePage
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
     val todaySource: StateFlow<AppSource> = prefs.todaySource
-    val commentSource: StateFlow<CommentSourceSetting> = prefs.commentSource
+    val commentSource: StateFlow<AppSource?> = prefs.commentSource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
     val appCategorySource: StateFlow<AppSource> = prefs.appCategorySource
     val gameCategorySource: StateFlow<AppSource> = prefs.gameCategorySource
@@ -117,6 +115,9 @@ class UpdatesViewModel(
     val updateSourcePriority: StateFlow<List<AppSource>> = prefs.updateSourcePriority
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
+    val showAppComments: StateFlow<Boolean> = prefs.showAppComments
+    val showSameDeveloper: StateFlow<Boolean> = prefs.showSameDeveloper
+    val showPromotions: StateFlow<Boolean> = prefs.showPromotions
 
     /** 进入应用时识别剪贴板中的商店链接。 */
     val detectClipboardLinks: StateFlow<Boolean> = prefs.detectClipboardLinks
@@ -125,7 +126,6 @@ class UpdatesViewModel(
     val includePrereleaseUpdates: StateFlow<Boolean> = prefs.includePrereleaseUpdates
     /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val logEnabled: StateFlow<Boolean> = prefs.logEnabled
-    val logMaxSize: StateFlow<Int> = prefs.logMaxSize
     /** 安装成功后自动删除已保存的安装包。 */
     val autoDeletePackage: StateFlow<Boolean> = prefs.autoDeletePackage
 
@@ -266,12 +266,14 @@ class UpdatesViewModel(
     fun setRemoveSearchAds(value: Boolean) = persist { prefs.setRemoveSearchAds(value) }
     fun setFilterQuickGames(value: Boolean) = persist { prefs.setFilterQuickGames(value) }
     fun setFilterReservationApps(value: Boolean) = persist { prefs.setFilterReservationApps(value) }
+    fun setShowAppComments(value: Boolean) = persist { prefs.setShowAppComments(value) }
+    fun setShowSameDeveloper(value: Boolean) = persist { prefs.setShowSameDeveloper(value) }
+    fun setShowPromotions(value: Boolean) = persist { prefs.setShowPromotions(value) }
     fun setDetectClipboardLinks(value: Boolean) = persist { prefs.setDetectClipboardLinks(value) }
     fun setExactSearch(value: Boolean) = persist { prefs.setExactSearch(value) }
     fun setIncludePrereleaseUpdates(value: Boolean) =
         persist { prefs.setIncludePrereleaseUpdates(value) }
     fun setLogEnabled(value: Boolean) = persist { prefs.setLogEnabled(value) }
-    fun setLogMaxSize(value: Int) = persist { prefs.setLogMaxSize(value) }
     fun setAutoDeletePackage(value: Boolean) = persist { prefs.setAutoDeletePackage(value) }
     fun setStripAppNameSubtitle(value: Boolean) = persist { prefs.setStripAppNameSubtitle(value) }
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
@@ -315,10 +317,7 @@ class UpdatesViewModel(
     fun setAppCategorySource(value: AppSource) = persist { prefs.setAppCategorySource(value) }
     fun setGameCategorySource(value: AppSource) = persist { prefs.setGameCategorySource(value) }
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
-    fun setCommentSource(value: CommentSourceSetting) = persist { prefs.setCommentSource(value) }
-    /** 「Google Play 来源设置」：appmarket（自研）/ aurorastore（Aurora 网页通道）。 */
-    val googlePlayEngine: StateFlow<String> = prefs.googlePlayEngine
-    fun setGooglePlayEngine(value: String) = persist { prefs.setGooglePlayEngine(value) }
+    fun setCommentSource(value: AppSource?) = persist { prefs.setCommentSource(value) }
     fun setUpdateSources(value: Set<AppSource>) = persist { prefs.setUpdateSources(value) }
     fun setUpdateSourcePriority(value: List<AppSource>) = persist { prefs.setUpdateSourcePriority(value) }
     /** 更新页卡片来源角标（更新来源为「全部」时显示）。 */
@@ -388,32 +387,19 @@ class UpdatesViewModel(
         if (initialCheckStarted) return
         initialCheckStarted = true
         cacheLoadJob = viewModelScope.launch {
-            // 第一步（毫秒级）：读磁盘缓存，只查这几十个包名的本地版本来过滤「已装上」的行，
-            // 立刻铺列表 —— 第一眼看到的是缓存，不是进度圈。
-            // 之前为了压制「更新完幽灵行」改成先全量对账再铺，但全量扫描要 1~2 秒，
-            // 那段时间 loading=true，页面只能先显示进度条，就是用户抱怨的那个现象。
-            val raw = runCatchingCancellable { sources.loadRawCachedUpdates() }
+            // 直接读「对过账」的缓存：先把已装版本算出来，再铺列表。
+            // 之前是先铺原始缓存、再异步对账，于是「刚更新完的应用」会先以更新行闪一下，
+            // 过一两秒才消失 —— 用户看到的就是「更新完缓存还在，过会又没了」。
+            // 扫描包列表要一两秒，期间 loading 仍为 true，页面显示进度圈而不是幽灵行。
+            val reconciled = runCatchingCancellable { sources.loadReconciledCachedUpdates() }
                 .getOrDefault(emptyList())
-            val installed = if (raw.isEmpty()) emptyMap()
-            else runCatchingCancellable {
-                packages.installedVersionCodes(raw.map { it.packageName }.distinct())
-            }.getOrDefault(emptyMap())
-            // 登记本地版本：dropAlreadyInstalled 据此剔除已装上/已装更新版本的行，
-            // 后续检查结果再把这些行带回来也会被同样剔掉
-            installed.forEach { (name, code) -> installedDuringCheck[name] = code }
-            val list = dropAlreadyInstalled(raw)
+            val list = dropAlreadyInstalled(reconciled)
             if (list.isEmpty()) return@launch
             val ordered = orderByPriority(list)
             _raw.update { current ->
                 if (current.all.isNotEmpty()) current
                 else current.copy(loading = false, checkFailed = false, all = ordered)
             }
-            // 第二步（后台）：全量扫描对账 + 结果写回磁盘（loadReconciledCachedUpdates 内部
-            // 就会把对账结果写回缓存），只做事、不碰列表。
-            // 不能拿 settled 去覆盖 current.all：检查已经在跑，列表里可能已有本轮新发现
-            // （或合并中）的条目，覆盖会把它们抹掉，等检查完合并又「回来」——那正是用户
-            // 报的「更新检查过程被移除，检查完又回来」。
-            runCatchingCancellable { sources.loadReconciledCachedUpdates() }
         }
     }
 

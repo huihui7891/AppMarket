@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.repository.ReleaseTokenRepository
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
@@ -50,6 +51,9 @@ fun GitHubLoginDialog(
     repository: ReleaseTokenRepository,
     onDismissRequest: () -> Unit,
 ) {
+    LaunchedEffect(show) {
+        AppLog.log("GitHubLoginDialog composed, show=$show")
+    }
     if (!show) return
 
     val state by repository.state.collectAsStateWithLifecycle()

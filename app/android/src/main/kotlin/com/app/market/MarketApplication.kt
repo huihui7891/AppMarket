@@ -47,7 +47,6 @@ class MarketApplication : Application(), KoinComponent {
     }
 
     private val downloads: DownloadRepository by inject()
-    private val installerPrefs: com.app.market.domain.repository.InstallerPreferencesRepository by inject()
     private val updatePrefs: UpdatePreferencesRepository by inject()
     private val notifications: InstallNotificationCoordinator by inject()
     private val httpClient: HttpClient by inject()
@@ -68,15 +67,6 @@ class MarketApplication : Application(), KoinComponent {
             CrashLogger.enabled = logEnabled
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                 updatePrefs.logEnabled.collect { CrashLogger.enabled = it }
-            }
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                updatePrefs.logMaxSize.collect { CrashLogger.maxBytes = it }
-            }
-            // 「安装包保存路径」：log 日志跟随安装包落位目录
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                runCatching {
-                    CrashLogger.setBaseDirectory(installerPrefs.packageSaveDirectory())
-                }
             }
         }
         // Google Play 设备信息：设置为「从设备获取」时用本机 Build 覆盖预置指纹（默认预置）
@@ -116,6 +106,7 @@ class MarketApplication : Application(), KoinComponent {
         }
         // data 模块读本地应用图标时需要 Context（LSPosed 模块仓库/更新列表用）
         com.app.market.data.platform.AppIconContextHolder.context = applicationContext
+        CrashLogger.log("before startKoin")
         startKoin {
             modules(
                 applicationModule,
@@ -125,14 +116,21 @@ class MarketApplication : Application(), KoinComponent {
                 viewModelModule,
             )
         }
+        CrashLogger.log("after startKoin")
+        CrashLogger.log("before setupImageLoader")
         setupImageLoader(httpClient)
+        CrashLogger.log("after setupImageLoader")
         registerPackageChangedReceiver()
         // Eagerly construct the download graph so persisted task and update-history
         // reconciliation also run when the user has not opened a download screen.
+        CrashLogger.log("before eager downloads graph")
         downloads
+        CrashLogger.log("after eager downloads graph")
         // Eagerly start the notification coordinator so it observes install progress
         // from process start, independent of any UI or the foreground service.
+        CrashLogger.log("before eager notifications")
         notifications
+        CrashLogger.log("before auto proxy core")
         autoStartProxyCore()
         CrashLogger.log("Application.onCreate done")
     }

@@ -732,7 +732,7 @@ private typealias RegionOption = Pair<String, String>
 
 /** Google Play 商店地区：`auto` 跟随出口 IP，其余为两位国家码（对应请求的 `gl` 参数）。 */
 private val GooglePlayRegionOptions: List<RegionOption> = listOf(
-    "auto" to "自动",
+    "auto" to "自动（跟随代理出口 IP）",
     "us" to "美国",
     "gb" to "英国",
     "ca" to "加拿大",

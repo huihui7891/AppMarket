@@ -27,6 +27,7 @@ class InstallHistoryViewModel(
 
     /** packageName → (本机应用名, 本机图标 file:// URL) */
     private val fixes = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
+
     val entries: StateFlow<List<InstallHistoryEntry>> =
         combine(store.entries, fixes) { list, resolved ->
             list.map { entry ->
@@ -34,15 +35,18 @@ class InstallHistoryViewModel(
                 val nameNeedsFix = entry.displayName.isBlank() || entry.displayName == entry.packageName
                 entry.copy(
                     displayName = if (nameNeedsFix && fix.first.isNotBlank()) fix.first else entry.displayName,
-                    localLabel = fix.first.ifBlank { entry.localLabel },
                     icon = entry.icon.ifBlank { fix.second },
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         viewModelScope.launch {
             store.entries.collect { list ->
-                list.map { it.packageName }
+                list.filter {
+                    it.icon.isBlank() || it.displayName.isBlank() || it.displayName == it.packageName
+                }
+                    .map { it.packageName }
                     .distinct()
                     .filter { it !in fixes.value }
                     .forEach { pkg ->

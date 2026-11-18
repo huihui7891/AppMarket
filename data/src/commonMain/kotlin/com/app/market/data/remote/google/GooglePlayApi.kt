@@ -14,14 +14,11 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -48,13 +45,15 @@ internal class GooglePlayApi(
     private val restoreSession: (() -> String?)? = null,
     private val persistSession: ((String) -> Unit)? = null,
 ) {
-    /** Aurora 网页通道（batchexecute）：搜索/详情，免鉴权。 */
-    internal val webApi = com.app.market.data.remote.google.aurora.AuroraWebApi(client)
     private var cachedSession: GooglePlaySession? = null
     private var cachedAt: Long = 0L
     /** 当前缓存 token 是用哪个地区配置签发的（地区变更后需要重新鉴权）。 */
     private var sessionRegionGeneration: Int = -1
 
+    /** 搜索结果内存缓存：5 分钟内同关键词直接复用，不再打网络。 */
+    private val searchCache = HashMap<String, Pair<Long, List<GoogleAppRecord>>>()
+    /** 榜单包名缓存（网页 /store/apps/top 一页 ~50 条，10 分钟内复用）。 */
+    private var topChartCache: Pair<Long, List<String>>? = null
 
     private fun nowMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
     private val sessionMutex = Mutex()
@@ -68,8 +67,20 @@ internal class GooglePlayApi(
     private val regionCode: String
         get() = GoogleRegion.trim().lowercase().takeIf { it.isNotEmpty() && it != "auto" } ?: ""
 
+    /** 网页兜底的语言：跟随地区，未设置时用简中。 */
+    private val regionLanguage: String
+        get() = when (regionCode) {
+            "cn" -> "zh-CN"
+            "tw" -> "zh-TW"
+            "hk" -> "zh-HK"
+            "jp" -> "ja"
+            "kr" -> "ko"
+            "us", "gb", "sg", "au", "ca" -> "en"
+            else -> "zh-CN"
+        }
+
     private fun io.ktor.client.request.HttpRequestBuilder.applyRegion(appendGl: Boolean = true) {
-        header("Accept-Language", "zh-CN,zh;q=0.9")
+        url.parameters.append("hl", regionLanguage)
         if (appendGl && regionCode.isNotEmpty()) url.parameters.append("gl", regionCode.uppercase())
     }
 
@@ -231,36 +242,19 @@ internal class GooglePlayApi(
         return gzipBase64(header)
     }
 
-    /**
-     * x-dfe-item-field-mask：FieldMask{3: RegionalMetadata 位集, 4: GenericMetadata 位集}，
-     * 位号 = proto 字段号，标准 Base64 无 padding（不可用 urlsafe）。
-     * slim=true 只请求版本/体积（搜索卡补数据用）：实测单条 23KB→389B、整响应 30 倍差距，
-     * 版本/体积一字不差（已拿真实响应核对），搜索提速靠这个。
-     */
-    private fun itemFieldMask(slim: Boolean = false): String {
-        val shared = ByteArray(17)
-        val specific = ByteArray(17)
-        fun set(arr: ByteArray, bit: Int) {
-            arr[bit / 8] = (arr[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
+    /** x-dfe-item-field-mask：FieldMask{3,4: bitset(1..128)}，标准 Base64 无 padding（不可用 urlsafe）。 */
+    private fun itemFieldMask(): String {
+        val bits = ByteArray(17)
+        for (bit in 1..128) {
+            bits[bit / 8] = (bits[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
         }
-        if (slim) {
-            // RegionalMetadata：1=包名、3=GenericMetadata 容器
-            set(shared, 1); set(shared, 3)
-            // GenericMetadata：2=versionInfo、27/47=ApkMetadataWrapper（total_size/package_size）
-            set(specific, 2); set(specific, 27); set(specific, 47)
-        } else {
-            for (bit in 1..128) {
-                set(shared, bit)
-                set(specific, bit)
-            }
-        }
-        return B64.encode(PbW.msg(3, shared) + PbW.msg(4, specific), urlSafe = false, pad = false)
+        return B64.encode(PbW.msg(3, bits) + PbW.msg(4, bits), urlSafe = false, pad = false)
     }
 
     // ---------------- 端点 ----------------
 
     /** `/fdfe/getItems`：一次批量返回各包的版本/标题/图标（响应为裸 ItemResponse）。按 20 个一批。 */
-suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: Boolean = false, slim: Boolean = false): List<GoogleAppRecord> {
+suspend fun getItems(packages: List<String>, fillSizes: Boolean = true): List<GoogleAppRecord> {
         val unique = packages.distinct()
         if (unique.isEmpty()) return emptyList()
         // 并行分片：Play 批量接口每片 20 个包名，24 条首屏就要 2 片，
@@ -269,17 +263,9 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         val perChunk = coroutineScope {
             chunks.map { chunk ->
                 async {
-                    if (strict) {
-                        fetchItemsChunk(chunk, fillSizes, slim)
-                    } else {
-                        try {
-                            fetchItemsChunk(chunk, fillSizes, slim)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            com.app.market.domain.diagnostic.AppLog.log("GoogleItems chunk fail: " + e.message)
-                            emptyList<GoogleAppRecord>()
-                        }
+                    runCatching { fetchItemsChunk(chunk, fillSizes) }.getOrElse { e ->
+                        com.app.market.domain.diagnostic.AppLog.log("GoogleItems chunk fail: " + e.message)
+                        emptyList<GoogleAppRecord>()
                     }
                 }
             }.awaitAll()
@@ -288,7 +274,7 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
     }
 
     /** 单片（≤20 个包名）批量取详情；fillSizes=false 时跳过串行体积补齐（搜索首屏不值得等它）。 */
-    private suspend fun fetchItemsChunk(chunk: List<String>, fillSizes: Boolean, slim: Boolean = false): List<GoogleAppRecord> {
+    private suspend fun fetchItemsChunk(chunk: List<String>, fillSizes: Boolean): List<GoogleAppRecord> {
         val results = ArrayList<GoogleAppRecord>()
         run {
             val s = session()
@@ -296,35 +282,31 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
                 .map { pkg -> PbW.msg(2, PbW.msg(1, PbW.msg(1, PbW.str(1, pkg)))) }
                 .fold(ByteArray(0)) { acc, bytes -> acc + bytes }
             val bytes = try {
-                postItems(s, body, slim)
+                postItems(s, body)
             } catch (e: Exception) {
                 // 仅 401（token 过期）才换 token 重试，其余直接抛（避免无谓的二次鉴权拖慢速度）
-                if ("401" in (e.message ?: "")) postItems(session(forceRefresh = true), body, slim) else throw e
+                if ("401" in (e.message ?: "")) postItems(session(forceRefresh = true), body) else throw e
             }
-            fun parseAll(raw: ByteArray): List<GoogleAppRecord> {
-                val root = decodeBody(raw)
-                val items = root.msgs(11)
-                    .ifEmpty { root.flatMap { it.children }.filter { it.tag == 11 } }
-                return items.mapNotNull { parseItem(it) }
-            }
-            var parsed = parseAll(bytes)
-            // Play 偶发「降级」响应（无版本号/体积，实测随机出现）：整片降级就原样重取一次再解析
-            if (parsed.isNotEmpty() && parsed.all { it.versionCode <= 0L && it.fileSize <= 0L }) {
-                val again = try {
-                    parseAll(postItems(s, body, slim))
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                if (again != null && again.any { it.versionCode > 0L || it.fileSize > 0L }) parsed = again
-            }
+            val root = decodeBody(bytes)
+            val items = root.msgs(11)
+                .ifEmpty { root.flatMap { it.children }.filter { it.tag == 11 } }
+            val parsed = items.mapNotNull(::parseItem)
             if (parsed.isEmpty()) {
                 // 批量拿不到条目时留存响应头部，离线即可定案
                 com.app.market.domain.diagnostic.AppLog.log(
                     "GoogleItems empty: req=${chunk.size} bytes=${bytes.size} head=${headHex(bytes)}",
                 )
+                com.app.market.domain.diagnostic.AppLog.log(
+                    "GoogleItemsDump: " + B64.encode(
+                        bytes.copyOfRange(0, minOf(1500, bytes.size)),
+                        urlSafe = false,
+                        pad = true,
+                    ),
+                )
             } else {
+                com.app.market.domain.diagnostic.AppLog.log(
+                    "GoogleItems: req=${chunk.size} got=${parsed.size} icons=${parsed.count { it.icon.isNotBlank() }}",
+                )
                 if (parsed.all { it.icon.isBlank() }) {
                     val first = parsed.first()
                     com.app.market.domain.diagnostic.AppLog.log(
@@ -334,6 +316,7 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
             }
             // 批量响应里 size 缺失时用网页详情页补齐。
             // 注意：必须串行且限量——并发一堆网页请求会触发 Play 风控，把后续 fdfe 请求打成 401。
+            val itemsStartedAt = nowMillis()
             var filled = parsed
             val sizeDeadline = nowMillis() + SizeFillBudgetMs
             val missing = parsed.filter { it.fileSize <= 0L }.take(SizeFillMaxLookups)
@@ -358,6 +341,10 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
                     if (rec.fileSize <= 0L && size > 0L) rec.copy(fileSize = size) else rec
                 }
             }
+            com.app.market.domain.diagnostic.AppLog.log(
+                "GoogleItemsSize: req=${chunk.size} got=${filled.size} " +
+                    "withSize=${filled.count { it.fileSize > 0L }} 耗时=${nowMillis() - itemsStartedAt}ms",
+            )
             results += filled
         }
         return results
@@ -401,12 +388,12 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         runCatching { session() }
     }
 
-    private suspend fun postItems(s: GooglePlaySession, body: ByteArray, slim: Boolean = false): ByteArray {
+    private suspend fun postItems(s: GooglePlaySession, body: ByteArray): ByteArray {
         val response = client.post("$AnonymousBase/fdfe/getItems") {
             anonHeaders(s).forEach { (k, v) -> header(k, v) }
             if (regionCode.isNotEmpty()) url.parameters.append("gl", regionCode.uppercase())
             header("Authorization", "Bearer ${s.authToken}")
-            header("x-dfe-item-field-mask", itemFieldMask(slim))
+            header("x-dfe-item-field-mask", itemFieldMask())
             contentType(ContentType.parse("application/x-protobuf"))
             setBody(body)
         }
@@ -416,53 +403,349 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         return response.readBytes()
     }
 
-    // 搜索和分类列表直接解析 Play 网页；版本、下载与更新仍使用 Play 接口。
-
+    /** `/fdfe/search`：c=3 全应用分类，o= 偏移分页。 */
     suspend fun search(keyword: String, page: Int): List<GoogleAppRecord> {
+        val searchStartedAt = nowMillis()
+        val cacheKey = keyword.trim().lowercase() + "|" + page
+        searchCache[cacheKey]?.let { (at, cached) ->
+            if (nowMillis() - at < SearchCacheTtlMs) {
+                AppLog.log("GoogleSpeed: cache hit q=$keyword page=$page n=${cached.size}")
+                return cached
+            }
+            searchCache.remove(cacheKey)
+        }
+        // 网页版搜索优先：play.google.com/store/search 一次 HTML（~1.2MB，1.5~2s）就能拿到
+        // 与 Play 商店 App 完全同序的 ~30 条结果（含「沾点边」的相关应用），且不需要 dispenser 鉴权；
+        // 旧的 fdfe /fdfe/search 按 cluster 返回，命中精确匹配时首页只有 1~5 条，也解释不了「为什么少」。
+        if (page == 0) {
+            val webStartedAt = nowMillis()
+            val pkgs = runCatching { webSearchPackages(keyword, limit = WebPrimaryLimit) }
+                .getOrElse { e ->
+                    AppLog.log("GoogleWebPrimary fail: " + e.message)
+                    emptyList()
+                }
+            AppLog.log(
+                "GoogleWebPrimary: q=" + keyword + " pkgs=" + pkgs.size + " 网页耗时=" + (nowMillis() - webStartedAt) + "ms",
+            )
+            if (pkgs.size >= 3) {
+                val itemsStartedAt = nowMillis()
+                val records = runCatching { getItems(pkgs) }.getOrDefault(emptyList())
+                val byPkg = records.associateBy { it.packageName.lowercase() }
+                val ordered = pkgs.mapNotNull { byPkg[it.lowercase()] }.ifEmpty {
+                    pkgs.map { placeholderRecord(it) }
+                }
+                AppLog.log(
+                    "GoogleWebPrimary: q=" + keyword + " 详情=" + ordered.size + " 详情耗时=" + (nowMillis() - itemsStartedAt) +
+                        "ms 总耗时=" + (nowMillis() - searchStartedAt) + "ms",
+                )
+                if (ordered.size >= MinResultsToCache) {
+                    searchCache[cacheKey] = nowMillis() to ordered
+                    return ordered
+                }
+            }
+        }
+        // 搜索全面走网页版：第一页已经拿到 Play 商店同序的 ~24 条结果，
+        // 后续分页不再回退到 fdfe（那一路经常返回 0 条，还白花 1.4s 一次）。
         if (page > 0) return emptyList()
-        val response = client.get("https://play.google.com/store/search") {
+        val offset = page.coerceAtLeast(0) * PageSize
+        // fdfe 全程兜在 try 里：鉴权失败（401，dispenser token 失效/被风控）、空结果、网络异常
+        // 一律不让异常冒泡，统一交给下面的网页版兜底，搜索永远有结果可看
+        val merged = try {
+            fetchSearch(keyword, page, offset, forceRefresh = false)
+        } catch (e: Throwable) {
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearch fail: ${e.message}")
+            emptyList()
+        }.ifEmpty {
+            // 401/空结果：换新 token 重试一次（dispenser 重签身份，有时能自愈）
+            try {
+                fetchSearch(keyword, page, offset, forceRefresh = true)
+            } catch (e: Throwable) {
+                com.app.market.domain.diagnostic.AppLog.log("GoogleSearch retry fail: ${e.message}")
+                emptyList()
+            }
+        }
+        // 带 gl 拿不到东西：某些地区 Play 会按「token 国家 ≠ gl」直接返回空列表。
+        // 去掉 gl 让服务端按出口 IP 判地区，再试一次。
+        if (merged.isNotEmpty()) {
+            // Play 的 /fdfe/search 是按 cluster 返回的：命中「精确匹配」时第一页常常只有 1~3 条，
+            // 后面的相关应用要靠 o= 偏移继续取。条数明显偏少时自动补 1~2 页，凑够一屏再返回，
+            // 否则用户看到的就是「同一个词有时一堆、有时只有一条」。
+            var mergedAll = merged
+            if (page == 0 && mergedAll.size < MinSearchResults) {
+                var nextOffset = offset + PageSize
+                var extraPages = 0
+                val seenPkg = mergedAll.map { it.packageName.lowercase() }.toHashSet()
+                while (mergedAll.size < MinSearchResults && extraPages < MaxExtraPages) {
+                    extraPages++
+                    val more = runCatching {
+                        fetchSearch(keyword, page + extraPages, nextOffset, forceRefresh = false)
+                    }.getOrElse { e ->
+                        com.app.market.domain.diagnostic.AppLog.log(
+                            "GoogleSearch extra page fail: ${e.message}",
+                        )
+                        emptyList()
+                    }
+                    if (more.isEmpty()) break
+                    val add = more.filter { seenPkg.add(it.packageName.lowercase()) }
+                    com.app.market.domain.diagnostic.AppLog.log(
+                        "GoogleSearch extra page=$extraPages got=${more.size} new=${add.size} off=$nextOffset",
+                    )
+                    if (add.isEmpty()) break
+                    mergedAll = mergedAll + add
+                    nextOffset += PageSize
+                }
+            }
+            // 条数太少的结果不再写缓存：否则 5 分钟内怎么搜都只有那一条
+            if (mergedAll.size >= MinResultsToCache) {
+                searchCache[cacheKey] = nowMillis() to mergedAll
+            }
+            AppLog.log(
+                "GoogleSpeed: q=$keyword page=$page 总耗时=${nowMillis() - searchStartedAt}ms 结果=${mergedAll.size}",
+            )
+            return mergedAll
+        }
+        // 网页兜底只在 fdfe 空结果时才做（它要拉 1MB HTML，是搜索慢的另一半原因）
+        val retriedNoGl = if (merged.isEmpty() && regionCode.isNotEmpty()) {
+            com.app.market.domain.diagnostic.AppLog.log(
+                "GoogleSearch: gl=${regionCode.uppercase()} 无结果，去掉 gl 重试",
+            )
+            val again = try {
+                fetchSearch(keyword, page, offset, forceRefresh = true, includeGl = false)
+            } catch (e: Throwable) {
+                com.app.market.domain.diagnostic.AppLog.log("GoogleSearch no-gl fail: ${e.message}")
+                emptyList()
+            }
+            if (again.isNotEmpty()) return again
+            true
+        } else {
+            false
+        }
+        // 本机指纹没结果：Play 多半把它识别成未认证设备（兼容集为空）。
+        // 切回预置指纹（不递归重试，递归会叠加栈深度），后续请求自然用预置身份。
+        if (GoogleDeviceSourceFromSystem && !GoogleDevicePropsPresetFallback) {
+            switchToPresetDeviceProps("search q=$keyword")
+        }
+        // fdfe 不可用（401/空结果/异常）时兜底：Play 网页版搜索提包名，getItems 补详情
+        if (page == 0 && merged.isEmpty()) {
+            var pkgs = runCatching { webSearchPackages(keyword) }.getOrDefault(emptyList())
+            if (pkgs.isEmpty() && regionCode.isNotEmpty()) {
+                pkgs = runCatching { webSearchPackages(keyword, includeGl = false) }
+                    .onFailure { com.app.market.domain.diagnostic.AppLog.log("GoogleWebSearch no-gl fail: ${it.message}") }
+                    .getOrDefault(emptyList())
+            }
+            com.app.market.domain.diagnostic.AppLog.log(
+                "GoogleSearchWebFallback: q=$keyword gl=$regionCode pkgs=${pkgs.size}",
+            )
+            if (pkgs.isNotEmpty()) {
+                val records = runCatching { getItems(pkgs) }.getOrDefault(emptyList())
+                val byPkg2 = records.associateBy { it.packageName.lowercase() }
+                // getItems 也挂（401 连锁）时至少给出包名条目，列表不空
+                val fallback = pkgs.mapNotNull { byPkg2[it.lowercase()] }.ifEmpty {
+                    pkgs.map { pkg -> placeholderRecord(pkg) }
+                }
+                com.app.market.domain.diagnostic.AppLog.log(
+                    "GoogleSearchWebFallback: q=$keyword pkgs=${pkgs.size} filled=${fallback.size}",
+                )
+                return fallback
+            }
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearchWebFallback: q=$keyword pkgs=0")
+        }
+        return merged
+    }
+
+    /** fdfe 搜索单次请求：forceRefresh=true 时向 dispenser 换新 token 重试。 */
+    private suspend fun fetchSearch(
+        keyword: String,
+        page: Int,
+        offset: Int,
+        forceRefresh: Boolean,
+        includeGl: Boolean = true,
+    ): List<GoogleAppRecord> {
+        val s = session(forceRefresh = forceRefresh)
+        val requestStartedAt = nowMillis()
+        val response = client.get("$AuthedBase/fdfe/search") {
+            dfeHeaders(s).forEach { (k, v) -> header(k, v) }
+            url.parameters.append("c", "3")
+            url.parameters.append("ct", "3")
+            url.parameters.append("q", keyword)
+            url.parameters.append("n", PageSize.toString())
+            url.parameters.append("o", offset.toString())
+            url.parameters.append("oc", "0")
+            if (includeGl && regionCode.isNotEmpty()) url.parameters.append("gl", regionCode.uppercase())
+        }
+        com.app.market.domain.diagnostic.AppLog.log(
+            "GoogleSearchReq: url=${response.call.request.url} refresh=$forceRefresh",
+        )
+        if (!response.status.isSuccess()) {
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearch fail: HTTP ${response.status.value}")
+            return emptyList()
+        }
+        val bytes = response.readBytes()
+        val docs = ArrayList<GoogleAppRecord>()
+        val rootNodes = decodeBody(bytes)
+        collectDocs(rootNodes, docs)
+        // 临时诊断：统计「像包名」的节点数量，并把 page=0 原始响应整块 base64 落日志
+        runCatching {
+            var pkgLike = 0
+            var withStr5 = 0
+            fun scan(nodes: List<Pb>, d: Int) {
+                if (d > 24) return
+                for (n in nodes) {
+                    val ch = n.children
+                    if (isPkgLike(ch.str(1))) {
+                        pkgLike++
+                        if (ch.str(5).isNotBlank()) withStr5++
+                    }
+                    if (n.tag != 10) scan(ch, d + 1)
+                }
+            }
+            scan(rootNodes, 0)
+            AppLog.log("GoogleSearchScan: q=" + keyword + " page=" + page + " pkglike=" + pkgLike + " withStr5=" + withStr5 + " docs=" + docs.size + " bytes=" + bytes.size)
+            if (page == 0) {
+                val b64 = B64.encode(bytes, urlSafe = false, pad = true)
+                var off = 0
+                var idx = 0
+                while (off < b64.length && idx < 40) {
+                    AppLog.log("GRAW[" + idx + "]: " + b64.substring(off, minOf(off + 1800, b64.length)))
+                    off += 1800
+                    idx++
+                }
+            }
+        }
+        AppLog.log("GoogleSpeed: q=$keyword page=$page 搜索请求=${nowMillis() - requestStartedAt}ms 字节=${bytes.size} 文档=${docs.size}")
+        // DocV2 不带图，图标/截图统一由 getItems 补齐（失败不阻塞文本结果）；同包名去重，避免重复条目毒化批量请求
+        val distinct = docs.distinctBy { it.packageName.lowercase() }
+        val records = runCatching { getItems(distinct.map { it.packageName }) }.getOrDefault(emptyList())
+        val byPkg = records.associateBy { it.packageName.lowercase() }
+        // 优先按包名匹配；批量条目与请求同序，匹配不到时按位置对应（详情页同款策略，保证图标必达）
+        val result = distinct.mapIndexed { index, doc ->
+            mergeItemData(doc, byPkg[doc.packageName.lowercase()] ?: records.getOrNull(index))
+        }
+        if (result.any { it.icon.isBlank() } && records.isNotEmpty()) {
+            com.app.market.domain.diagnostic.AppLog.log(
+                "GoogleSearchMergeMiss: docs=" + distinct.take(3).joinToString(",") { it.packageName } +
+                    " items=" + records.take(3).joinToString(",") { it.packageName },
+            )
+        }
+        com.app.market.domain.diagnostic.AppLog.log(
+            "GoogleSearch: q=$keyword page=$page docs=${result.size} icons=${result.count { it.icon.isNotBlank() }} " +
+                "bytes=${bytes.size} head=${headHex(bytes)}",
+        )
+        if (result.isEmpty() && bytes.isNotEmpty()) {
+            // 无结果时把响应头 3KB 落日志（base64），离线即可还原真实结构定案
+            val slice = B64.encode(bytes.copyOfRange(0, minOf(3000, bytes.size)), urlSafe = false, pad = true)
+            com.app.market.domain.diagnostic.AppLog.log("GoogleSearchDump[0]: ${slice.take(2000)}")
+            if (slice.length > 2000) {
+                com.app.market.domain.diagnostic.AppLog.log("GoogleSearchDump[1]: ${slice.drop(2000)}")
+            }
+        }
+        return result
+    }
+
+    /** fdfe 详情全挂时的占位条目（标题=包名），保证搜索列表不为空。 */
+    private fun placeholderRecord(pkg: String) = GoogleAppRecord(
+        packageName = pkg,
+        title = pkg,
+        publisher = "",
+        icon = "",
+        versionCode = 0L,
+        versionString = "",
+        offerType = 1,
+        fileSize = 0L,
+        description = "",
+        subtitle = "",
+        recentChanges = "",
+        ratingText = "",
+        downloadCountText = "",
+        screenshots = emptyList(),
+    )
+
+    /** Play 网页版搜索提包名（fdfe 空结果时的兜底，网页搜索不走 dispenser 鉴权）。 */
+    /**
+     * Play「排行榜」网页（`/store/apps/top`）：一次 HTML 给出全球 Top 免费榜 ~50 条包名，
+     * 出现顺序就是榜单位次。`category=` 参数服务器端不认（游戏/应用返回同一份），
+     * 所以游戏榜、软件榜共用这份数据。
+     */
+    suspend fun topChartPackages(forceRefresh: Boolean = false): List<String> {
+        topChartCache?.let { (at, cached) ->
+            if (!forceRefresh && nowMillis() - at < TopChartTtlMs) return cached
+        }
+        val html = client.get("https://play.google.com/store/apps/top") {
+            applyRegion(appendGl = true)
+        }.bodyAsText()
+        val seen = LinkedHashSet<String>()
+        Regex("/store/apps/details\\?id=([A-Za-z0-9._]+)").findAll(html).forEach {
+            seen.add(it.groupValues[1])
+        }
+        val list = seen.toList()
+        if (list.isNotEmpty()) topChartCache = nowMillis() to list
+        AppLog.log("GoogleTopChart: html=" + html.length + " pkgs=" + list.size)
+        return list
+    }
+
+    /** 榜单分页：网页只给一页，按 [page] 切片；详情复用搜索那条 `getItems` 通道。 */
+    suspend fun topChart(page: Int, pageSize: Int = PageSize): List<GoogleAppRecord> {
+        val all = runCatching { topChartPackages(forceRefresh = page <= 0) }.getOrDefault(emptyList())
+        if (all.isEmpty()) return emptyList()
+        val slice = all.drop(page.coerceAtLeast(0) * pageSize).take(pageSize)
+        if (slice.isEmpty()) return emptyList()
+        val records = runCatching { getItems(slice, fillSizes = true) }.getOrDefault(emptyList())
+        val byPkg = records.associateBy { it.packageName.lowercase() }
+        val ordered = slice.map { byPkg[it.lowercase()] ?: placeholderRecord(it) }
+        AppLog.log("GoogleTopChart: page=" + page + " 条数=" + ordered.size)
+        return ordered
+    }
+
+    private suspend fun webSearchPackages(
+        keyword: String,
+        includeGl: Boolean = true,
+        limit: Int = PageSize,
+    ): List<String> {
+        val html = client.get("https://play.google.com/store/search") {
             url.parameters.append("q", keyword)
             url.parameters.append("c", "apps")
-            applyRegion()
-            header("User-Agent", WebUserAgent)
+            applyRegion(appendGl = includeGl)
+        }.bodyAsText()
+        val seen = LinkedHashSet<String>()
+        Regex("/store/apps/details\\?id=([A-Za-z0-9._]+)").findAll(html).forEach {
+            seen.add(it.groupValues[1])
         }
-        if (!response.status.isSuccess()) throw MarketException("Google Play 网页搜索失败（HTTP ${response.status.value}）")
-        val results = GoogleHtmlCards.parse(response.bodyAsText())
-        if (results.isEmpty()) throw MarketException("Google Play 网页未返回可解析的搜索结果")
-        return results
+        // 新版网页把应用 id 嵌在 baton 数据里（不再是 details 链接），
+        // 只靠上面的正则经常 0 条 → 再扫一遍「包名形态」的字符串
+        if (seen.size < 3) {
+            val candidate = Regex("""["\\/]([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+){2,})["\\/]""")
+            candidate.findAll(html).forEach { match ->
+                val pkg = match.groupValues[1]
+                if (pkg.count { it == '.' } < 2) return@forEach
+                if (pkg.length > 60) return@forEach
+                val lower = pkg.lowercase()
+                val noise = listOf(
+                    "googleapis", "gstatic", "googleusercontent", "schema.org", "w3.org",
+                    "google.com", "android.com", "android.clients", "play.store",
+                )
+                if (noise.any { lower.contains(it) }) return@forEach
+                if (!lower.startsWith("com.") && !lower.startsWith("org.") &&
+                    !lower.startsWith("net.") && !lower.startsWith("io.") &&
+                    !lower.startsWith("cn.") && !lower.startsWith("me.") &&
+                    !lower.startsWith("app.") && !lower.startsWith("dev.")
+                ) return@forEach
+                seen.add(pkg)
+            }
+        }
+        com.app.market.domain.diagnostic.AppLog.log(
+            "GoogleWebSearch: q=$keyword html=${html.length} pkgs=${seen.size}",
+        )
+        return seen.take(limit)
     }
 
-    private val webCategoryCache = mutableMapOf<String, List<GoogleAppRecord>>()
-
-    suspend fun webCategories(games: Boolean): List<com.app.market.domain.model.market.CategoryOption> {
-        val kind = if (games) "games" else "apps"
-        val response = client.get("https://play.google.com/store/$kind") {
-            applyRegion()
-            header("User-Agent", WebUserAgent)
-        }
-        if (!response.status.isSuccess()) throw MarketException("Google Play 分类获取失败（HTTP ${response.status.value}）")
-        val options = GoogleHtmlCards.collections(response.bodyAsText())
-        if (options.isEmpty()) throw MarketException("Google Play 网页未返回可解析的分类")
-        return options.map { (path, name) -> com.app.market.domain.model.market.CategoryOption(path, name) }
-    }
-
-    suspend fun webCategory(path: String, forceRefresh: Boolean): List<GoogleAppRecord> {
-        require(path.startsWith("/store/apps/collection/cluster?gsr=") && !path.contains('#') && !path.contains('&')) { "Google Play 分类链接无效" }
-        val key = "$regionCode|$path"
-        if (!forceRefresh) webCategoryCache[key]?.let { return it }
-        val gsr = path.substringAfter("?gsr=")
-        val response = client.get("https://play.google.com/store/apps/collection/cluster") {
-            url.encodedParameters.append("gsr", gsr)
-            applyRegion()
-            header("User-Agent", WebUserAgent)
-        }
-        if (!response.status.isSuccess()) throw MarketException("Google Play 分类加载失败（HTTP ${response.status.value}）")
-        val items = GoogleHtmlCards.parse(response.bodyAsText())
-        if (items.isEmpty()) throw MarketException("Google Play 分类未返回可解析的应用")
-        webCategoryCache[key] = items
-        return items
-    }
-
+    /**
+     * 详情（简介/更新日志/评分等）。三级取法，任一级成功即返回：
+     * ① 登录通道 `fdfe/details`（文本最全）；
+     * ② 匿名 `getItems`（搜索/更新用的同一条通道，标题/图标/版本/大小/简介/截图都有）；
+     * ③ Play 网页详情页补简介与大小。
+     * 之前只走 ①，一旦 Google 把 `android.clients.google.com` 的 token 打成 401，
+     * 详情页就彻底打不开（搜索和更新却正常，因为走的是 ②）。
+     */
     /** 本机指纹不可用：切回预置指纹并重置身份，让下一次请求用新 gsfId 重新鉴权。 */
     private fun switchToPresetDeviceProps(reason: String) {
         GoogleDevicePropsPresetFallback = true
@@ -494,11 +777,7 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
                 )
             }
             .getOrNull() ?: throw MarketException("Google Play 未收录该应用")
-        val web = if (item.description.isBlank() || item.recentChanges.isBlank() || item.fileSize <= 0L) {
-            webDetails(packageName)
-        } else {
-            WebDetails()
-        }
+        val web = runCatching { webDetails(packageName) }.getOrDefault(WebDetails())
         return item.copy(
             title = item.title.ifBlank { packageName },
             description = item.description.ifBlank { web.description },
@@ -636,48 +915,6 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         )
     }
 
-    /**
-     * 历史版本目录（Aurora Store 同款数据源，源自 Exodus 版本记录）：
-     * `api.auroraoss.com/v1/exodus/{包名}/versions` → 版本名 / 版本号 / 日期。
-     * AppMarket / AuroraStore 两种来源方案共用这一套实现，不按引擎分叉。
-     * Exodus 未收录该应用（HTTP 404）返回空列表；其余失败抛 [MarketException]，不吞错。
-     */
-    suspend fun historicalVersions(packageName: String): List<GoogleVersionEntry> {
-        val response = runCatching {
-            client.get("$ExodusBase/$packageName/versions") {
-                header("Accept", "application/json")
-                header("User-Agent", "com.aurora.store-4.6.2-48")
-            }
-        }.getOrElse {
-            if (it is kotlin.coroutines.cancellation.CancellationException) throw it
-            com.app.market.domain.diagnostic.AppLog.log(
-                "GoogleHistory: $packageName 请求失败: ${it.message?.take(120)}",
-            )
-            throw MarketException("历史版本获取失败：${it.message ?: "网络错误"}")
-        }
-        // 404 = Exodus 没有该应用的版本记录，属正常空结果，不算错误
-        if (response.status.value == 404) return emptyList()
-        if (!response.status.isSuccess()) {
-            com.app.market.domain.diagnostic.AppLog.log("GoogleHistory: $packageName HTTP ${response.status.value}")
-            throw MarketException("历史版本获取失败（HTTP ${response.status.value}）")
-        }
-        val text = response.bodyAsText()
-        if (!text.trimStart().startsWith("{")) {
-            com.app.market.domain.diagnostic.AppLog.log("GoogleHistory: $packageName 非 JSON 响应 head=${text.take(40)}")
-            throw MarketException("历史版本返回了无效数据")
-        }
-        val root = json.parseToJsonElement(text) as? JsonObject ?: return emptyList()
-        val versions = root["versions"] as? JsonArray ?: return emptyList()
-        return versions.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            GoogleVersionEntry(
-                versionCode = (obj["versionCode"] as? JsonPrimitive)?.longOrNull ?: 0L,
-                versionName = (obj["version"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                date = (obj["date"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(10),
-            )
-        }.filter { it.versionCode > 0L }
-    }
-
     // ---------------- 解析 ----------------
 
     /**
@@ -718,22 +955,6 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         }
     }
 
-    /**
-     * 大小取数（对照 GPlayAPI ItemMapper / Item.proto 字段号，节点 = GenericMetadata）：
-     * genericMetadata.27/47(ApkMetadataWrapper) → .4 total_size（等同 /details 的 infoDownloadSize(9)），
-     * 或 → .1(ApkMetadata) → .7 package_size。之前挂在 item.3（另一个无关节点）上，永远取 0。
-     */
-    private fun itemFileSize(genericMetadata: List<Pb>): Long {
-        for (field in intArrayOf(27, 47)) {
-            val wrapper = genericMetadata.msg(field)?.children ?: continue
-            val total = wrapper.long(4)
-            if (total > 0L) return total
-            val packageSize = wrapper.msg(1)?.children?.long(7) ?: 0L
-            if (packageSize > 0L) return packageSize
-        }
-        return 0L
-    }
-
     /** ItemResponse.item（getItems）：包名在条目级 1.1.1（批量响应里 generic.1 是变长数组，不是包名）；genericMetadata=3 → versionInfo=2。 */
     private fun parseItem(item: Pb): GoogleAppRecord? {
         val children = item.children
@@ -766,26 +987,24 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
                     "ACg8ocJtociE77" !in it && "/a-/ALV" !in it
                 }.orEmpty()
             }
-        // 截图：GenericMetadata.10 = {1: repeated 图}，每图 6.1 为图床 URL（1920x1080 等）
-        val screenshots = meta.msg(10)?.children?.msgs(1)?.mapNotNull { shot ->
+        // 截图：generic.10（每项 6.1 为图床 URL，1920x1080 等）
+        val screenshots = generic.msgs(10).mapNotNull { shot ->
             shot.children.msg(6)?.children?.str(1)?.takeIf { it.isNotBlank() }
-        }.orEmpty()
+        }
         return GoogleAppRecord(
             packageName = pkg,
             title = title.ifBlank { pkg },
-            // 开发者 = GenericMetadata.45(developer_name，StringWrapper{1})
-            publisher = meta.msg(45)?.children?.str(1).orEmpty(),
+            publisher = generic.msg(3)?.children?.str(1).orEmpty(),
             icon = icon,
             versionCode = versionInfo.long(1),
             versionString = versionInfo.str(2),
             offerType = versionInfo.long(3).toInt().takeIf { it != 0 } ?: 1,
-            fileSize = itemFileSize(meta),
+            fileSize = generic.msg(7)?.children?.long(1) ?: generic.long(7),
             description = description,
             subtitle = "",
             recentChanges = changeLog,
             ratingText = "",
-            // 下载量显示串 = GenericMetadata.8（StringWrapper{1}，如「超过100,000,000次下载」）
-            downloadCountText = meta.msg(8)?.children?.str(1).orEmpty(),
+            downloadCountText = generic.msg(8)?.children?.str(1).orEmpty(),
             screenshots = screenshots,
         )
     }
@@ -886,13 +1105,6 @@ internal data class GoogleSplit(
     val size: Long,
 )
 
-/** 历史版本目录条目（Exodus 版本记录）。 */
-internal data class GoogleVersionEntry(
-    val versionCode: Long,
-    val versionName: String,
-    val date: String,
-)
-
 internal data class GoogleDelivery(
     val url: String,
     val size: Long,
@@ -920,7 +1132,6 @@ internal data class GoogleAppRecord(
 )
 
 private const val DispenserUrl = "https://auroraoss.com/api/auth"
-private const val ExodusBase = "https://api.auroraoss.com/v1/exodus"
 private const val AnonymousBase = "https://play.googleapis.com"
 private const val AuthedBase = "https://android.clients.google.com"
 private const val PageSize = 20

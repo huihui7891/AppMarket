@@ -76,8 +76,6 @@ fun App(
     onExternalSearchConsumed: (String) -> Unit = {},
     externalOpenDownloads: Boolean = false,
     onExternalDownloadsConsumed: () -> Unit = {},
-    externalManualQuery: String? = null,
-    onExternalManualConsumed: (String) -> Unit = {},
 ) {
     val profileStore = koinInject<ProfileRepository>()
     val downloads = koinInject<DownloadRepository>()
@@ -231,8 +229,6 @@ fun App(
                 onExternalSearchConsumed = onExternalSearchConsumed,
                 externalOpenDownloads = externalOpenDownloads,
                 onExternalDownloadsConsumed = onExternalDownloadsConsumed,
-                externalManualQuery = externalManualQuery,
-                onExternalManualConsumed = onExternalManualConsumed,
             )
             InstallFailureDialog(
                 show = failureMessage != null,
