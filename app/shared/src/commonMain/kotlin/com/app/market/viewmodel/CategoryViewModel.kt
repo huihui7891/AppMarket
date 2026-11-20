@@ -26,6 +26,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -127,10 +134,95 @@ class CategoryViewModel(
     private fun generation(category: AppCategory) = generations[category] ?: 0L
     private var activeGoogleEngine = prefs.googlePlayEngine.value
     private val pendingDownloads = mutableSetOf<String>()
+    private val repositoryResolveJobs = mutableMapOf<String, Job>()
+    private val _resolvingRepositories = MutableStateFlow<Set<String>>(emptySet())
+    val resolvingRepositories: StateFlow<Set<String>> = _resolvingRepositories.asStateFlow()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
+    private val _repositoryDownloadPackages = MutableStateFlow<Map<String, String>>(emptyMap())
+    val repositoryDownloadPackages: StateFlow<Map<String, String>> = _repositoryDownloadPackages.asStateFlow()
+    private val _repositoryApps = MutableStateFlow<Map<String, MarketAppInfo>>(emptyMap())
+    val repositoryApps: StateFlow<Map<String, MarketAppInfo>> = _repositoryApps.asStateFlow()
+
+    fun refreshRepositoryInstalledState() {
+        viewModelScope.launch {
+            val packageNames = _repositoryApps.value.values.map { it.packageName }.distinct()
+            packageNames.forEach { packageName ->
+                val result = runCatchingCancellable { packages.freshInstalledVersionCode(packageName) }
+                if (result.isFailure) return@forEach
+                val code = result.getOrNull() ?: 0L
+                val name = if (code > 0L) runCatchingCancellable { packages.installedVersionName(packageName) }.getOrNull().orEmpty() else ""
+                applyInstalledState(packageName, code, name)
+            }
+        }
+    }
+
+    fun syncRepositoryDetail(repositoryId: String, app: MarketAppInfo) {
+        if (!repositoryId.startsWith("github-repo:") || app.source != AppSource.GITHUB || app.packageName.startsWith("github-repo:")) return
+        _repositoryApps.update { it + (repositoryId to app) }
+        _repositoryDownloadPackages.update { it + (repositoryId to app.packageName) }
+    }
+
+    private fun repositoryCacheKey(app: MarketAppInfo) = "github_identity_v1:${app.openLink.ifBlank { app.packageName }}"
+
+    private suspend fun rememberRepositoryApp(app: MarketAppInfo, meta: com.app.market.domain.model.download.DownloadMeta) {
+        val code = packages.freshInstalledVersionCode(meta.packageName) ?: 0L
+        val name = if (code > 0L) packages.installedVersionName(meta.packageName).orEmpty() else ""
+        val resolved = app.copy(appId = meta.appId, packageName = meta.packageName, versionCode = meta.versionCode,
+            versionName = meta.versionName, apkSize = meta.size, installedVersionCode = code, installedVersionName = name)
+        _repositoryApps.update { it + (app.packageName to resolved) }
+        _repositoryDownloadPackages.update { it + (app.packageName to meta.packageName) }
+        runCatchingCancellable {
+            prefs.writePageCache(repositoryCacheKey(app), PageCacheCodec.encodeCategory(listOf(resolved), false, 0))
+        }
+    }
 
     init {
+        // 榜单先上屏；GitHub 元信息在独立后台协程限并发预取，失败不影响列表。
+        viewModelScope.launch {
+            sections.map { all ->
+                all.values.flatMap { state -> state.items.map { it.app } }
+                    .filter { it.source == AppSource.GITHUB && it.packageName.startsWith("github-repo:") }
+                    .distinctBy { it.packageName }
+            }.distinctUntilChanged().collectLatest { apps ->
+                delay(300)
+                // 先恢复真实包名与版本，安装状态必须重新查询本机，不能沿用缓存。
+                apps.forEach { app ->
+                    if (app.packageName !in _repositoryApps.value) {
+                        val cached = runCatchingCancellable { prefs.readPageCache(repositoryCacheKey(app)) }
+                            .getOrNull()?.let(PageCacheCodec::decodeCategory)?.first?.firstOrNull()
+                        if (cached != null && cached.source == AppSource.GITHUB &&
+                            cached.packageName.isNotBlank() && !cached.packageName.startsWith("github-repo:")) {
+                            val result = runCatchingCancellable { packages.freshInstalledVersionCode(cached.packageName) }
+                            if (result.isSuccess) {
+                                val code = result.getOrNull() ?: 0L
+                                val name = if (code > 0L) runCatchingCancellable { packages.installedVersionName(cached.packageName) }.getOrNull().orEmpty() else ""
+                                _repositoryApps.update { current ->
+                                    if (app.packageName in current) current else current + (app.packageName to cached.copy(installedVersionCode = code, installedVersionName = name))
+                                }
+                                _repositoryDownloadPackages.update { current ->
+                                    if (app.packageName in current) current else current + (app.packageName to cached.packageName)
+                                }
+                            }
+                        }
+                    }
+                }
+                apps.chunked(4).forEach { batch ->
+                    coroutineScope {
+                        batch.map { app -> async {
+                            withTimeoutOrNull(20_000) {
+                                try {
+                                    val meta = sources.downloadMeta(AppSource.GITHUB, app)
+                                    rememberRepositoryApp(app, meta)
+                                }
+                                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { }
+                            }
+                        } }.awaitAll()
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             prefs.googlePlayEngine.collectLatest { engine ->
                 if (engine != activeGoogleEngine) {
@@ -158,27 +250,32 @@ class CategoryViewModel(
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
-                // 安装/卸载事件补丁：事件缺版本号时回查一次，避免「只显示未安装」的过滤依据过期
-                val code = change.installedVersionCode
-                    ?: runCatching { packages.installedVersionCodes(listOf(change.packageName))[change.packageName] }
-                        .getOrNull()
-                    ?: 0L
-                sections.update { all ->
-                    all.mapValues { (_, state) ->
-                        state.copy(items = state.items.map { item ->
-                            if (item.app.packageName != change.packageName) item
-                            else {
-                                val app = item.app.copy(
-                                    installedVersionCode = code,
-                                    installedVersionName = change.installedVersionName,
-                                )
-                                item.copy(app = app, actionKind = actionKind(app, code))
-                            }
-                        })
+                val initialCode = change.installedVersionCode ?: 0L
+                applyInstalledState(change.packageName, initialCode, change.installedVersionName)
+                launch {
+                    val fresh = runCatchingCancellable { packages.freshInstalledVersionCode(change.packageName) }.getOrNull() ?: 0L
+                    if (fresh != initialCode) {
+                        val name = runCatchingCancellable { packages.installedVersionName(change.packageName) }.getOrNull()
+                            ?: change.installedVersionName
+                        applyInstalledState(change.packageName, fresh, name)
                     }
                 }
             }
         }
+    }
+
+    private fun applyInstalledState(packageName: String, code: Long, name: String) {
+        _repositoryApps.update { all -> all.mapValues { (_, app) ->
+            if (app.packageName == packageName) app.copy(installedVersionCode = code, installedVersionName = name) else app
+        } }
+        sections.update { all -> all.mapValues { (_, state) ->
+            state.copy(items = state.items.map { item ->
+                if (item.app.packageName != packageName) item else {
+                    val updated = item.app.copy(installedVersionCode = code, installedVersionName = name)
+                    item.copy(app = updated, actionKind = actionKind(updated, code))
+                }
+            })
+        } }
     }
 
     /** 某个分区的来源变了：只清掉该分区的任务、分页与缓存，另一分区保持不动。 */
@@ -373,7 +470,10 @@ class CategoryViewModel(
         if (apps.isEmpty()) return emptyList()
         val installed = packages.installedVersionCodes(apps.map { it.packageName })
         return apps.map { app ->
-            val code = installed[app.packageName] ?: 0L
+            val cachedCode = installed[app.packageName] ?: 0L
+            val code = if (cachedCode in 1 until app.versionCode) {
+                packages.freshInstalledVersionCode(app.packageName) ?: cachedCode
+            } else cachedCode
             val resolved = app.copy(installedVersionCode = code)
             SearchResultItem(resolved, actionKind(resolved, code))
         }
@@ -403,21 +503,42 @@ class CategoryViewModel(
 
     fun download(app: MarketAppInfo, update: Boolean = false) {
         if (app.isDownloadBlocked()) return
-        downloads.prepareDownload(app)
+        // GitHub 榜单的仓库标识不是实际包名，解析完成前不能创建错误的下载占位。
+        if (!app.packageName.startsWith("github-repo:")) downloads.prepareDownload(app)
         if (!pendingDownloads.add(app.packageName)) return
-        viewModelScope.launch {
+        val repositoryPlaceholder = app.packageName.startsWith("github-repo:")
+        if (repositoryPlaceholder) _resolvingRepositories.update { it + app.packageName }
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 runCatchingCancellable {
-                    if (update) sources.downloadUpdateMeta(app.source, app)
+                    if (repositoryPlaceholder) {
+                        withTimeoutOrNull(30_000) { sources.downloadMeta(app.source, app) }
+                            ?: throw IllegalStateException("获取下载信息超时，请检查网络后重试")
+                    } else if (update) sources.downloadUpdateMeta(app.source, app)
                     else sources.downloadMeta(app.source, app)
                 }
                     // 下载完成即自动安装
-                    .onSuccess { downloads.start(it) }
+                    .onSuccess { meta ->
+                        if (repositoryPlaceholder) {
+                            rememberRepositoryApp(app, meta)
+                        }
+                        downloads.start(meta)
+                    }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
                 pendingDownloads.remove(app.packageName)
+                if (repositoryPlaceholder) {
+                    _resolvingRepositories.update { it - app.packageName }
+                    repositoryResolveJobs.remove(app.packageName)
+                }
             }
         }
+        if (repositoryPlaceholder) repositoryResolveJobs[app.packageName] = job
+        job.start()
+    }
+
+    fun clearRepositoryDownload(packageName: String) {
+        repositoryResolveJobs[packageName]?.cancel()
     }
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)

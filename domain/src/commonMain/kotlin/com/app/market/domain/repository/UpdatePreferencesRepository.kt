@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** Update-screen preferences, ignore lists, and the cached last result. */
 interface UpdatePreferencesRepository {
     val initialized: StateFlow<Boolean>
+    val pageCacheEnabled: StateFlow<Boolean> get() = MutableStateFlow(true)
+    suspend fun setPageCacheEnabled(value: Boolean) = Unit
+    suspend fun clearPageCaches() = Unit
     val showSystemUpdates: StateFlow<Boolean>
     val removeSearchAds: StateFlow<Boolean>
     val filterQuickGames: StateFlow<Boolean>

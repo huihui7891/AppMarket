@@ -40,6 +40,17 @@ internal class UpdatePreferencesRepositoryImpl(
     private val json: Json
 ) : UpdatePreferencesRepository {
 
+    private val _pageCacheEnabled = MutableStateFlow(true)
+    override val pageCacheEnabled: StateFlow<Boolean> = _pageCacheEnabled.asStateFlow()
+    override suspend fun setPageCacheEnabled(value: Boolean) {
+        preferences.put(UpdatePreferenceKeys.PageCacheEnabled, value)
+        _pageCacheEnabled.value = value
+    }
+    override suspend fun clearPageCaches() {
+        preferences.clearNamespace("page_cache")
+        preferences.clearNamespace("translation_cache")
+        preferences.remove(UpdatePreferenceKeys.CachedUpdates)
+    }
     private val _initialized = MutableStateFlow(false)
     override val initialized: StateFlow<Boolean> = _initialized.asStateFlow()
     private val ignoreMutex = Mutex()
@@ -111,6 +122,7 @@ internal class UpdatePreferencesRepositoryImpl(
     init {
         // observe 的首个发射即当前值，无需再串行读一遍
         val arrivals = listOf(
+            observe("pageCacheEnabled", preferences.observe(UpdatePreferenceKeys.PageCacheEnabled)) { _pageCacheEnabled.value = it },
             observe("showSystemUpdates", preferences.observe(UpdatePreferenceKeys.ShowSystemUpdates)) { _showSystemUpdates.value = it },
             observe("removeSearchAds", preferences.observe(UpdatePreferenceKeys.RemoveSearchAds)) { _removeSearchAds.value = it },
             observe("filterQuickGames", preferences.observe(UpdatePreferenceKeys.FilterQuickGames)) { _filterQuickGames.value = it },
@@ -545,10 +557,14 @@ internal class UpdatePreferencesRepositoryImpl(
 
     private fun pageCacheKey(key: String) = StringPreferenceKey("page_cache", key)
 
-    override suspend fun readPageCache(key: String): String? = preferences.read(pageCacheKey(key))
-    override suspend fun writePageCache(key: String, value: String) = preferences.put(pageCacheKey(key), value)
+    override suspend fun readPageCache(key: String): String? =
+        if (preferences.read(UpdatePreferenceKeys.PageCacheEnabled)) preferences.read(pageCacheKey(key)) else null
+    override suspend fun writePageCache(key: String, value: String) {
+        if (preferences.read(UpdatePreferenceKeys.PageCacheEnabled)) preferences.put(pageCacheKey(key), value)
+    }
 
     override suspend fun loadCachedUpdates(): List<MarketAppInfo> = withContext(Dispatchers.Default) {
+        if (!preferences.read(UpdatePreferenceKeys.PageCacheEnabled)) return@withContext emptyList()
         val raw = preferences.read(UpdatePreferenceKeys.CachedUpdates)?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()
         val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return@withContext emptyList()
         arr.mapNotNull { element ->
@@ -582,6 +598,7 @@ internal class UpdatePreferencesRepositoryImpl(
 
     // 编码整份更新列表（含 changeLog 全文）不能留在调用方的主线程上，与 loadCachedUpdates 对称
     override suspend fun saveCachedUpdates(updates: List<MarketAppInfo>) = withContext(Dispatchers.Default) {
+        if (!preferences.read(UpdatePreferenceKeys.PageCacheEnabled)) return@withContext
         val arr = buildJsonArray {
             updates.forEach { app ->
                 add(

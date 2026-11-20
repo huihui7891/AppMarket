@@ -97,6 +97,8 @@ class AppDetailViewModel(
         MutableStateFlow<List<com.app.market.domain.model.market.ModuleRelease>>(emptyList())
     val moduleReleases: StateFlow<List<com.app.market.domain.model.market.ModuleRelease>> =
         _moduleReleases.asStateFlow()
+    private val _moduleReleasesLoading = MutableStateFlow(false)
+    val moduleReleasesLoading: StateFlow<Boolean> = _moduleReleasesLoading.asStateFlow()
 
     /** 用户在详情页选中的附件名；null 表示自动挑最合适的一份。 */
     private val _selectedAssetName = MutableStateFlow<String?>(null)
@@ -134,6 +136,10 @@ class AppDetailViewModel(
 
     // in-flight 去重靠 job 而非布尔标记：失败后必须允许重新加载，否则错误态永久卡死
     private var loadJob: Job? = null
+    private var assetsJob: Job? = null
+    private var releasesJob: Job? = null
+    private var moduleReleasesGeneration = 0L
+    private var moduleCacheIdentity: String? = null
     private val pendingDownloads = mutableSetOf<String>()
 
     init {
@@ -159,10 +165,14 @@ class AppDetailViewModel(
                 ?.let(PageCacheCodec::decodeDetail)
             if (cached != null) {
                 val local = cached.withInstalledState()
+                _moduleReleasesLoading.value = true
                 _uiState.update { it.copy(loading = false, detail = local, actionKind = local.app.actionKind()) }
+                // 缓存只包含详情正文，附件与历史版本必须独立联网刷新。
+                loadModuleAssets(local.app)
             }
             try {
                 val detail = sources.appDetail(source, appId, packageName, externalQuery).withInstalledState()
+                _moduleReleasesLoading.value = true
                 _uiState.update {
                     it.copy(loading = false, errorMessage = "", detail = detail, actionKind = detail.app.actionKind())
                 }
@@ -245,15 +255,44 @@ class AppDetailViewModel(
             _selectedAssetName.value = null
             return
         }
-        viewModelScope.launch {
-            val assets = runCatchingCancellable { sources.moduleAssets(app.source, app) }.getOrDefault(emptyList())
-            _moduleAssets.value = assets
-            // 默认选中当前 APK 同名的那份；找不到就保持 null（下载时自动挑）
-            _selectedAssetName.value = assets.firstOrNull()?.name
+        val identity = "${app.source.token}:${app.openLink.ifBlank { app.packageName }}"
+        val cacheKey = "module_releases_v1:$identity"
+        if (moduleCacheIdentity != identity) {
+            moduleCacheIdentity = identity
+            _moduleReleases.value = emptyList()
+            _moduleAssets.value = emptyList()
         }
-        viewModelScope.launch {
-            _moduleReleases.value =
-                runCatchingCancellable { sources.moduleReleases(app.source, app) }.getOrDefault(emptyList())
+        assetsJob?.cancel()
+        val releasesGeneration = ++moduleReleasesGeneration
+        releasesJob?.cancel()
+        assetsJob = viewModelScope.launch {
+            runCatchingCancellable { sources.moduleAssets(app.source, app) }
+                .onSuccess { assets ->
+                    _moduleAssets.value = assets
+                    if (assets.none { it.name == _selectedAssetName.value }) {
+                        _selectedAssetName.value = assets.firstOrNull()?.name
+                    }
+                }
+                .onFailure { uiPlatform.showToast(it.message ?: "获取下载附件失败") }
+        }
+        _moduleReleasesLoading.value = true
+        releasesJob = viewModelScope.launch {
+            try {
+                val cachedReleases = runCatchingCancellable { prefs.readPageCache(cacheKey) }
+                    .getOrNull()?.let(PageCacheCodec::decodeModuleReleases)
+                if (releasesGeneration == moduleReleasesGeneration && _moduleReleases.value.isEmpty() && cachedReleases != null) {
+                    _moduleReleases.value = cachedReleases
+                }
+                val result = runCatchingCancellable { sources.moduleReleases(app.source, app) }
+                result.onSuccess { releases ->
+                    if (releasesGeneration == moduleReleasesGeneration) {
+                        _moduleReleases.value = releases
+                        runCatchingCancellable { prefs.writePageCache(cacheKey, PageCacheCodec.encodeModuleReleases(releases)) }
+                    }
+                }.onFailure { uiPlatform.showToast(it.message ?: "获取历史版本失败") }
+            } finally {
+                if (releasesGeneration == moduleReleasesGeneration) _moduleReleasesLoading.value = false
+            }
         }
     }
 

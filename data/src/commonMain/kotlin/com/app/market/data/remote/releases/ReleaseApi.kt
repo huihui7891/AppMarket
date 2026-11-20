@@ -261,7 +261,7 @@ internal class ReleaseApi(
 
     suspend fun releases(ref: ReleaseRepositoryRef): List<RepositoryRelease> {
         val cacheKey = ref.source.token + ":" + ref.path
-        releasesCache[cacheKey]?.takeIf { it.isNotEmpty() }?.let { return it }
+        // 每次重新请求发布列表，避免旧缓存阻止刷新。
         val project = if (ref.source == AppSource.GITHUB) "$GITHUB_API/repos/${ref.path}"
         else "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}"
         var entries: JsonArray? = null

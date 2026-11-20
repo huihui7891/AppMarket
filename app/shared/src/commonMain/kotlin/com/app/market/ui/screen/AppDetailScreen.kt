@@ -2688,8 +2688,10 @@ private fun LsposedReleaseHistory(
     showBadges: Boolean = false,
 ) {
     val releases by viewModel.moduleReleases.collectAsStateWithLifecycle()
+    val releasesLoading by viewModel.moduleReleasesLoading.collectAsStateWithLifecycle()
     val older = releases.drop(1)
     if (older.isEmpty()) {
+        if (releasesLoading) return
         if (showBadges) {
             // 仓库有多条 release 时这里本该有「显示历史版本」；为空说明这次没取到，给个重试
             RetryHintCard(

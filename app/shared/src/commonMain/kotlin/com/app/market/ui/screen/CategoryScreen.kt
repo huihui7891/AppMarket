@@ -108,6 +108,7 @@ import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
+import com.app.market.ui.model.actionKind
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.util.installActionText
 import com.app.market.ui.widget.MiuixDropdown
@@ -172,6 +173,9 @@ fun CategoryTab(
     /** Google Play 走 AuroraStore 引擎：榜单用 Aurora 方案（四种榜单 × 应用/游戏）。 */
     val auroraCharts = pageSource == AppSource.GOOGLE && googlePlayEngine == "aurorastore"
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
+    val repositoryDownloadPackages by viewModel.repositoryDownloadPackages.collectAsStateWithLifecycle()
+    val repositoryApps by viewModel.repositoryApps.collectAsStateWithLifecycle()
+    val resolvingRepositories by viewModel.resolvingRepositories.collectAsStateWithLifecycle()
     // 切来源后旧来源的列表不能继续显示（key 里带 source，取不到就是空状态 → 走加载动画）
     val state = sections.of(category, selection, pageSource)
     // 切换游戏榜/软件榜或子分类时，新选择的结果还没到，列表会瞬间变空 → 整页白屏。
@@ -191,7 +195,7 @@ fun CategoryTab(
     // 沿用上一份列表直到新数据到达。
     val rawItems = if (!sectionReady || (state.loading && state.items.isEmpty())) lastItems else state.items
     val displayItems = if (onlyUninstalled) {
-        rawItems.filter { it.app.installedVersionCode <= 0L }
+        rawItems.filter { (repositoryApps[it.app.packageName] ?: it.app).installedVersionCode <= 0L }
     } else {
         rawItems
     }
@@ -201,6 +205,9 @@ fun CategoryTab(
     val waitingForOptions = dynamicOptions && options[category] == null
     val optionList = options[category].orEmpty()
 
+    LaunchedEffect(isCurrentPage, pageSource) {
+        if (isCurrentPage && pageSource == AppSource.GITHUB) viewModel.refreshRepositoryInstalledState()
+    }
     // 切到本页（或切换子分类 / 榜单 / 来源）时才发起首屏请求，避免未访问的页签空耗网络
     LaunchedEffect(category, selection, isCurrentPage, pageSource, googlePlayEngine) {
         if (isCurrentPage) viewModel.ensureLoaded(category)
@@ -459,9 +466,17 @@ fun CategoryTab(
                         }
                         itemsIndexed(displayItems, key = { _, it -> "${pageSource.name}:${category.name}:${it.app.packageName}" }) { index, item ->
                             val app = item.app
+                            val resolvedApp = repositoryApps[app.packageName] ?: app
+                            val effectiveItem = if (resolvedApp === app) item else item.copy(
+                                app = resolvedApp,
+                                actionKind = resolvedApp.actionKind(),
+                            )
                             val packageName = app.packageName
-                            val downloadState by remember(packageName) {
-                                derivedStateOf { downloadStates.value[packageName] }
+                            val downloadPackageName = repositoryDownloadPackages[packageName] ?: packageName
+                            val downloadState by remember(downloadPackageName, packageName in resolvingRepositories) {
+                                derivedStateOf {
+                                    if (packageName in resolvingRepositories) null else downloadStates.value[downloadPackageName]
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem()) {
                                 Text(
@@ -474,16 +489,18 @@ fun CategoryTab(
                                 AppRow(
                                 app = app,
                                 modifier = Modifier.weight(1f),
-                                actionText = when (item.actionKind) {
+                                actionText = when (effectiveItem.actionKind) {
                                     AppActionKind.INSTALL -> installText
                                     AppActionKind.UPDATE -> updateText
                                     AppActionKind.OPEN -> openText
                                     AppActionKind.RESERVE -> reserveText
                                 },
-                                actionKind = item.actionKind,
+                                actionKind = effectiveItem.actionKind,
                                 downloadState = downloadState,
+                                preparingDownload = packageName in resolvingRepositories,
+                                onCancelPreparing = { viewModel.clearRepositoryDownload(packageName) },
                                 onOpenDetail = { onOpenDetail(app) },
-                                onAction = { if (app.packageName.startsWith("github-repo:")) onOpenDetail(app) else viewModel.onAction(item) },
+                                onAction = { if (effectiveItem.actionKind == AppActionKind.OPEN) viewModel.onAction(effectiveItem) else viewModel.onAction(item) },
                                 onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,

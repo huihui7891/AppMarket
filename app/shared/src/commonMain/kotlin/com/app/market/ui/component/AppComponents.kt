@@ -499,6 +499,8 @@ fun AppRow(
     showSourceTag: Boolean = false,
     initialChangeLogExpanded: Boolean = false,
     grouped: Boolean = false,
+    preparingDownload: Boolean = false,
+    onCancelPreparing: () -> Unit = {},
 ) {
     // 标题 / 包名 / 简介 / 星标数 / 是否可更新 / 更新时间（对齐 LSPosed Manager 的仓库列表）
     if (app.source == AppSource.LSPOSED) {
@@ -669,10 +671,12 @@ fun AppRow(
                     }
                 }
                 AppActionButton(
-                    packageName = app.packageName,
+                    packageName = downloadState?.packageName ?: app.packageName,
                     actionText = actionText,
                     actionKind = actionKind,
                     downloadState = downloadState,
+                    preparingDownload = preparingDownload && downloadState == null,
+                    onCancelPreparing = onCancelPreparing,
                     enabled = actionKind == AppActionKind.OPEN || !app.isDownloadBlocked(),
                     onAction = onAction,
                     onResumeDownload = onResumeDownload,

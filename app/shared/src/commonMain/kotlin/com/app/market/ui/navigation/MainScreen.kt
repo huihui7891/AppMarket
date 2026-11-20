@@ -237,7 +237,10 @@ fun MainPage(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> updatesViewModel.onEnterForeground()
+                Lifecycle.Event.ON_START -> {
+                    updatesViewModel.onEnterForeground()
+                    categoryViewModel.refreshRepositoryInstalledState()
+                }
                 Lifecycle.Event.ON_STOP -> updatesViewModel.suspendCheck()
                 else -> Unit
             }

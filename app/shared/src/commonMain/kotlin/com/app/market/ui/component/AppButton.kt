@@ -309,6 +309,8 @@ fun AppActionButton(
     actionText: String,
     actionKind: AppActionKind,
     downloadState: DownloadState?,
+    preparingDownload: Boolean = false,
+    onCancelPreparing: () -> Unit = {},
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     minHeight: Dp = ActionButtonMinHeight,
@@ -331,17 +333,21 @@ fun AppActionButton(
         return
     }
 
-    val activePhase = downloadState?.phase in ActiveDownloadPhases
+    val visibleDownloadState = if (preparingDownload) DownloadState(
+        appId = 0L, packageName = packageName, displayName = "", progress = null,
+        phase = DownloadPhase.QUEUED,
+    ) else downloadState
+    val activePhase = visibleDownloadState?.phase in ActiveDownloadPhases
     // 安装中 / 等待安装：没有进度可展示，不走进度按钮，落回下面的纯文字按钮——
     // 与「下载」「安装」完全同框，点完只把字换成「安装中」，框大小位置都不跳
-    val installing = downloadState != null && (
-            downloadState.phase == DownloadPhase.INSTALLING ||
-                    downloadState.phase == DownloadPhase.AWAITING_USER_ACTION)
+    val installing = visibleDownloadState != null && (
+            visibleDownloadState.phase == DownloadPhase.INSTALLING ||
+                    visibleDownloadState.phase == DownloadPhase.AWAITING_USER_ACTION)
     // Active transfer: the button itself becomes the progress indicator.
-    if (downloadState != null && activePhase && !installing) {
+    if (visibleDownloadState != null && activePhase && !installing) {
         val downloads = koinInject<DownloadRepository>()
         var removeConfirmVisible by remember { mutableStateOf(false) }
-        val percent = downloadState.progress
+        val percent = visibleDownloadState.progress
         Column(
             modifier = modifier,
             horizontalAlignment = Alignment.End,
@@ -356,7 +362,7 @@ fun AppActionButton(
                     // 进度控件左侧：取消（移除任务）入口，需二次确认；无背景、图标小而灰，靠拢进度条
                     // 用 AnimatedVisibility 让「下载中 ↔ 安装中」切换时宽度变化走动画，按钮不瞬跳
                     AnimatedVisibility(
-                        visible = !installing && downloadState.phase in CancelableDownloadPhases,
+                        visible = !installing && visibleDownloadState.phase in CancelableDownloadPhases,
                         enter = fadeIn(tween(200)) + expandHorizontally(tween(200)),
                         exit = fadeOut(tween(150)) + shrinkHorizontally(tween(150)),
                     ) {
@@ -374,23 +380,23 @@ fun AppActionButton(
                         }
                     }
                     DownloadProgressButton(
-                        label = when (downloadState.phase) {
+                        label = when (visibleDownloadState.phase) {
                             DownloadPhase.PAUSED -> "继续"
                             DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
                             DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
                             else -> stringResource(Res.string.downloading_short)
                         },
-                        percentMode = downloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
+                        percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
                         // 不再固定宽度：按钮尺寸与「更新」按钮一致，「80%」「100%」「安装中」都不会把按钮撑大
                         fixedLabelWidth = null,
                         fraction = if (installing) 1f else (percent ?: 0f).coerceIn(0f, 100f) / 100f,
                         onClick = {
                             if (installing) {
                                 // 安装中无操作：进度条不可点击
-                            } else if (downloadState.isPaused) {
+                            } else if (visibleDownloadState.isPaused) {
                                 onResumeDownload()
-                            } else if (downloadState.phase in CancelableDownloadPhases) {
-                                onCancel(packageName)
+                            } else if (visibleDownloadState.phase in CancelableDownloadPhases) {
+                                if (preparingDownload) onCancelPreparing() else onCancel(packageName)
                             }
                         },
                         progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
@@ -403,9 +409,9 @@ fun AppActionButton(
                     )
                 }
             // 速度只画一处：按钮正下方，跟着按钮宽度居中，不再用 Popup（Popup 锚点算错时会飘到屏幕中间）
-            if (downloadState.phase == DownloadPhase.DOWNLOADING) {
+            if (visibleDownloadState.phase == DownloadPhase.DOWNLOADING) {
                 Text(
-                    text = if (downloadState.speedBps > 0L) formatSpeed(downloadState.speedBps) else "0 B/S",
+                    text = if (visibleDownloadState.speedBps > 0L) formatSpeed(visibleDownloadState.speedBps) else "0 B/S",
                     modifier = Modifier.widthIn(min = ProgressButtonWidth),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 11.sp,
@@ -440,7 +446,7 @@ fun AppActionButton(
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         onClick = {
                             removeConfirmVisible = false
-                            downloads.clear(packageName)
+                            if (preparingDownload) onCancelPreparing() else downloads.clear(packageName)
                         },
                     )
                 }

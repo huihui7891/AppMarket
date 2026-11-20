@@ -22,6 +22,7 @@ import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -36,6 +37,7 @@ fun MiscSettingsScreen(
 ) {
     val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
     val detectClipboardLinks by updatesViewModel.detectClipboardLinks.collectAsStateWithLifecycle()
+    val pageCacheEnabled by updatesViewModel.pageCacheEnabled.collectAsStateWithLifecycle()
     val logEnabled by updatesViewModel.logEnabled.collectAsStateWithLifecycle()
     val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
     // 日志限制档位：字节数 → 显示文案（0 = 不限制）
@@ -70,6 +72,17 @@ fun MiscSettingsScreen(
                         summary = stringResource(Res.string.clipboard_link_detect_summary),
                         checked = detectClipboardLinks,
                         onCheckedChange = updatesViewModel::setDetectClipboardLinks,
+                    )
+                    SwitchPreference(
+                        title = "页面缓存",
+                        summary = "先显示缓存，再联网刷新；关闭后不读取或保存页面缓存",
+                        checked = pageCacheEnabled,
+                        onCheckedChange = updatesViewModel::setPageCacheEnabled,
+                    )
+                    ArrowPreference(
+                        title = "清除缓存",
+                        summary = "清除页面、更新列表及翻译缓存",
+                        onClick = updatesViewModel::clearPageCaches,
                     )
                     SwitchPreference(
                         title = "日志",

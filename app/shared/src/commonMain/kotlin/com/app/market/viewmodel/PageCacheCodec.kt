@@ -9,6 +9,25 @@ import kotlinx.serialization.json.*
 /** Durable snapshots use source-specific keys; bad or older snapshots are ignored. */
 internal object PageCacheCodec {
     private val json = Json { ignoreUnknownKeys = true }
+    fun encodeModuleReleases(releases: List<ModuleRelease>): String = buildJsonArray {
+        releases.forEach { release -> add(buildJsonObject {
+            put("name", release.name); put("tag", release.tagName); put("code", release.versionCode)
+            put("published", release.publishedAt); put("changes", release.changeLog)
+            put("assets", buildJsonArray { release.assets.forEach { asset -> add(buildJsonObject {
+                put("name", asset.name); put("url", asset.url); put("size", asset.size)
+            }) } })
+        }) }
+    }.toString()
+    fun decodeModuleReleases(raw: String): List<ModuleRelease>? = runCatching {
+        json.parseToJsonElement(raw).jsonArray.map { entry ->
+            val o = entry.jsonObject
+            ModuleRelease(o.s("name"), o.s("tag"), o.l("code"), o.l("published"), o.s("changes"),
+                (o["assets"] as? JsonArray).orEmpty().map { asset ->
+                    val a = asset.jsonObject
+                    ModuleAsset(a.s("name"), a.s("url"), a.l("size"))
+                })
+        }
+    }.getOrNull()
     private fun JsonObject.s(key: String, default: String = "") = (this[key] as? JsonPrimitive)?.contentOrNull ?: default
     private fun JsonObject.l(key: String) = (this[key] as? JsonPrimitive)?.longOrNull ?: 0L
     private fun JsonObject.b(key: String, default: Boolean = false) = (this[key] as? JsonPrimitive)?.booleanOrNull ?: default

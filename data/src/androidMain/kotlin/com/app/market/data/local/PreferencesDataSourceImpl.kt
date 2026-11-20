@@ -54,6 +54,8 @@ internal class PreferencesDataSourceImpl(private val context: android.content.Co
             .map { it[booleanPreferencesKey(key.name)] }
             .first()
 
+    override suspend fun clearNamespace(namespace: String) { store(namespace).edit { it.clear() } }
+
     override suspend fun update(namespace: String, changes: PreferenceChanges) {
         changes.requireNamespace(namespace)
         if (changes.isEmpty) return

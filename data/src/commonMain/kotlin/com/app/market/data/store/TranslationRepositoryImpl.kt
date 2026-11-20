@@ -138,9 +138,10 @@ internal class TranslationRepositoryImpl(
         val engine = _provider.value
         val identity = listOf(engine.name, if (engine == TranslationProvider.AI) _aiBaseUrl.value else "", if (engine == TranslationProvider.AI) _aiModel.value else "", if (engine == TranslationProvider.AI) _aiPrompt.value else "", content).joinToString("\u0000")
         val cacheKey = StringPreferenceKey("translation_cache", "v1_${identity.hashCode().toUInt()}")
-        val cached = runCatching { preferences.read(cacheKey) }.getOrNull()?.let {
+        val cacheEnabled = preferences.read(com.app.market.data.local.preferences.UpdatePreferenceKeys.PageCacheEnabled)
+        val cached = if (cacheEnabled) runCatching { preferences.read(cacheKey) }.getOrNull()?.let {
             runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull()
-        }
+        } else null
         if (cached?.get("input")?.jsonPrimitive?.contentOrNull == identity) {
             cached["output"]?.jsonPrimitive?.contentOrNull?.let { return it }
         }
@@ -161,7 +162,7 @@ internal class TranslationRepositoryImpl(
             if (translated.isNotBlank()) parts += translated
         }
         val result = parts.joinToString("\n\n").trim()
-        if (complete && result.isNotBlank()) {
+        if (complete && result.isNotBlank() && preferences.read(com.app.market.data.local.preferences.UpdatePreferenceKeys.PageCacheEnabled)) {
             val entry = buildJsonObject { put("input", identity); put("output", result) }.toString()
             runCatching { preferences.put(cacheKey, entry) }
         }

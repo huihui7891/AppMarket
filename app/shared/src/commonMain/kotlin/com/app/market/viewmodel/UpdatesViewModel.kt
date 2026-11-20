@@ -124,6 +124,13 @@ class UpdatesViewModel(
     val exactSearch: StateFlow<Boolean> = prefs.exactSearch
     val includePrereleaseUpdates: StateFlow<Boolean> = prefs.includePrereleaseUpdates
     /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
+    fun clearPageCaches() = persist {
+        try { prefs.clearPageCaches(); uiPlatform.showToast("缓存已清除") }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { uiPlatform.showToast(e.message ?: "清除缓存失败") }
+    }
+    val pageCacheEnabled: StateFlow<Boolean> = prefs.pageCacheEnabled
+    fun setPageCacheEnabled(value: Boolean) = persist { prefs.setPageCacheEnabled(value) }
     val logEnabled: StateFlow<Boolean> = prefs.logEnabled
     val logMaxSize: StateFlow<Int> = prefs.logMaxSize
     /** 安装成功后自动删除已保存的安装包。 */

@@ -163,6 +163,11 @@ fun AppNavigation(
             }
             entry<Route.AppDetail>(swipeDismiss = swipeBackDirection) { route ->
                 val vm = koinViewModel<AppDetailViewModel>()
+                LaunchedEffect(vm, route.packageName) {
+                    vm.uiState.collect { state ->
+                        state.detail?.app?.let { categoryViewModel.syncRepositoryDetail(route.packageName, it) }
+                    }
+                }
                 AppDetailScreen(
                     viewModel = vm,
                     appId = route.appId,
