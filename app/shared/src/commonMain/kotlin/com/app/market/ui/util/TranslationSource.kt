@@ -1,8 +1,12 @@
 package com.app.market.ui.util
-
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.ModuleRelease
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** HTML → 纯文本：翻译接口只吃文本，标签/脚本先清掉。 */
 fun htmlToPlainText(html: String): String {
@@ -33,6 +37,78 @@ fun htmlToPlainText(html: String): String {
     text = text.replace(Regex(" *\n *"), "\n")
     text = text.replace(Regex("\n{3,}"), "\n\n")
     return text.trim()
+}
+/** 原地翻译的一段：keep=true 原样保留（标签/代码/链接地址），否则翻 [text]。 */
+private class TransSeg(val keep: Boolean, var text: String)
+/** 值得翻：至少一个字母/汉字；纯符号、数字、空白不动。 */
+private fun hasTranslatableText(text: String): Boolean =
+    Regex("[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF]").containsMatchIn(text)
+/** 并发翻译可翻段；单段失败保留原文，不放大成整体失败。 */
+private suspend fun translateSegs(segs: List<TransSeg>, translate: suspend (String) -> String) {
+    coroutineScope {
+        val gate = Semaphore(4)
+        segs.mapNotNull { seg ->
+            if (seg.keep || !hasTranslatableText(seg.text)) null
+            else async {
+                gate.withPermit {
+                    val out = runCatching { translate(seg.text) }.getOrNull()
+                    if (!out.isNullOrBlank()) seg.text = out
+                }
+            }
+        }.awaitAll()
+    }
+}
+/**
+ * HTML 原地翻译：只翻文本节点，标签/图片/链接/颜色/排版原样保留。
+ * script/style 整块跳过，code/pre 内容不翻（代码标识符翻了就废了）。
+ */
+suspend fun translateHtmlInPlace(html: String, translate: suspend (String) -> String): String {
+    val segs = ArrayList<TransSeg>()
+    var inCode = false
+    for (m in Regex("(?is)<script[^>]*>.*?</script>|<style[^>]*>.*?</style>|<[^>]+>|[^<]+").findAll(html)) {
+        val t = m.value
+        if (t.startsWith("<")) {
+            if (Regex("(?i)^<(code|pre)\\b").containsMatchIn(t)) inCode = true
+            if (Regex("(?i)^</(code|pre)>").containsMatchIn(t)) inCode = false
+            segs += TransSeg(keep = true, text = t)
+        } else {
+            segs += TransSeg(keep = inCode, text = t)
+        }
+    }
+    translateSegs(segs, translate)
+    return segs.joinToString("") { it.text }
+}
+/**
+ * Markdown/轻 HTML 原地翻译：只翻正文文字。代码块、行内代码、图片、
+ * 链接地址、裸链接、HTML 标签原样保留；链接的 [文字] 照翻。
+ */
+suspend fun translateMarkdownInPlace(md: String, translate: suspend (String) -> String): String {
+    val segs = ArrayList<TransSeg>()
+    val protected = Regex(
+        "(?s)(```[\\s\\S]*?```)|(~~~[\\s\\S]*?~~~)|(`[^`\\n]*`)|(!\\[[^\\]]*\\]\\([^)]*\\))|(\\[[^\\]]*\\]\\([^)]*\\))|(https?://[^\\s)\\]>]+)|(<[^>]+>)",
+    )
+    var last = 0
+    for (m in protected.findAll(md)) {
+        if (m.range.first > last) segs += TransSeg(keep = false, text = md.substring(last, m.range.first))
+        val v = m.value
+        if (m.groups[5] != null) {
+            // 链接 [文字](地址)：只翻文字，括号/地址原样
+            val idx = v.lastIndexOf("](")
+            if (idx > 0) {
+                segs += TransSeg(keep = true, text = "[")
+                segs += TransSeg(keep = false, text = v.substring(1, idx))
+                segs += TransSeg(keep = true, text = v.substring(idx))
+            } else {
+                segs += TransSeg(keep = true, text = v)
+            }
+        } else {
+            segs += TransSeg(keep = true, text = v)
+        }
+        last = m.range.last + 1
+    }
+    if (last < md.length) segs += TransSeg(keep = false, text = md.substring(last))
+    translateSegs(segs, translate)
+    return segs.joinToString("") { it.text }
 }
 
 /**

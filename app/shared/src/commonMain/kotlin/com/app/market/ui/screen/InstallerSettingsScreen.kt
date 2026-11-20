@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.installer.InstallerMode
 import com.app.market.resources.Res
@@ -56,6 +59,8 @@ import com.app.market.resources.installer_none
 import com.app.market.resources.installer_pick
 import com.app.market.resources.installer_save_to_downloads
 import com.app.market.resources.installer_save_to_downloads_summary
+import com.app.market.resources.installer_package_save_dir
+import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.resources.installer_section
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
@@ -72,6 +77,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -281,6 +287,29 @@ fun InstallerSettingsScreen(
                             viewModel.setDeletePackageAfterInstall(checked)
                         },
                     )
+                    // 安装包默认保存路径：下载完成的安装包与 log 日志都落在这里；📂 弹系统文件管理选目录
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextField(
+                            value = state.packageSaveDirectory,
+                            onValueChange = viewModel::setPackageSaveDirectory,
+                            label = stringResource(Res.string.installer_package_save_dir),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = viewModel::pickSaveDirectory,
+                            cornerRadius = 100.dp,
+                            minHeight = 48.dp,
+                            minWidth = 48.dp,
+                        ) {
+                            Text("📂", fontSize = 22.sp)
+                        }
+                    }
                     if (deleteAfterInstall) {
                         SwitchPreference(
                             title = stringResource(Res.string.installer_delete_after_install),
@@ -297,7 +326,7 @@ fun InstallerSettingsScreen(
         }
     }
 
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = state.showInstallerPicker,
         title = stringResource(Res.string.installer_pick),
         onDismissRequest = viewModel::dismissThirdPartyInstallerPicker,
@@ -338,7 +367,7 @@ fun InstallerSettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             )
         }
-    }
+    } }
 }
 
 @Composable

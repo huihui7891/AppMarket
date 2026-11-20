@@ -135,9 +135,6 @@ private class FakePreferences(
     override val removeSearchAds = MutableStateFlow(false)
     override val filterQuickGames = MutableStateFlow(false)
     override val filterReservationApps = MutableStateFlow(false)
-    override val showAppComments = MutableStateFlow(false)
-    override val showSameDeveloper = MutableStateFlow(false)
-    override val showPromotions = MutableStateFlow(false)
     override val stripAppNameSubtitle = MutableStateFlow(false)
     override val detectClipboardLinks = MutableStateFlow(false)
     override val homePage = MutableStateFlow(HomePage.TODAY)
@@ -167,17 +164,8 @@ private class FakePreferences(
         filterReservationApps.value = value
     }
 
-    override suspend fun setShowAppComments(value: Boolean) {
-        showAppComments.value = value
-    }
 
-    override suspend fun setShowSameDeveloper(value: Boolean) {
-        showSameDeveloper.value = value
-    }
 
-    override suspend fun setShowPromotions(value: Boolean) {
-        showPromotions.value = value
-    }
 
     override suspend fun setDetectClipboardLinks(value: Boolean) {
         detectClipboardLinks.value = value

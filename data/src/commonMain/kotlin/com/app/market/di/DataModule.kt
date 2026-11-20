@@ -193,7 +193,7 @@ private val commonDataModule = module {
     singleOf(::TencentRepositoryImpl) { bind<TencentRepository>() }
     singleOf(::CoolapkRepositoryImpl) { bind<CoolapkRepository>() }
     single<GooglePlayRepository> {
-        GooglePlayRepositoryImpl(api = get(), installedPackages = get())
+        GooglePlayRepositoryImpl(api = get(), installedPackages = get(), prefs = get())
     }
     // F-Droid：索引缓存 + 仓库实例
     single { FdroidApiConfig() }
@@ -223,6 +223,7 @@ private val commonDataModule = module {
             aptoide = get(),
             releaseSource = get(),
             lsposed = get(),
+            updatePrefs = get(),
         )
     }
 

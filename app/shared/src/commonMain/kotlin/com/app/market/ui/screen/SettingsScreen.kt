@@ -12,18 +12,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.app.market.domain.model.market.AppSource
 import com.app.market.resources.Res
 import com.app.market.resources.theme
 import com.app.market.resources.theme_summary
-import com.app.market.resources.app_detail
 import com.app.market.resources.general
 import com.app.market.resources.nav_search
 import com.app.market.resources.nav_settings
 import com.app.market.resources.nav_updates
 import com.app.market.resources.settings_section_download_install
 import com.app.market.resources.settings_section_download_install_summary
-import com.app.market.resources.settings_section_detail_summary
 import com.app.market.resources.settings_section_general_summary
 import com.app.market.resources.settings_section_search_summary
 import com.app.market.resources.settings_section_sources
@@ -31,7 +28,6 @@ import com.app.market.resources.settings_section_sources_summary
 import com.app.market.resources.settings_section_updates_summary
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.PageVerticalPadding
-import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -43,21 +39,11 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  */
 @Composable
 fun SettingsTab(
-    updatesViewModel: UpdatesViewModel,
     bottomPadding: Dp,
     appManagementSupported: Boolean = true,
     onNavigateCategory: (String) -> Unit,
     onNavigateTheme: () -> Unit = {},
 ) {
-    val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
-    val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
-    val searchCapabilities = searchSources
-        .map { it.capabilities }
-        .reduceOrNull { a, b -> a.merge(b) }
-        ?: selectedSource.capabilities
-    val showDetailOptions = searchCapabilities.supportsPromotions ||
-            searchCapabilities.supportsComments ||
-            searchCapabilities.supportsSameDeveloperApps
 
     MainTabScaffold(title = stringResource(Res.string.nav_settings)) { topPadding, backdropModifier, scrollBehavior ->
         LazyColumn(
@@ -88,13 +74,6 @@ fun SettingsTab(
                             title = stringResource(Res.string.nav_search),
                             summary = stringResource(Res.string.settings_section_search_summary),
                             onClick = { onNavigateCategory(SettingsCategories.SEARCH) },
-                        )
-                    }
-                    if (showDetailOptions) {
-                        ArrowPreference(
-                            title = stringResource(Res.string.app_detail),
-                            summary = stringResource(Res.string.settings_section_detail_summary),
-                            onClick = { onNavigateCategory(SettingsCategories.APP_DETAIL) },
                         )
                     }
                     ArrowPreference(

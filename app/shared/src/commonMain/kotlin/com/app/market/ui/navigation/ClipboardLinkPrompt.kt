@@ -38,6 +38,7 @@ import com.app.market.ui.util.appSourceLabel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
@@ -65,7 +66,7 @@ internal fun ClipboardLinkPrompt(onOpen: (MarketLink) -> Unit) {
     }
 
     val link = pending
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = link != null,
         title = stringResource(Res.string.clipboard_link_title),
         onDismissRequest = { pending = null },
@@ -101,5 +102,5 @@ internal fun ClipboardLinkPrompt(onOpen: (MarketLink) -> Unit) {
                 )
             }
         }
-    }
+    } }
 }

@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 同一天的历史记录分组（[entries] 保持新→旧）。 */
@@ -175,7 +176,7 @@ fun UpdateHistoryScreen(
         }
     }
 
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = showClearDialog,
         title = stringResource(Res.string.update_history_clear),
         summary = stringResource(Res.string.update_history_clear_confirm),
@@ -198,11 +199,11 @@ fun UpdateHistoryScreen(
                 },
             )
         }
-    }
+    } }
 
     detailEntry?.let { entry ->
         HistoryDetailDialog(
-            title = appDisplayName(entry.displayName, entry.source),
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
                 "版本变化" to if (entry.previousVersionName.isEmpty()) {
@@ -253,7 +254,7 @@ private fun HistoryRow(
             entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
             else -> entry.icon
         },
-            title = appDisplayName(entry.displayName, entry.source),
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             subtitle = if (entry.previousVersionName.isEmpty()) {
                 stringResource(Res.string.update_history_first_install, entry.versionName)
             } else {

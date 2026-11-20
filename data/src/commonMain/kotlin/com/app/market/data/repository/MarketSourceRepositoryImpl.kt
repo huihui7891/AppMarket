@@ -36,6 +36,7 @@ import com.app.market.domain.repository.TapTapRepository
 import com.app.market.domain.repository.VivoRepository
 import com.app.market.domain.repository.WandoujiaRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 
 /** Central source router. Capabilities are declared on [AppSource.capabilities]. */
@@ -60,8 +61,9 @@ internal class MarketSourceRepositoryImpl(
     private val aptoide: AptoideRepository,
     private val releaseSource: ReleaseSourceRepository,
     private val lsposed: LsposedRepository,
+    private val updatePrefs: com.app.market.domain.repository.UpdatePreferencesRepository,
 ) : MarketSourceRepository {
-    override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
+    override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage = (when (source) {
         AppSource.XIAOMI -> market.search(keyword, page)
         AppSource.VIVO -> vivo.search(keyword, page)
         AppSource.WANDOUJIA -> wandoujia.search(keyword, page)
@@ -81,7 +83,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APTOIDE -> aptoide.search(keyword, page)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.search(source, keyword, page)
         AppSource.LSPOSED -> lsposed.search(keyword, page)
-    }
+    }).withRealNames()
 
     override fun searchIncremental(
         source: AppSource,
@@ -95,8 +97,17 @@ internal class MarketSourceRepositoryImpl(
     override suspend fun installedIcon(packageName: String): String? =
         com.app.market.data.platform.installedAppIconUrl(packageName)
     override suspend fun installedLabel(packageName: String): String? =
+        // 「获取真实应用名」开关只决定显示选用；查询能力始终提供（历史记录等要随开关实时切换）
         com.app.market.data.platform.installedAppLabel(packageName)
 
+    /** 已装应用补本地真实 label；显示层按「获取真实应用名」开关即时选用（切换立即生效）。 */
+    private suspend fun MarketAppInfo.withRealName(): MarketAppInfo {
+        val label = runCatching { com.app.market.data.platform.installedAppLabel(packageName) }.getOrNull()
+        return if (label.isNullOrBlank()) this else copy(localLabel = label)
+    }
+    private suspend fun List<MarketAppInfo>.withRealNames(): List<MarketAppInfo> = map { it.withRealName() }
+    private suspend fun SearchPage.withRealNames(): SearchPage = copy(items = items.withRealNames())
+    private suspend fun AppDetail.withRealName(): AppDetail = copy(app = app.withRealName())
     override suspend fun docText(url: String): String? = lsposed.fileText(url)
 
     override suspend fun moduleReleases(
@@ -117,9 +128,12 @@ internal class MarketSourceRepositoryImpl(
         gameSubCategory: GameSubCategory,
         optionId: String?,
         page: Int,
-    ): SearchPage = when {
-        // Google Play 只有一份「Top 免费榜」网页（游戏/应用不分榜），两个页签共用
-        source == AppSource.GOOGLE -> google.rankedApps(page)
+        chart: com.app.market.domain.model.market.ChartKind,
+    ): SearchPage = (when {
+        source == AppSource.GITHUB -> releaseSource.githubRanking(optionId ?: "trending", page)
+        // Google Play：AppMarket 引擎只有一份 Top 免费榜；AuroraStore 引擎有四种榜单 × 应用/游戏
+        source == AppSource.GOOGLE && updatePrefs.googlePlayEngine.value != "aurorastore" -> google.webpageCategoryApps(optionId ?: error("Google Play 分类尚未加载"), page)
+        source == AppSource.GOOGLE -> google.rankedApps(page, chart, category)
         category == AppCategory.GAMES && source == AppSource.TAPTAP -> tapTap.rankedGames(ranking, page)
         source == AppSource.HUAWEI -> huawei.rankedApps(games = category == AppCategory.GAMES, page = page)
         source == AppSource.OPPO -> oppo.categoryApps(
@@ -130,17 +144,21 @@ internal class MarketSourceRepositoryImpl(
 
         category == AppCategory.GAMES -> market.categoryApps(gameSubCategory.xiaomiCategoryId, page)
         else -> market.categoryApps(subCategory.xiaomiCategoryId, page)
-    }
+    }).withRealNames()
 
     override suspend fun categoryOptions(source: AppSource, category: AppCategory): List<CategoryOption> =
-        if (source == AppSource.OPPO) oppo.categoryOptions(category == AppCategory.GAMES) else emptyList()
+        when {
+            source == AppSource.OPPO -> oppo.categoryOptions(category == AppCategory.GAMES)
+            source == AppSource.GOOGLE && updatePrefs.googlePlayEngine.value != "aurorastore" -> google.webpageCategories(category)
+            else -> emptyList()
+        }
 
     override suspend fun appDetail(
         source: AppSource,
         appId: Long,
         packageName: String,
         externalQuery: String?,
-    ): AppDetail = when (source) {
+    ): AppDetail = (when (source) {
         AppSource.XIAOMI -> market.appDetail(appId, packageName, externalQuery)
         AppSource.VIVO -> vivo.appDetail(
             resolveStoreAppId(source, packageName, appId) { vivo.search(it, 0) },
@@ -167,7 +185,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APTOIDE -> aptoide.appDetail(packageName)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.appDetail(source, appId, packageName)
         AppSource.LSPOSED -> lsposed.appDetail(packageName)
-    }
+    }).withRealName()
 
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments {
         if (!source.capabilities.supportsComments) return AppComments(emptyList(), 0L)
@@ -184,14 +202,14 @@ internal class MarketSourceRepositoryImpl(
     override suspend fun sameDeveloperApps(source: AppSource, app: MarketAppInfo): List<MarketAppInfo> {
         if (!source.capabilities.supportsSameDeveloperApps) return emptyList()
         val xiaomi = app.onXiaomi()
-        return filterSameDeveloperCandidates(app.packageName, market.sameDeveloperApps(xiaomi.appId))
+        return filterSameDeveloperCandidates(app.packageName, market.sameDeveloperApps(xiaomi.appId)).withRealNames()
     }
 
     override suspend fun moduleAssets(source: AppSource, app: MarketAppInfo): List<ModuleAsset> =
-        if (source == AppSource.LSPOSED) {
-            runCatching { lsposed.assets(app.packageName) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
+        when (source) {
+            AppSource.LSPOSED -> runCatching { lsposed.assets(app.packageName) }.getOrDefault(emptyList())
+            AppSource.GITHUB, AppSource.GITLAB -> releaseSource.currentAsset(source, app)
+            else -> emptyList()
         }
 
     override suspend fun downloadMeta(
@@ -223,7 +241,7 @@ internal class MarketSourceRepositoryImpl(
         }
         // 各来源 Api 构造 DownloadMeta 时大多不填 source（默认 XIAOMI），统一回填真实来源：
         // 否则下载页水印、详情跳转全按小米走（酷安下载也显示小米、点进详情报「未收录」）
-        return meta.copy(source = source, installedVersionName = app.installedVersionName)
+        return meta.copy(source = source, installedVersionName = app.installedVersionName, displayName = (if (updatePrefs.stripAppNameSubtitle.value) app.localLabel.ifBlank { app.displayName } else app.displayName).ifBlank { meta.displayName })
     }
 
     override suspend fun downloadUpdateMeta(source: AppSource, app: MarketAppInfo): DownloadMeta {
@@ -251,16 +269,16 @@ internal class MarketSourceRepositoryImpl(
         }
         // 与 downloadMeta 同款兜底：各来源 Api 不填 source 时统一回填真实来源，
         // 否则更新页下载的任务水印/详情跳转全按小米走
-        return meta.copy(source = source, installedVersionName = app.installedVersionName)
+        return meta.copy(source = source, installedVersionName = app.installedVersionName, displayName = (if (updatePrefs.stripAppNameSubtitle.value) app.localLabel.ifBlank { app.displayName } else app.displayName).ifBlank { meta.displayName })
     }
 
     override suspend fun loadRawCachedUpdates(): List<MarketAppInfo> =
-        market.loadRawCachedUpdates()
+        market.loadRawCachedUpdates().withRealNames()
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =
-        market.loadReconciledCachedUpdates()
+        market.loadReconciledCachedUpdates().withRealNames()
 
-    override fun checkUpdatesFlow(source: AppSource): Flow<List<MarketAppInfo>> = when (source) {
+    override fun checkUpdatesFlow(source: AppSource): Flow<List<MarketAppInfo>> = (when (source) {
         AppSource.XIAOMI -> market.checkUpdatesFlow()
         AppSource.VIVO -> flow { emit(vivo.checkUpdates()) }
         AppSource.WANDOUJIA -> flow { emit(wandoujia.checkUpdates()) }
@@ -281,7 +299,7 @@ internal class MarketSourceRepositoryImpl(
         AppSource.APTOIDE -> flow { emit(aptoide.checkUpdates()) }
         AppSource.GITHUB, AppSource.GITLAB -> flow { emit(releaseSource.checkUpdates(source)) }
         AppSource.LSPOSED -> flow { emit(lsposed.checkUpdates()) }
-    }
+    }).map { it.withRealNames() }
 
     override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult =
         when (source) {
@@ -296,7 +314,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.TAPTAP -> tapTap.checkManualUpdate(request)
             // 酷安无手动单包更新协议，回退小米商店解析
             AppSource.COOLAPK -> market.checkManualUpdate(request)
-            AppSource.GOOGLE -> market.checkManualUpdate(request)
+            // Google Play：输入的版本号是目标下载版本（含历史版本），走 delivery 解析
+            AppSource.GOOGLE -> google.checkManualUpdate(request)
             AppSource.KUAIBAO -> market.checkManualUpdate(request)
             AppSource.APPCHINA -> appchina.checkManualUpdate(request)
             AppSource.TENCENT -> tencent.checkManualUpdate(request)
@@ -322,8 +341,7 @@ internal class MarketSourceRepositoryImpl(
             // 好游快爆提供推荐流（KuaibaoApi.recommendations）；其余来源走小米今日
             AppSource.KUAIBAO -> kuaibao.recommendations(page)
             AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE,
-            AppSource.GOOGLE,
+            AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.goldMiFeed(page, pageSize)
         }
 
@@ -339,8 +357,7 @@ internal class MarketSourceRepositoryImpl(
             // 好游快爆没有图文体系，rId 是站内应用 id，直接用应用详情拼内容
             AppSource.KUAIBAO -> kuaibao.article(rId)
             AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE,
-            AppSource.GOOGLE,
+            AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)
         }
 

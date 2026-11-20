@@ -260,8 +260,18 @@ class SearchViewModel(
         }
         searchJob = viewModelScope.launch {
             val targetSources = sourceOverride ?: _uiState.value.sources
-            // 流式渲染：每个来源完成就立即上屏 —— 慢源（Google 经代理）不再拖住快源
+            fun cacheKey(src: AppSource) = "search_v1:${src.token}:${updatePrefs.exactSearch.value}:${updatePrefs.googlePlayEngine.value}:$keyword"
             val fetched = LinkedHashMap<AppSource, Result<SearchPage>>()
+            targetSources.forEach { src ->
+                val cached = runCatchingCancellable { updatePrefs.readPageCache(cacheKey(src)) }.getOrNull()
+                    ?.let(PageCacheCodec::decodeCategory)
+                if (cached != null) fetched[src] = Result.success(SearchPage(cached.first, cached.second))
+            }
+            if (fetched.isNotEmpty()) {
+                val restored = toItems(mergeApps(emptyList(), orderedApps(fetched, keyword)), emptyList())
+                _uiState.update { it.copy(loading = false, results = restored, activeKeyword = keyword, paging = pagingOf(fetched, targetSources.associateWith { 0 })) }
+            }
+            // 各来源独立刷新；失败时保留该来源的旧数据。
             val gate = Mutex()
             kotlinx.coroutines.coroutineScope {
                 targetSources.forEach { src ->
@@ -269,7 +279,10 @@ class SearchViewModel(
                         // GitHub 仓库源：逐条上屏，不等到全部解析完
                         val incremental = runCatching { sources.searchIncremental(src, keyword, 0) }.getOrNull()
                         if (incremental != null) {
+                            var incrementalLast: SearchPage? = null
+                            try {
                             incremental.collect { page ->
+                                incrementalLast = page
                                 val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
                                     fetched[src] = Result.success(page)
                                     fetched.toMap()
@@ -288,11 +301,22 @@ class SearchViewModel(
                                     )
                                 }
                             }
+                            incrementalLast?.let { page ->
+                                runCatchingCancellable { updatePrefs.writePageCache(cacheKey(src), PageCacheCodec.encodeCategory(page.items, page.hasMore, 1)) }
+                            }
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                gate.withLock { if (src !in fetched) fetched[src] = Result.failure(error) }
+                            }
                             return@launch
                         }
                         val one = fetchPages(keyword, mapOf(src to 0))
+                        one[src]?.getOrNull()?.let { page ->
+                            runCatchingCancellable { updatePrefs.writePageCache(cacheKey(src), PageCacheCodec.encodeCategory(page.items, page.hasMore, 1)) }
+                        }
                         val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
-                            fetched.putAll(one)
+                            one.forEach { (source, result) -> if (result.isSuccess || source !in fetched) fetched[source] = result }
                             fetched.toMap()
                         }
                         if (snapshot.values.none { it.isSuccess }) return@launch
@@ -428,9 +452,7 @@ class SearchViewModel(
                     val result = runCatchingCancellable {
                         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                             searchSource(source, keyword, page)
-                        } ?: SearchPage(emptyList(), hasMore = false).also {
-                            AppLog.log("Search: $source kw=$keyword -> TIMEOUT(${timeoutMs}ms)")
-                        }
+                        } ?: throw IllegalStateException("搜索请求超时（${timeoutMs}ms）")
                     }
                     result.onSuccess {
                         AppLog.log("Search: $source kw=$keyword -> ${it.items.size} items in ${System.currentTimeMillis() - started}ms")

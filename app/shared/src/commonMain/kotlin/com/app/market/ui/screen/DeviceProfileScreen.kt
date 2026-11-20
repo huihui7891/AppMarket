@@ -97,6 +97,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 private val TabRowBottomPadding = 6.dp
@@ -647,7 +648,7 @@ private fun SaveTemplateDialog(
     onSave: (String) -> Unit,
 ) {
     var name by remember(show, defaultName) { mutableStateOf(defaultName) }
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = show,
         title = stringResource(Res.string.profile_save_template),
         onDismissRequest = onDismiss,
@@ -679,7 +680,7 @@ private fun SaveTemplateDialog(
                 )
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -689,7 +690,7 @@ private fun DeleteTemplateDialog(
     onDismiss: () -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = show,
         title = stringResource(Res.string.delete),
         onDismissRequest = onDismiss,
@@ -714,7 +715,7 @@ private fun DeleteTemplateDialog(
                 )
             }
         }
-    }
+    } }
 }
 
 
@@ -732,7 +733,7 @@ private typealias RegionOption = Pair<String, String>
 
 /** Google Play 商店地区：`auto` 跟随出口 IP，其余为两位国家码（对应请求的 `gl` 参数）。 */
 private val GooglePlayRegionOptions: List<RegionOption> = listOf(
-    "auto" to "自动（跟随代理出口 IP）",
+    "auto" to "自动",
     "us" to "美国",
     "gb" to "英国",
     "ca" to "加拿大",

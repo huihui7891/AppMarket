@@ -46,6 +46,8 @@ internal class SegmentedDownloader(
     private class Segment(val from: Long, @Volatile var to: Long, @Volatile var current: Long) {
         /** 是否已被某个 worker 占用；ab-dm 里一个 part 只对应一个 PartDownloader。 */
         @Volatile var claimed: Boolean = false
+        /** 与 AB PartSplitSupport 一样，已预留读取的安全区不能被拆走。 */
+        @Volatile var safeZone: Long = current - 1
         val isCompleted: Boolean get() = current > to
         // 被别的 worker 抢走后半段时 to 会往回缩，而正在跑的连接可能已经读过边界：
         // 不夹住就会把属于新分片的字节重复计入，进度/速度都虚高
@@ -198,21 +200,19 @@ internal class SegmentedDownloader(
             } ?: run {
                 // 关闭「动态分段」后，分片下完就不再补位（等剩余分片自然跑完）
                 if (!dynamicParts) return@synchronized null
-                // 分片数量上限：过多碎片会让每个分片重新建连、状态文件膨胀，表现为越下越慢。
-                // 只按「未完成」的分片数限额：把已完成的也算进去会在中段就封顶，
-                // 尾部无法再劈分补位，最后 1~2% 全压在少数连接上慢慢爬
-                if (segments.count { !it.isCompleted } >= connections * MAX_PARTS_PER_CONNECTION) {
-                    return@synchronized null
-                }
+                // AB 按 safeZone 后半段判断是否值得拆分，不对分片总数另设上限。
                 val victim = synchronized(segments) {
-                    segments.filterNot { it.isCompleted }.maxByOrNull { it.to - it.current }
+                    segments.filter {
+                        val delta = it.to - it.safeZone
+                        !it.isCompleted && delta / 2 + delta % 2 >= minPartSize
+                    }.maxByOrNull { it.to - it.current }
                 } ?: return@synchronized null
-                val remain = victim.to - victim.current + 1
-                // 只在「劈出来的新 part 仍然够大」时才劈（ab-dm: possibleNewPartSize >= minPartSize）
-                if (victim.isCompleted || remain < minPartSize * 2) return@synchronized null
-                val mid = victim.current + remain / 2
-                val stolen = Segment(mid, victim.to, mid).also { it.claimed = true }
-                victim.to = mid - 1
+                // AB PartSplitSupport：只拆 safeZone 之后的字节，奇数时前半段多一个字节。
+                val delta = victim.to - victim.safeZone
+                val splitEnd = victim.safeZone + delta / 2 + delta % 2
+                if (splitEnd >= victim.to) return@synchronized null
+                val stolen = Segment(splitEnd + 1, victim.to, splitEnd + 1).also { it.claimed = true }
+                victim.to = splitEnd
                 synchronized(segments) { segments.add(stolen) }
                 AppLog.log("SegmentedDownload: split ${victim.from}-${victim.to} | ${stolen.from}-${stolen.to}")
                 stolen
@@ -252,6 +252,7 @@ internal class SegmentedDownloader(
                 val watchdog = launch {
                     var lastSeen = doneBytes()
                     var lastAt = System.currentTimeMillis()
+                    var lastHeartbeatAt = lastAt
                     while (true) {
                         delay(PART_WAIT_MS)
                         val now = System.currentTimeMillis()
@@ -263,8 +264,14 @@ internal class SegmentedDownloader(
                         if (done > lastSeen) {
                             lastSeen = done
                             lastAt = now
-                        } else if (now - lastAt > STALL_TOTAL_MS) {
-                            throw IOException("Download stalled: no progress for ${now - lastAt}ms")
+                        } else {
+                            if (now - lastHeartbeatAt >= 1_000L) {
+                                lastHeartbeatAt = now
+                                onBytes(done)
+                            }
+                            if (now - lastAt > STALL_TOTAL_MS) {
+                                throw IOException("Download stalled: no progress for ${now - lastAt}ms")
+                            }
                         }
                     }
                 }
@@ -340,7 +347,10 @@ internal class SegmentedDownloader(
             }
         }
         val tookMs = (System.currentTimeMillis() - partStartedAt).coerceAtLeast(1L)
-        AppLog.log("Part ${segment.from}-${segment.to} done ${segment.done}B in ${tookMs}ms avg=${segment.done / tookMs}KB/s")
+        if (tookMs > 30_000L) {
+            // 慢分片才留痕；正常分片完成不打日志（一个下载十几片，全是垃圾行）
+            AppLog.log("Part ${segment.from}-${segment.to} done ${segment.done}B in ${tookMs}ms avg=${segment.done / tookMs}KB/s")
+        }
     }
 
     private suspend fun fetchRange(
@@ -377,18 +387,26 @@ internal class SegmentedDownloader(
             val buffer = ByteArray(IO_BUFFER_SIZE)
             while (!segment.isCompleted) {
                 coroutineContext.ensureActive()
-                // 半死连接不再数据但套接字存活：限时等待超时即判停，交由外层重试换新连接
+                // 与 AB howMuchCanRead 对齐：先在拆分锁内扩展安全区，再按安全区限制读取。
+                val allowed = synchronized(writeLock) {
+                    var remainingSafe = (segment.safeZone + 1 - segment.current).coerceAtLeast(0L)
+                    if (remainingSafe < buffer.size && segment.current <= segment.to) {
+                        val remaining = segment.to - segment.current + 1
+                        segment.safeZone = (segment.safeZone + minOf(remaining, SAFE_ZONE_SIZE)).coerceAtMost(segment.to)
+                        remainingSafe = (segment.safeZone + 1 - segment.current).coerceAtLeast(0L)
+                    }
+                    minOf(buffer.size.toLong(), remainingSafe).toInt()
+                }
+                if (allowed <= 0) break
                 val read = withTimeoutOrNull(STALL_TIMEOUT_MS) {
-                    channel.readAvailable(buffer, 0, buffer.size)
+                    channel.readAvailable(buffer, 0, allowed)
                 } ?: throw IOException("Segment stalled: no data for ${STALL_TIMEOUT_MS}ms")
                 if (read < 0) break
                 if (read == 0) continue
-                // 服务器超发时只写到分片边界，余下丢弃
-                val writable = minOf(read.toLong(), segment.to - segment.current + 1).toInt()
                 synchronized(writeLock) {
                     file.seek(segment.current)
-                    file.write(buffer, 0, writable)
-                    segment.current += writable
+                    file.write(buffer, 0, read)
+                    segment.current += read
                 }
                 onProgress()
             }
@@ -472,9 +490,8 @@ internal class SegmentedDownloader(
         const val PROGRESS_SAVE_STEP = 8L * 1024 * 1024
         /** 状态文件最小落盘间隔。 */
         const val PROGRESS_SAVE_MIN_INTERVAL_MS = 1_000L
-        /** 每个连接最多允许分裂出的分片数（碎片上限）。 */
-        const val MAX_PARTS_PER_CONNECTION = 4
         const val IO_BUFFER_SIZE = 128 * 1024
+        const val SAFE_ZONE_SIZE = 128L * 8192
         const val MAX_PART_COUNT = 16
         val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""")
         val SEGMENT_REGEX = Regex("""(\d+)-(\d+):(\d+)""")

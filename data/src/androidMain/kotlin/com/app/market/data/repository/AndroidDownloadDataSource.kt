@@ -139,7 +139,7 @@ internal class AndroidDownloadDataSource(
         )
     }
 
-    override fun start(meta: DownloadMeta, installAfterDownload: Boolean) {
+    override fun start(meta: DownloadMeta, installAfterDownload: Boolean, saveUri: String?) {
         scope.launch {
             restored.await()
             val saveToDownloads = !installAfterDownload ||
@@ -166,7 +166,7 @@ internal class AndroidDownloadDataSource(
                 InstallTaskRecord(
                     id = id,
                     appId = meta.appId,
-                    request = meta.toInstallRequest(id, saveToDownloads, deltaUpdateEnabled),
+                    request = meta.toInstallRequest(id, saveToDownloads, deltaUpdateEnabled, saveUri),
                     installAfterDownload = installAfterDownload,
                     progress = resumable?.progress,
                 ).also {
@@ -294,14 +294,16 @@ internal class AndroidDownloadDataSource(
                 downloadSlots.acquire(refreshCapacity = ::syncDownloadSlotsCapacity)
             }
             try {
+                val localArtifacts = record.request.artifacts.all { a -> a.source is InstallSource.Local }
+                val standardInstaller = isStandardInstaller()
                 updateRecord(taskId) {
                     it.copy(
-                        // 全本地 artifact（重装保存的安装包）点「安装」直接进「安装中」，
-                        // 不再闪下载进度条
-                        phase = if (record.request.artifacts.all { a -> a.source is InstallSource.Local }) {
-                            DownloadPhase.INSTALLING
-                        } else {
-                            DownloadPhase.DOWNLOADING
+                        // 全本地 artifact（重装保存的安装包）点「安装」不再闪下载进度条；
+                        // 普通安装要调起系统安装器确认（确认框可能被吞），不进「安装中」保持可点击
+                        phase = when {
+                            !localArtifacts -> DownloadPhase.DOWNLOADING
+                            standardInstaller -> DownloadPhase.DOWNLOADED
+                            else -> DownloadPhase.INSTALLING
                         },
                         errorMessage = "",
                     )
@@ -450,6 +452,10 @@ internal class AndroidDownloadDataSource(
         }
     }
 
+    /** 普通安装（无静默权限，需调起系统安装器确认）：确认框可能被 ROM 吞掉，不能让任务锁在「安装中」。 */
+    private suspend fun isStandardInstaller(): Boolean =
+        runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD) == InstallerMode.STANDARD
+
     /** commit 后主动确认：STATUS 回调与 PACKAGE_ADDED 广播都可能被 ROM 压制，丢一次就永远卡 INSTALLING。 */
     private suspend fun confirmInstall(taskId: String) {
         val record = tasks.get(taskId) ?: return
@@ -497,9 +503,17 @@ internal class AndroidDownloadDataSource(
         // 本地安装包的「下载进度」其实是写安装会话的拷贝进度，对用户是噪音：直接不报
         val localInstall = original.request.artifacts.isNotEmpty() &&
                 original.request.artifacts.all { it.source is InstallSource.Local }
+        val standardInstaller = isStandardInstaller()
         when (event) {
             InstallEvent.Preparing -> updateRecord(taskId) {
-                it.copy(phase = if (localInstall) DownloadPhase.INSTALLING else DownloadPhase.QUEUED)
+                // 普通安装不进「安装中」：确认框被吞时任务会永久卡死、按钮无法再点
+                it.copy(
+                    phase = when {
+                        !localInstall -> DownloadPhase.QUEUED
+                        standardInstaller -> DownloadPhase.DOWNLOADED
+                        else -> DownloadPhase.INSTALLING
+                    },
+                )
             }
             is InstallEvent.Progress -> {
                 if (localInstall) return
@@ -561,10 +575,13 @@ internal class AndroidDownloadDataSource(
             }
 
             is InstallEvent.SessionReady -> {
-                AppLog.log("SessionReady: ${original.request.packageName} phase=INSTALLING")
+                // 普通安装（调起系统安装器确认）不进「安装中」：并发安装时第二个确认框
+                // 可能被系统吞掉，任务锁在「安装中」会让按钮永久不可点；保持 DOWNLOADED 可随时重装
+                val readyPhase = if (standardInstaller) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING
+                AppLog.log("SessionReady: ${original.request.packageName} phase=$readyPhase")
                 updateRecord(taskId) {
                     it.copy(
-                        phase = DownloadPhase.INSTALLING,
+                        phase = readyPhase,
                         progress = 100f,
                         sessionId = event.sessionId,
                         savedPackageId = event.savedPackageId ?: it.savedPackageId,
@@ -854,6 +871,7 @@ internal class AndroidDownloadDataSource(
         id: String,
         saveToDownloads: Boolean,
         deltaUpdateEnabled: Boolean,
+        saveUri: String? = null,
     ): InstallRequest {
         val resolvedParts = parts.takeIf { it.isNotEmpty() }
             ?: listOf(DownloadPart("base", "base", url, size))
@@ -873,6 +891,7 @@ internal class AndroidDownloadDataSource(
             changeLog = changeLog,
             apkSize = size,
             installedVersionName = installedVersionName,
+            saveUri = saveUri,
             artifacts = resolvedParts.mapIndexed { index, part ->
                 val fullSource = InstallSource.Remote(part.url, requestHeaders)
                 val patch = part.patch

@@ -149,8 +149,8 @@
     <string name="filter_quick_games_summary">对当前搜索来源生效，隐藏标记为快应用的结果</string>
     <string name="filter_reservation_apps">去除预约应用</string>
     <string name="filter_reservation_apps_summary">对当前搜索来源生效，隐藏尚未上线的预约应用</string>
-    <string name="strip_name_subtitle">优化应用名称</string>
-    <string name="strip_name_subtitle_summary">清理应用名称中的推广语，可能出现误裁</string>
+    <string name="strip_name_subtitle">获取真实应用名</string>
+    <string name="strip_name_subtitle_summary">优先显示已装应用的真实名称，未安装的就地裁剪名称中的推广语</string>
     <string name="clipboard_link_detect">识别剪贴板里的商店链接</string>
     <string name="clipboard_link_detect_summary">进入应用时，如果剪贴板里有商店链接，会问你要不要打开</string>
     <string name="clipboard_link_title">要打开这个商店链接吗？</string>
@@ -164,8 +164,8 @@
     <string name="game_sources_summary">用于游戏专区内容</string>
     <string name="app_sources">应用来源</string>
     <string name="app_sources_summary">用于应用专区内容</string>
-    <string name="category_source">游戏与应用来源</string>
-    <string name="category_source_summary">游戏、应用页的内容来源</string>
+    <string name="category_source">榜单来源</string>
+    <string name="category_source_summary">游戏与应用榜单的来源</string>
     <string name="category_tools">工具</string>
     <string name="category_media">影音</string>
     <string name="category_social">社交</string>
@@ -176,6 +176,9 @@
     <string name="ranking_hot">热门</string>
     <string name="ranking_new">新品</string>
     <string name="ranking_free">免费榜</string>
+    <string name="ranking_paid">付费榜</string>
+    <string name="ranking_grossing">畅销榜</string>
+    <string name="ranking_movers">飙升榜</string>
     <string name="ranking_sell">热卖</string>
     <string name="game_category_all">全部</string>
     <string name="game_category_strategy">战争策略</string>
@@ -190,6 +193,7 @@
     <string name="game_category_runner">跑酷闯关</string>
     <string name="update_source">更新来源</string>
     <string name="update_source_all">全部</string>
+    <string name="update_source_aggregate">聚合</string>
     <string name="app_search_source">应用来源</string>
     <string name="app_search_source_summary">搜索应用时使用的来源</string>
     <string name="game_search_source">游戏来源</string>
@@ -221,17 +225,16 @@
     <string name="historical_versions_title">%1$s的历史版本</string>
     <string name="no_historical_versions">暂无历史版本</string>
     <string name="retry">重试</string>
-    <string name="show_app_comments">显示用户评论</string>
-    <string name="show_app_comments_summary">当前搜索来源提供评论时，在详情页显示</string>
-    <string name="show_same_developer">显示同开发者应用</string>
-    <string name="show_same_developer_summary">当前搜索来源提供同开发者列表时，在详情页显示</string>
-    <string name="show_promotions">显示优惠活动</string>
-    <string name="show_promotions_summary">当前搜索来源提供优惠活动时，在详情页显示</string>
     <string name="manual_update">手动检查更新</string>
     <string name="manual_update_summary">按包名与版本号查询单个应用的更新</string>
     <string name="manual_update_package">包名（packageName）</string>
     <string name="manual_update_version_code">版本号（versionCode）</string>
     <string name="manual_update_check">请求</string>
+    <string name="manual_update_not_installed">未安装</string>
+    <string name="manual_update_paste">粘贴</string>
+    <string name="manual_update_recent">最近查询</string>
+    <string name="manual_pick_version">查看历史版本</string>
+    <string name="save_as">另存</string>
     <string name="manual_update_not_found">服务器未开放该版本 APK</string>
     <string name="manual_update_no_apk">服务器未开放该版本 APK</string>
     <string name="manual_update_recognized_no_update">服务端识别到该包，但针对当前输入版本和设备信息未返回可下载更新</string>
@@ -304,6 +307,10 @@
     <string name="installer_dexopt_force_summary">系统认为无需优化时也强制重新编译</string>
     <string name="installer_delete_after_install">安装完成删除安装包</string>
     <string name="installer_delete_after_install_summary">仅在安装成功后删除 Download 中的安装包</string>
+    <string name="installer_package_save_dir">安装包保存路径</string>
+    <string name="installer_apk_copy_enabled">另存应用安装包</string>
+    <string name="installer_apk_copy_enabled_summary">下载完成后同时把安装包副本存到指定文件夹（含历史版本）</string>
+    <string name="installer_apk_copy_dir">另存文件夹（绝对路径）</string>
     <string name="xiaomi_island_optimization">小米超级岛优化</string>
     <string name="focus_notification_optimization">小米焦点通知优化</string>
     <string name="xiaomi_island_optimization_summary">请确保授权 Shizuku 或使用模块绕过白名单</string>
@@ -318,7 +325,6 @@
     <string name="video_mute">静音</string>
     <string name="video_unmute">取消静音</string>
     <string name="video_load_failed">视频播放失败</string>
-    <string name="featured_offers">优惠活动</string>
     <string name="view_offer">查看活动</string>
     <string name="open_link_failed">无法打开链接</string>
     <string name="module_introduction">模块介绍</string>
@@ -333,8 +339,9 @@
     <string name="tap_to_open">点击打开</string>
     <string name="comments_and_scores">评论与评分</string>
     <string name="num_comments">%1$d条评价</string>
-    <string name="same_developer">同开发者应用</string>
     <string name="app_version">版本</string>
+    <string name="app_version_name">版本名称</string>
+    <string name="app_version_code">版本代号</string>
     <string name="app_update_time">更新时间</string>
     <string name="app_size">大小</string>
     <string name="package_name">包名</string>
@@ -374,7 +381,13 @@
     <string name="downloading_apps_summary">查看和管理进行中的下载任务</string>
     <string name="comment_source">评论来源</string>
     <string name="comment_source_summary">应用详情页评论默认取自哪个来源</string>
+    <string name="google_play_source">Google Play 来源方案</string>
+    <string name="google_play_source_summary">AppMarket：自研实现；AuroraStore：Aurora 网页通道（单请求、免鉴权）</string>
+    <string name="google_account">谷歌账号</string>
+    <string name="google_account_none">未登录</string>
+    <string name="google_account_logout">退出谷歌账号</string>
     <string name="comment_source_follow_app">跟随应用来源</string>
+    <string name="comment_source_off">关闭</string>
     <string name="download_queue_title">下载管理</string>
     <string name="downloading_apps_empty">暂时没有下载任务</string>
     <string name="download_ready">待安装</string>
@@ -403,6 +416,7 @@
     <string name="about_license_intro_abdm">多线程分片下载与断点续传参考</string>
     <string name="about_license_intro_hdiffpatch">差分算法与增量更新还原引擎</string>
     <string name="about_license_intro_hiddenapi">隐藏 API 访问绕过支持</string>
+    <string name="about_license_intro_aurora">Google Play 网页通道与历史版本参考</string>
     <string name="about_license_intro_hypernotification">系统通知渠道集成支持</string>
     <string name="about_license_intro_shizuku">免 Root 静默安装支持</string>
     <string name="about_license_intro_dhizuku">借用设备所有者权限做免 Root 静默安装</string>
@@ -499,4 +513,11 @@
     <string name="liquid_style_os4">OS4</string>
     <string name="installer_mode_system">系统权限静默安装</string>
     <string name="installer_mode_system_summary">需要系统特权</string>
+    <string name="google_account_login">登录</string>
+    <string name="google_account_web_login">网页登录</string>
+    <string name="google_account_local_login">使用本机 Google 账号</string>
+    <string name="google_account_local_unavailable">本机 Google 账号无法直接授予 Google Play 商店访问权限，请使用网页登录。</string>
+    <string name="google_account_anonymous">匿名使用 %1$s</string>
+    <string name="google_account_delete_title">删除账号？</string>
+    <string name="google_account_delete_summary">要从 AppMarket 移除 %1$s 吗？不会删除本机的 Google 账号。</string>
 </resources>

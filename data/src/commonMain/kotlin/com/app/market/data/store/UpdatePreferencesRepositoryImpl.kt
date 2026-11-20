@@ -6,11 +6,13 @@ import com.app.market.data.local.StringPreferenceKey
 import com.app.market.data.local.preferences.UpdatePreferenceKeys
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.model.market.CommentSourceSetting
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.update.IgnoredUpdate
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.domain.repository.DEFAULT_CHECK_TIMEOUT_SECONDS
+import com.app.market.domain.repository.DEFAULT_LOG_MAX_BYTES
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -49,12 +51,6 @@ internal class UpdatePreferencesRepositoryImpl(
     override val filterQuickGames: StateFlow<Boolean> = _filterQuickGames.asStateFlow()
     private val _filterReservationApps = MutableStateFlow(false)
     override val filterReservationApps: StateFlow<Boolean> = _filterReservationApps.asStateFlow()
-    private val _showAppComments = MutableStateFlow(false)
-    override val showAppComments: StateFlow<Boolean> = _showAppComments.asStateFlow()
-    private val _showSameDeveloper = MutableStateFlow(false)
-    override val showSameDeveloper: StateFlow<Boolean> = _showSameDeveloper.asStateFlow()
-    private val _showPromotions = MutableStateFlow(false)
-    override val showPromotions: StateFlow<Boolean> = _showPromotions.asStateFlow()
     private val _detectClipboardLinks = MutableStateFlow(UpdatePreferenceKeys.DetectClipboardLinks.default)
     override val detectClipboardLinks: StateFlow<Boolean> = _detectClipboardLinks.asStateFlow()
     private val _exactSearch = MutableStateFlow(UpdatePreferenceKeys.ExactSearch.default)
@@ -64,6 +60,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val includePrereleaseUpdates: StateFlow<Boolean> = _includePrereleaseUpdates.asStateFlow()
     private val _logEnabled = MutableStateFlow(UpdatePreferenceKeys.LogEnabled.default)
     override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
+    private val _logMaxSize = MutableStateFlow(DEFAULT_LOG_MAX_BYTES)
+    override val logMaxSize: StateFlow<Int> = _logMaxSize.asStateFlow()
     private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
     override val autoDeletePackage: StateFlow<Boolean> = _autoDeletePackage.asStateFlow()
     private val _googleDeviceSource = MutableStateFlow(false)
@@ -77,6 +75,8 @@ internal class UpdatePreferencesRepositoryImpl(
         _googleDeviceTemplates.asStateFlow()
     private val _stripAppNameSubtitle = MutableStateFlow(false)
     override val stripAppNameSubtitle: StateFlow<Boolean> = _stripAppNameSubtitle.asStateFlow()
+    private val _googlePlayEngine = MutableStateFlow("appmarket")
+    override val googlePlayEngine: StateFlow<String> = _googlePlayEngine.asStateFlow()
 
     private val _homePage = MutableStateFlow(HomePage.TODAY)
     override val homePage: StateFlow<HomePage> = _homePage.asStateFlow()
@@ -85,7 +85,7 @@ internal class UpdatePreferencesRepositoryImpl(
     private val _todaySource = MutableStateFlow(AppSource.DefaultTodaySource)
     override val todaySource: StateFlow<AppSource> = _todaySource.asStateFlow()
     private val _commentSource = MutableStateFlow(AppSource.DefaultCommentSource)
-    override val commentSource: StateFlow<AppSource?> = _commentSource.asStateFlow()
+    override val commentSource: StateFlow<CommentSourceSetting> = _commentSource.asStateFlow()
     private val _categorySource = MutableStateFlow(AppSource.DefaultCategorySource)
     override val categorySource: StateFlow<AppSource> = _categorySource.asStateFlow()
     // 应用 / 游戏来源已合并成一个设置，两者都指向同一个 categorySource
@@ -101,6 +101,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val checkTimeoutSeconds: StateFlow<Int> = _checkTimeoutSeconds.asStateFlow()
     private val _updateSourcePriority = MutableStateFlow(emptyList<AppSource>())
     override val updateSourcePriority: StateFlow<List<AppSource>> = _updateSourcePriority.asStateFlow()
+    private val _manualUpdateRecent = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    override val manualUpdateRecent: StateFlow<List<Pair<String, String>>> = _manualUpdateRecent.asStateFlow()
     private val _permanentIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = _permanentIgnores.asStateFlow()
     private val _onceIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
@@ -116,9 +118,6 @@ internal class UpdatePreferencesRepositoryImpl(
                 "filterReservationApps",
                 preferences.observe(UpdatePreferenceKeys.FilterReservationApps)
             ) { _filterReservationApps.value = it },
-            observe("showAppComments", preferences.observe(UpdatePreferenceKeys.ShowAppComments)) { _showAppComments.value = it },
-            observe("showSameDeveloper", preferences.observe(UpdatePreferenceKeys.ShowSameDeveloper)) { _showSameDeveloper.value = it },
-            observe("showPromotions", preferences.observe(UpdatePreferenceKeys.ShowPromotions)) { _showPromotions.value = it },
             observe("detectClipboardLinks", preferences.observe(UpdatePreferenceKeys.DetectClipboardLinks)) {
                 _detectClipboardLinks.value = it
             },
@@ -134,11 +133,17 @@ internal class UpdatePreferencesRepositoryImpl(
             observe("logEnabled", preferences.observe(UpdatePreferenceKeys.LogEnabled)) {
                 _logEnabled.value = it
             },
+            observe("logMaxSize", preferences.observe(UpdatePreferenceKeys.LogMaxSize)) {
+                _logMaxSize.value = it?.toIntOrNull()?.takeIf { size -> size >= 0 } ?: DEFAULT_LOG_MAX_BYTES
+            },
             observe("autoDeletePackage", preferences.observe(UpdatePreferenceKeys.AutoDeletePackage)) {
                 _autoDeletePackage.value = it
             },
             observe("stripAppNameSubtitle", preferences.observe(UpdatePreferenceKeys.StripAppNameSubtitle)) {
                 _stripAppNameSubtitle.value = it
+            },
+            observe("googlePlayEngine", preferences.observe(UpdatePreferenceKeys.GooglePlayEngine)) {
+                _googlePlayEngine.value = it?.takeIf { v -> v.isNotBlank() } ?: "appmarket"
             },
             observe("googleDeviceSource", preferences.observe(UpdatePreferenceKeys.GoogleDeviceSource)) {
                 _googleDeviceSource.value = it
@@ -172,12 +177,8 @@ internal class UpdatePreferencesRepositoryImpl(
                 _todaySource.value = AppSource.fromToken(it).todayOrDefault()
             },
             observe("commentSource", preferences.observe(UpdatePreferenceKeys.CommentSource)) {
-                // "follow" 是「跟随应用来源」的显式哨兵值，区分「未设置」与「选了跟随」
-                _commentSource.value = if (it.isNullOrBlank() || it == "follow") {
-                    AppSource.DefaultCommentSource
-                } else {
-                    AppSource.fromToken(it)
-                }
+                // "off" = 关闭，"follow" = 跟随应用来源（旧版未设置也按跟随处理）
+                _commentSource.value = CommentSourceSetting.parse(it)
             },
             observe("categorySource", preferences.observe(UpdatePreferenceKeys.CategorySource)) {
                 _categorySource.value = AppSource.fromToken(it).categoryOrDefault()
@@ -215,6 +216,9 @@ internal class UpdatePreferencesRepositoryImpl(
                 _permanentIgnores.value = parseIgnored(it)
             },
             observe("onceIgnores", preferences.observe(UpdatePreferenceKeys.OnceIgnores)) { _onceIgnores.value = parseIgnored(it) },
+            observe("manualUpdateRecent", preferences.observe(UpdatePreferenceKeys.ManualUpdateRecents)) {
+                _manualUpdateRecent.value = parseManualUpdateRecent(it.orEmpty())
+            },
         )
         scope.launch {
             arrivals.forEach { it.await() }
@@ -312,15 +316,6 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setFilterReservationApps(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.FilterReservationApps, value)
 
-    override suspend fun setShowAppComments(value: Boolean) =
-        preferences.put(UpdatePreferenceKeys.ShowAppComments, value)
-
-    override suspend fun setShowSameDeveloper(value: Boolean) =
-        preferences.put(UpdatePreferenceKeys.ShowSameDeveloper, value)
-
-    override suspend fun setShowPromotions(value: Boolean) =
-        preferences.put(UpdatePreferenceKeys.ShowPromotions, value)
-
     override suspend fun setDetectClipboardLinks(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.DetectClipboardLinks, value)
 
@@ -331,6 +326,9 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setLogEnabled(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.LogEnabled, value)
+
+    override suspend fun setLogMaxSize(value: Int) =
+        preferences.put(UpdatePreferenceKeys.LogMaxSize, value.coerceAtLeast(0).toString())
 
     override suspend fun setAutoDeletePackage(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.AutoDeletePackage, value)
@@ -379,6 +377,31 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setStripAppNameSubtitle(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.StripAppNameSubtitle, value)
 
+    override suspend fun setGooglePlayEngine(value: String) =
+        preferences.put(UpdatePreferenceKeys.GooglePlayEngine, value)
+
+    override suspend fun addManualUpdateRecent(packageName: String, versionCode: String) {
+        val entry = packageName to versionCode
+        val next = (listOf(entry) + _manualUpdateRecent.value.filterNot { it == entry }).take(8)
+        _manualUpdateRecent.value = next
+        preferences.put(UpdatePreferenceKeys.ManualUpdateRecents, serializeManualUpdateRecent(next))
+    }
+
+    override suspend fun clearManualUpdateRecent() {
+        _manualUpdateRecent.value = emptyList()
+        preferences.put(UpdatePreferenceKeys.ManualUpdateRecents, "")
+    }
+
+    private fun serializeManualUpdateRecent(entries: List<Pair<String, String>>): String =
+        entries.joinToString("\n") { "${it.first} ${it.second}" }
+
+    private fun parseManualUpdateRecent(raw: String): List<Pair<String, String>> =
+        raw.lineSequence().mapNotNull { line ->
+            val parts = line.trim().split(' ')
+            if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) null
+            else parts[0] to parts[1]
+        }.toList()
+
     override suspend fun setHomePage(value: HomePage) =
         preferences.put(UpdatePreferenceKeys.HomePage, value.token)
 
@@ -388,8 +411,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setTodaySource(value: AppSource) =
         preferences.put(UpdatePreferenceKeys.TodaySource, value.todayOrDefault().token)
 
-    override suspend fun setCommentSource(value: AppSource?) =
-        preferences.put(UpdatePreferenceKeys.CommentSource, value?.token ?: "follow")
+    override suspend fun setCommentSource(value: CommentSourceSetting) =
+        preferences.put(UpdatePreferenceKeys.CommentSource, CommentSourceSetting.serialize(value))
 
     override suspend fun setCategorySource(value: AppSource) =
         preferences.put(UpdatePreferenceKeys.CategorySource, value.categoryOrDefault().token)
@@ -519,6 +542,11 @@ internal class UpdatePreferencesRepositoryImpl(
         }
         return arr.toString()
     }
+
+    private fun pageCacheKey(key: String) = StringPreferenceKey("page_cache", key)
+
+    override suspend fun readPageCache(key: String): String? = preferences.read(pageCacheKey(key))
+    override suspend fun writePageCache(key: String, value: String) = preferences.put(pageCacheKey(key), value)
 
     override suspend fun loadCachedUpdates(): List<MarketAppInfo> = withContext(Dispatchers.Default) {
         val raw = preferences.read(UpdatePreferenceKeys.CachedUpdates)?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()

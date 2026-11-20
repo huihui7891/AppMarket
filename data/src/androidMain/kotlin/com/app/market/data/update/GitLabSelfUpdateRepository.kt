@@ -53,20 +53,14 @@ internal class GitLabSelfUpdateRepository(
     /**
      * 取候选 Release。
      *
-     * - 默认（不接收测试版）：走 `permalink/latest`，只认正式发布；
-     * - 勾选「接收测试版本」后：改拉 release 列表，按 `released_at` 取最新一条，
-     *   这样 GitLab 上 `released_at` 在未来的 Upcoming Release（预发布）也会成为候选。
+     * - 默认（不接收测试版）：只认正式发布（upcoming_release 为 false）中 released_at 最新的一条；
+     * - 勾选「接收测试版本」：released_at 最新的一条成为候选（Upcoming Release 也算）。
      *
-     * 不依赖 `permalink/latest` 对预发布的隐含行为，两个通道取数逻辑各自明确。
+     * 不能用 `releases/permalink/latest` 当「只认正式版」的通道：实测它会 302 跳到
+     * Upcoming Release（v2.5.0 预发布被它当成 latest），关掉开关照样拿到测试版，
+     * 所以两个开关状态统一走列表 + 显式过滤。
      */
     private suspend fun latestReleaseJson(includePrerelease: Boolean): JSONObject? {
-        if (!includePrerelease) {
-            val response = http.client.get("$API_BASE/releases/permalink/latest") {
-                header("PRIVATE-TOKEN", ACCESS_TOKEN)
-            }
-            if (!response.status.isSuccess()) return null
-            return runCatching { JSONObject(response.bodyAsText()) }.getOrNull()
-        }
         val response = http.client.get("$API_BASE/releases?per_page=20") {
             header("PRIVATE-TOKEN", ACCESS_TOKEN)
         }
@@ -75,6 +69,7 @@ internal class GitLabSelfUpdateRepository(
         return (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
             .filter { it.optString("released_at").isNotBlank() }
+            .filter { includePrerelease || !it.optBoolean("upcoming_release", false) }
             .maxByOrNull { it.optString("released_at") }
     }
 

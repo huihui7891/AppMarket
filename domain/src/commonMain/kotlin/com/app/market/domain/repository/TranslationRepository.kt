@@ -11,6 +11,9 @@ interface TranslationRepository {
     val aiModel: StateFlow<String>
     val aiPrompt: StateFlow<String>
 
+    /** AI 翻译默认提示词：用户没写自定义提示词时生效，设置页展示原文供编辑。 */
+    val defaultAiPrompt: String
+
     suspend fun setProvider(provider: TranslationProvider)
     suspend fun setAiBaseUrl(value: String)
     suspend fun setAiApiKey(value: String)

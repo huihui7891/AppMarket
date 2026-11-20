@@ -287,7 +287,9 @@ private fun ReorderableBottomBarTabs(
                     },
             ) {
                 CardSegmentContainer(
-                    isFirst = false,
+                    // 整个板块共一张分段卡：第一行负责上方圆角，
+                    // 下方圆角由末尾「设置」段（isLast）收底，中间行首尾都不圆
+                    isFirst = index == 0,
                     isLast = false,
                     horizontalPadding = 0.dp,
                 ) {
@@ -424,6 +426,8 @@ private fun ThemeSettingsContent(
                             onHomePageChange(homePageOptions[index])
                         },
                     )
+                    // 自定义启动图/背景图：未完成，懒得写了，暂时隐藏入口。
+                    // com.app.market.platform.StartupImageSettings()
                 }
             }
             item(key = "section-appearance") {

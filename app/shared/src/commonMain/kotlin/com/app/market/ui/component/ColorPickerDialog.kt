@@ -48,6 +48,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 private val PRESET_COLORS = listOf(
@@ -76,7 +77,7 @@ fun ColorPickerDialog(
     var value by remember(show) { mutableFloatStateOf(initialHsv[2]) }
     val currentColor = hsvToColor(hue, saturation, value)
 
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = show,
         title = title,
         onDismissRequest = onDismissRequest,
@@ -145,7 +146,7 @@ fun ColorPickerDialog(
                 onClick = { onConfirm(currentColor) },
             )
         }
-    }
+    } }
 }
 
 @Composable

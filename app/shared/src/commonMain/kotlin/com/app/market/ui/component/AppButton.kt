@@ -57,6 +57,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -91,6 +92,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 // App-wide replacement for miuix Button/TextButton: same API surface, but labels render at
@@ -123,7 +125,6 @@ fun AppButton(
         AppButtonText(text)
     }
 }
-
 @Composable
 fun AppButton(
     onClick: () -> Unit,
@@ -160,6 +161,7 @@ fun AppTextButton(
     minHeight: Dp = ButtonDefaults.MinHeight,
     colors: TextButtonColors = ButtonDefaults.textButtonColors(),
     insideMargin: PaddingValues = ButtonDefaults.InsideMargin,
+    textStyle: TextStyle? = null,
 ) {
     val mappedColors = remember(colors) {
         ButtonColors(
@@ -179,7 +181,7 @@ fun AppTextButton(
         colors = mappedColors,
         insideMargin = insideMargin,
     ) {
-        AppButtonText(text)
+        AppButtonText(text, textStyle = textStyle)
     }
 }
 
@@ -193,8 +195,9 @@ fun AppButtonText(
     autoSize: Boolean = true,
     // 百分比这类文本宁可溢出也不压成「96…」，所以允许调用方改成 Visible
     overflow: TextOverflow = TextOverflow.Ellipsis,
+    textStyle: TextStyle? = null,
 ) {
-    val style = MiuixTheme.textStyles.body2
+    val style = textStyle ?: MiuixTheme.textStyles.body2
     val maxFontSize = style.fontSize.takeUnless { it == TextUnit.Unspecified } ?: 14.sp
     val minFontSize = if (maxFontSize.value < AppButtonMinFontSize.value) maxFontSize else AppButtonMinFontSize
     Text(
@@ -414,7 +417,7 @@ fun AppActionButton(
                 )
             }
         }
-        WindowDialog(
+        PopupTheme { WindowDialog(
             show = removeConfirmVisible,
             title = stringResource(Res.string.cancel_download_title),
             onDismissRequest = { removeConfirmVisible = false },
@@ -442,7 +445,7 @@ fun AppActionButton(
                     )
                 }
             }
-        }
+        } }
         return
     }
 
@@ -624,4 +627,3 @@ fun formatSpeed(bytesPerSecond: Long): String = when {
 @Composable
 private fun contrastColor(background: Color, lightForeground: Color = MiuixTheme.colorScheme.primary): Color =
     if (background.luminance() > 0.5f) lightForeground else Color.White
-

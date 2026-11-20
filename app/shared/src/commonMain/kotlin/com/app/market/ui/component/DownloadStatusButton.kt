@@ -119,6 +119,8 @@ fun DownloadStatusButton(
                     contentDescription = active.displayName,
                     size = 20.dp,
                     modifier = Modifier.size(20.dp),
+                    // 套在圆形进度环里，缩略图按正圆裁剪
+                    circular = true,
                 )
             }
         }

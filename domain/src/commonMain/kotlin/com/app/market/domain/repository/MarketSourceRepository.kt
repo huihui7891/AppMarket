@@ -52,6 +52,7 @@ interface MarketSourceRepository {
         gameSubCategory: GameSubCategory = GameSubCategory.ALL,
         optionId: String? = null,
         page: Int = 0,
+        chart: com.app.market.domain.model.market.ChartKind = com.app.market.domain.model.market.ChartKind.FREE,
     ): SearchPage
 
     suspend fun categoryOptions(source: AppSource, category: AppCategory): List<CategoryOption>

@@ -61,7 +61,7 @@ fun ModuleReadmeText(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         blocks.forEach { block ->
-            val text = remember(block, linkColor) { block.toAnnotated(linkColor, onOpenLink) }
+            val text = remember(block, linkColor, onOpenLink) { block.toAnnotated(linkColor, onOpenLink) }
             when (block.kind) {
                 ReadmeBlockKind.CODE -> Box(
                     modifier = Modifier
@@ -203,7 +203,7 @@ fun ModuleReadmeText(
                                         return@forEach
                                     }
                                     Text(
-                                        text = remember(cell, linkColor) { cell.toAnnotated(linkColor, onOpenLink) },
+                                        text = remember(cell, linkColor, onOpenLink) { cell.toAnnotated(linkColor, onOpenLink) },
                                         style = bodyStyle.copy(
                                             fontSize = 13.sp,
                                             lineHeight = 18.sp,
@@ -346,6 +346,10 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
         if (raw.startsWith("//")) return "https:$raw"
         if (raw.startsWith("mailto:") || raw.startsWith("tel:")) return raw
         val base = docBase ?: repoBase ?: return null
+        if (raw.startsWith("/") && base.startsWith("https://raw.githubusercontent.com/")) {
+            val parts = base.removePrefix("https://raw.githubusercontent.com/").split('/')
+            if (parts.size >= 3) return "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts[2]}/" + raw.trimStart('/')
+        }
         return base + raw.trimStart('/')
     }
 

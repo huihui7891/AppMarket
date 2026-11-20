@@ -27,9 +27,27 @@ internal class InstallerPreferencesRepositoryImpl(
 
     override suspend fun thirdPartyInstallerPackage(): String =
         preferences.read(InstallerPreferenceKeys.ThirdPartyInstallerPackage).orEmpty()
-
     override suspend fun setThirdPartyInstallerPackage(packageName: String) {
         preferences.put(InstallerPreferenceKeys.ThirdPartyInstallerPackage, packageName)
+    }
+    override suspend fun apkCopyEnabled(): Boolean =
+        preferences.read(InstallerPreferenceKeys.ApkCopyEnabled) ?: false
+    override suspend fun setApkCopyEnabled(value: Boolean) {
+        preferences.put(InstallerPreferenceKeys.ApkCopyEnabled, value)
+    }
+    override suspend fun apkCopyDirectory(): String =
+        preferences.read(InstallerPreferenceKeys.ApkCopyDirectory).orEmpty()
+    override suspend fun setApkCopyDirectory(value: String) {
+        preferences.put(InstallerPreferenceKeys.ApkCopyDirectory, value.trim())
+    }
+    override suspend fun packageSaveDirectory(): String =
+        preferences.read(InstallerPreferenceKeys.PackageSaveDirectory)
+            .orEmpty()
+            .ifBlank { com.app.market.domain.repository.InstallerPreferencesRepository.DEFAULT_PACKAGE_SAVE_DIRECTORY }
+            .let { if (it.endsWith("/")) it else "$it/" }
+    override suspend fun setPackageSaveDirectory(value: String) {
+        val normalized = value.trim().let { if (it.endsWith("/")) it else "$it/" }
+        preferences.put(InstallerPreferenceKeys.PackageSaveDirectory, normalized)
     }
 
     override suspend fun privilegeCommand(): String {

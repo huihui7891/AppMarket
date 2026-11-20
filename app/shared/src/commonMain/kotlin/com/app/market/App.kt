@@ -1,6 +1,11 @@
 package com.app.market
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.ContentScale
+import com.app.market.platform.rememberAppBackgroundImage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +55,8 @@ import com.app.market.resources.installer_delta_fallback_toast
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.navigation.AppNavigation
 import com.app.market.ui.theme.LocalEnableBlur
+import com.app.market.ui.theme.LocalOpaqueSurface
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
@@ -65,6 +72,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec as MiuixColorSpec
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle as MiuixPaletteStyle
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -76,6 +84,8 @@ fun App(
     onExternalSearchConsumed: (String) -> Unit = {},
     externalOpenDownloads: Boolean = false,
     onExternalDownloadsConsumed: () -> Unit = {},
+    externalManualQuery: String? = null,
+    onExternalManualConsumed: (String) -> Unit = {},
 ) {
     val profileStore = koinInject<ProfileRepository>()
     val downloads = koinInject<DownloadRepository>()
@@ -207,7 +217,14 @@ fun App(
     } else {
         baseColors
     }
-    MiuixTheme(colors = themeColors) {
+    // 自定义启动图/背景图：未完成，懒得写了，暂时停用；保留实现和用户图片。
+    // val backgroundImage = rememberAppBackgroundImage()
+    val backgroundImage: androidx.compose.ui.graphics.ImageBitmap? = null
+    val displayColors = if (backgroundImage != null) themeColors.copy(
+        background = Color.Transparent,
+        surface = Color.Transparent,
+    ) else themeColors
+    MiuixTheme(colors = displayColors) {
         val systemDensity = LocalDensity.current
         val scaledDensity = remember(systemDensity, pageScale) {
             Density(systemDensity.density * pageScale, systemDensity.fontScale)
@@ -217,10 +234,16 @@ fun App(
             LocalStripAppNameSubtitle provides stripAppNameSubtitle,
             LocalDensity provides scaledDensity,
             LocalEnableBlur provides enableBlur,
+            LocalOpaqueSurface provides themeColors.surface,
+            LocalAppBackgroundImage provides backgroundImage,
             LocalEnableFloatingBottomBar provides enableFloatingBottomBar,
             LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
+            Box(Modifier.fillMaxSize()) {
+            if (backgroundImage != null) {
+                Image(bitmap = backgroundImage, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
             AppNavigation(
                 externalDetailLink = externalDetailLink,
                 externalDetailQuery = externalDetailQuery,
@@ -229,6 +252,8 @@ fun App(
                 onExternalSearchConsumed = onExternalSearchConsumed,
                 externalOpenDownloads = externalOpenDownloads,
                 onExternalDownloadsConsumed = onExternalDownloadsConsumed,
+                externalManualQuery = externalManualQuery,
+                onExternalManualConsumed = onExternalManualConsumed,
             )
             InstallFailureDialog(
                 show = failureMessage != null,
@@ -245,6 +270,7 @@ fun App(
                     }
                 },
             )
+            }
         }
     }
 }
@@ -255,7 +281,7 @@ private fun InstallFailureDialog(
     message: String,
     onDismiss: () -> Unit,
 ) {
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = show,
         title = stringResource(Res.string.install_failed_title),
         onDismissRequest = onDismiss,
@@ -281,7 +307,7 @@ private fun InstallFailureDialog(
                 onClick = onDismiss,
             )
         }
-    }
+    } }
 }
 
 @Composable
@@ -290,7 +316,7 @@ private fun UnknownSourcesPermissionDialog(
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = show,
         title = stringResource(Res.string.install_permission_title),
         onDismissRequest = onDismiss,
@@ -315,7 +341,7 @@ private fun UnknownSourcesPermissionDialog(
                 )
             }
         }
-    }
+    } }
 }
 
 private const val DEFAULT_SEED_COLOR = 0xFF4285F4L

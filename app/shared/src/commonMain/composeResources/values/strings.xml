@@ -148,8 +148,8 @@
     <string name="filter_quick_games_summary">Applies to the current search source. Hide Quick App results.</string>
     <string name="filter_reservation_apps">Remove pre-order apps</string>
     <string name="filter_reservation_apps_summary">Applies to the current search source. Hide unreleased pre-order apps.</string>
-    <string name="strip_name_subtitle">Simplify app names</string>
-    <string name="strip_name_subtitle_summary">Remove promotional text from app names; parts of the actual name may be removed by mistake.</string>
+    <string name="strip_name_subtitle">Use real app names</string>
+    <string name="strip_name_subtitle_summary">Prefer the real name of installed apps; promo taglines in other names are trimmed in place.</string>
     <string name="clipboard_link_detect">Detect store links in clipboard</string>
     <string name="clipboard_link_detect_summary">Offer to open a store link found in the clipboard when you launch the app</string>
     <string name="clipboard_link_title">Open this store link?</string>
@@ -163,8 +163,8 @@
     <string name="game_sources_summary">Used for the Games section</string>
     <string name="app_sources">App source</string>
     <string name="app_sources_summary">Used for the Apps section</string>
-    <string name="category_source">Games &amp; Apps source</string>
-    <string name="category_source_summary">Content source for the Games and Apps pages</string>
+    <string name="category_source">Ranking source</string>
+    <string name="category_source_summary">Source used by the game and app rankings</string>
     <string name="category_tools">Tools</string>
     <string name="category_media">Media</string>
     <string name="category_social">Social</string>
@@ -175,6 +175,9 @@
     <string name="ranking_hot">Hot</string>
     <string name="ranking_new">New</string>
     <string name="ranking_free">Top free</string>
+    <string name="ranking_paid">Top paid</string>
+    <string name="ranking_grossing">Top grossing</string>
+    <string name="ranking_movers">Movers &amp; shakers</string>
     <string name="ranking_sell">Best sellers</string>
     <string name="game_category_all">All</string>
     <string name="game_category_strategy">Strategy</string>
@@ -189,6 +192,7 @@
     <string name="game_category_runner">Runner</string>
     <string name="update_source">Update source</string>
     <string name="update_source_all">All</string>
+    <string name="update_source_aggregate">Aggregated</string>
     <string name="app_search_source">App source</string>
     <string name="app_search_source_summary">Source used when searching apps</string>
     <string name="game_search_source">Game source</string>
@@ -220,17 +224,16 @@
     <string name="historical_versions_title">%1$s versions</string>
     <string name="no_historical_versions">No historical versions</string>
     <string name="retry">Retry</string>
-    <string name="show_app_comments">Show user reviews</string>
-    <string name="show_app_comments_summary">Shown on detail pages when the current search source provides reviews</string>
-    <string name="show_same_developer">Show same developer</string>
-    <string name="show_same_developer_summary">Shown on detail pages when the current search source provides same-developer apps</string>
-    <string name="show_promotions">Show featured offers</string>
-    <string name="show_promotions_summary">Shown on detail pages when the current search source provides featured offers</string>
     <string name="manual_update">Manual update check</string>
     <string name="manual_update_summary">Check a single app by package name and version code</string>
     <string name="manual_update_package">Package name</string>
     <string name="manual_update_version_code">Version code</string>
     <string name="manual_update_check">Check</string>
+    <string name="manual_update_not_installed">Not installed</string>
+    <string name="manual_update_paste">Paste</string>
+    <string name="manual_update_recent">Recent queries</string>
+    <string name="manual_pick_version">View version history</string>
+    <string name="save_as">Save as</string>
     <string name="manual_update_not_found">The server did not open this version APK.</string>
     <string name="manual_update_no_apk">The server has not released an APK for this version.</string>
     <string name="manual_update_recognized_no_update">The server recognized this package, but returned no downloadable update for the entered version and device profile.</string>
@@ -303,6 +306,10 @@
     <string name="installer_no_user_action_summary">Try to install apps without user interaction</string>
     <string name="installer_delete_after_install">Delete APK after installation</string>
     <string name="installer_delete_after_install_summary">Delete the package from Download only after installation succeeds</string>
+    <string name="installer_package_save_dir">Package save path</string>
+    <string name="installer_apk_copy_enabled">Save APK copy</string>
+    <string name="installer_apk_copy_enabled_summary">Also save a copy of the APK to a chosen folder after download (including older versions)</string>
+    <string name="installer_apk_copy_dir">Save folder (absolute path)</string>
     <string name="xiaomi_island_optimization">Xiaomi Super Island optimization</string>
     <string name="focus_notification_optimization">Xiaomi focus notification optimization</string>
     <string name="xiaomi_island_optimization_summary">Requires Shizuku authorization or a module that bypasses the whitelist</string>
@@ -317,7 +324,6 @@
     <string name="video_mute">Mute</string>
     <string name="video_unmute">Unmute</string>
     <string name="video_load_failed">Failed to play video</string>
-    <string name="featured_offers">Featured offers</string>
     <string name="view_offer">View offer</string>
     <string name="open_link_failed">Failed to open link</string>
     <string name="module_introduction">Module introduction</string>
@@ -332,8 +338,9 @@
     <string name="tap_to_open">Tap to open</string>
     <string name="comments_and_scores">Comments and scores</string>
     <string name="num_comments">%1$d comments</string>
-    <string name="same_developer">From the same developer</string>
     <string name="app_version">Version</string>
+    <string name="app_version_name">Version name</string>
+    <string name="app_version_code">Version code</string>
     <string name="app_update_time">Updated</string>
     <string name="app_size">Size</string>
     <string name="package_name">Package name</string>
@@ -373,7 +380,13 @@
     <string name="downloading_apps_summary">View and manage in-progress downloads</string>
     <string name="comment_source">Comment source</string>
     <string name="comment_source_summary">Which source app detail comments are taken from by default</string>
+    <string name="google_play_source">Google Play source</string>
+    <string name="google_play_source_summary">AppMarket: built-in implementation; AuroraStore: Aurora web channel (single request, no auth)</string>
+    <string name="google_account">Google account</string>
+    <string name="google_account_none">Not signed in</string>
+    <string name="google_account_logout">Sign out Google account</string>
     <string name="comment_source_follow_app">Follow app source</string>
+    <string name="comment_source_off">Off</string>
     <string name="download_queue_title">Download manager</string>
     <string name="downloading_apps_empty">No download tasks at the moment</string>
     <string name="download_ready">Ready to install</string>
@@ -402,6 +415,7 @@
     <string name="about_license_intro_abdm">Multi-threaded chunked download &amp; resume reference</string>
     <string name="about_license_intro_hdiffpatch">Delta algorithms and incremental update engine</string>
     <string name="about_license_intro_hiddenapi">Hidden API access bypass support</string>
+    <string name="about_license_intro_aurora">Google Play web access and version history reference</string>
     <string name="about_license_intro_hypernotification">System notification channel integration</string>
     <string name="about_license_intro_shizuku">Root-free silent install support</string>
     <string name="about_license_intro_dhizuku">Borrows device owner rights for root-free silent installs</string>
@@ -498,4 +512,11 @@
     <string name="liquid_style_os4">OS4</string>
     <string name="installer_mode_system">System privilege silent install</string>
     <string name="installer_mode_system_summary">Install silently when this app holds INSTALL_PACKAGES (system app or granted via ADB)</string>
+    <string name="google_account_login">Sign in</string>
+    <string name="google_account_web_login">Web sign-in</string>
+    <string name="google_account_local_login">Use an on-device Google account</string>
+    <string name="google_account_local_unavailable">On-device Google accounts do not grant Google Play access. Use web sign-in.</string>
+    <string name="google_account_anonymous">Anonymous %1$s</string>
+    <string name="google_account_delete_title">Remove account?</string>
+    <string name="google_account_delete_summary">Remove %1$s from AppMarket? This does not remove it from your device.</string>
 </resources>

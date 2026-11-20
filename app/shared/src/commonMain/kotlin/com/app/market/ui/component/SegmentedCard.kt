@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -43,7 +44,7 @@ fun CardSegmentContainer(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.defaultColors()
-    val baseColor = containerColor ?: colors.color
+    val baseColor = containerColor ?: if (LocalAppBackgroundImage.current != null) Color.Transparent else colors.color
     val topCorner = if (isFirst) CardDefaults.CornerRadius else 0.dp
     val bottomCorner = if (isLast) CardDefaults.CornerRadius else 0.dp
     val surfaceModifier = when {

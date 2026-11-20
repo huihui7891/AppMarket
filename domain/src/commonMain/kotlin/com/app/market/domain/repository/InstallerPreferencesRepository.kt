@@ -23,6 +23,19 @@ interface InstallerPreferencesRepository {
     suspend fun setDeletePackageAfterInstall(value: Boolean) = Unit
     suspend fun saveToDownloads(): Boolean
     suspend fun setSaveToDownloads(enabled: Boolean)
+    /** 下载完成后另存安装包副本到指定文件夹（默认关；与「保存到 Download」独立）。 */
+    suspend fun apkCopyEnabled(): Boolean = false
+    suspend fun setApkCopyEnabled(value: Boolean) = Unit
+    /** 另存目标文件夹（绝对路径）；空值回退 Download/AppMarketPackages。 */
+    suspend fun apkCopyDirectory(): String = ""
+    suspend fun setApkCopyDirectory(value: String) = Unit
+    /** 安装包默认保存路径（下载完成的安装包与 log 日志的落位目录）。 */
+    suspend fun packageSaveDirectory(): String = DEFAULT_PACKAGE_SAVE_DIRECTORY
+    suspend fun setPackageSaveDirectory(value: String) = Unit
+
+    companion object {
+        const val DEFAULT_PACKAGE_SAVE_DIRECTORY = "/storage/emulated/0/Download/AppMarket/"
+    }
     fun userActionNotRequiredConfigurable(): Boolean
     suspend fun userActionNotRequiredEnabled(): Boolean
     suspend fun setUserActionNotRequiredEnabled(enabled: Boolean)

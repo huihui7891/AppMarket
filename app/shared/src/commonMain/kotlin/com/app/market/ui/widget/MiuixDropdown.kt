@@ -46,6 +46,8 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowUpDown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.theme.LocalOpaqueSurface
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 
 /** 其他页面（应用详情/下载页）下拉弹出沿用的定位器：锚点左对齐、下方展开、贴边收敛。 */
@@ -155,6 +157,10 @@ fun MiuixDropdown(
             )
         }
         if (mounted.value) {
+            val popupColors = if (LocalAppBackgroundImage.current != null) {
+                MiuixTheme.colorScheme.copy(surface = LocalOpaqueSurface.current, background = LocalOpaqueSurface.current)
+            } else MiuixTheme.colorScheme
+            MiuixTheme(colors = popupColors) {
             MiuixPopupUtils.PopupLayout(
                 visible = mounted,
                 enableWindowDim = false,
@@ -182,9 +188,10 @@ fun MiuixDropdown(
                                 },
                             )
                         }
-                    }
-                }
+            }
             }
         }
+    }
+}
     }
 }

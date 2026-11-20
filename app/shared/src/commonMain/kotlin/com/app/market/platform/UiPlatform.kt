@@ -18,4 +18,12 @@ interface UiPlatform {
 
     /** 读取剪贴板文本；剪贴板自上次读取后没有变化时返回 null，避免重复读取（Android 每次读取会提示用户）。 */
     suspend fun readNewClipboardText(): String? = null
+    /** 强制读取当前剪贴板文本（用户主动点「粘贴」时用）；无内容返回 null。 */
+    suspend fun readClipboardText(): String? = null
+
+    /** 弹系统文档创建器选保存位置，返回目标文档 uri；用户取消或不支持返回 null。 */
+    suspend fun pickSaveUri(fileName: String, mimeType: String): String? = null
+
+    /** 弹系统文件管理选目录，返回文件系统路径；用户取消或不支持返回 null。 */
+    suspend fun pickDirectoryPath(): String? = null
 }

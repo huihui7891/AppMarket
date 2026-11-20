@@ -22,6 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +67,9 @@ import com.app.market.domain.model.market.GameRanking
 import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.resources.Res
+import com.app.market.resources.ranking_paid
+import com.app.market.resources.ranking_grossing
+import com.app.market.resources.ranking_movers
 import com.app.market.resources.pull_refresh_done
 import com.app.market.resources.pull_refresh_pull
 import com.app.market.resources.pull_refresh_refreshing
@@ -157,10 +164,13 @@ fun CategoryTab(
     val sections by viewModel.sectionStates.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val options by viewModel.options.collectAsStateWithLifecycle()
+    val googlePlayEngine by viewModel.googlePlayEngine.collectAsStateWithLifecycle()
     val appCategorySource by viewModel.appCategorySource.collectAsStateWithLifecycle()
     val gameCategorySource by viewModel.gameCategorySource.collectAsStateWithLifecycle()
     /** 本页使用的来源，下拉的选中项以此为准。 */
     val pageSource = if (category == AppCategory.GAMES) gameCategorySource else appCategorySource
+    /** Google Play 走 AuroraStore 引擎：榜单用 Aurora 方案（四种榜单 × 应用/游戏）。 */
+    val auroraCharts = pageSource == AppSource.GOOGLE && googlePlayEngine == "aurorastore"
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
     // 切来源后旧来源的列表不能继续显示（key 里带 source，取不到就是空状态 → 走加载动画）
     val state = sections.of(category, selection, pageSource)
@@ -185,24 +195,32 @@ fun CategoryTab(
     } else {
         rawItems
     }
-    val listState = rememberLazyListState()
+    val listState = androidx.compose.runtime.key(pageSource, category) { rememberLazyListState() }
     val pullToRefreshState = rememberPullToRefreshState()
-    val dynamicOptions = pageSource == AppSource.OPPO
+    val dynamicOptions = pageSource == AppSource.OPPO || (pageSource == AppSource.GOOGLE && !auroraCharts)
     val waitingForOptions = dynamicOptions && options[category] == null
     val optionList = options[category].orEmpty()
 
     // 切到本页（或切换子分类 / 榜单 / 来源）时才发起首屏请求，避免未访问的页签空耗网络
-    LaunchedEffect(category, selection, isCurrentPage, pageSource) {
+    LaunchedEffect(category, selection, isCurrentPage, pageSource, googlePlayEngine) {
         if (isCurrentPage) viewModel.ensureLoaded(category)
     }
-    LaunchedEffect(listState, category, selection) {
+    LaunchedEffect(listState, category, selection, pageSource, isCurrentPage, state.loading, state.loadingMore, state.hasMore, state.errorMessage, state.items.size) {
         snapshotFlow {
             val info = listState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible >= 0 && info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+            isCurrentPage && !state.loading && !state.loadingMore && state.hasMore && state.errorMessage.isEmpty() &&
+                lastVisible >= 0 && info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
         }
             .distinctUntilChanged()
-            .collect { atBottom -> if (atBottom) viewModel.loadMore(category) }
+            .collect { atBottom -> if (atBottom) viewModel.loadMoreAfterCurrent(category) }
+    }
+    // Komi 发现流按页本地筛选：一页可能只有少量命中，继续补页并逐页上屏。
+    LaunchedEffect(state.loading, state.loadingMore, state.hasMore, state.items.size, state.errorMessage, pageSource, category, selection, isCurrentPage, sectionReady) {
+        if (isCurrentPage && pageSource == AppSource.GITHUB && category == AppCategory.GAMES && sectionReady && !state.loading &&
+            !state.loadingMore && state.errorMessage.isEmpty() && state.items.size < 15 && state.hasMore) {
+            viewModel.loadMoreAfterCurrent(category)
+        }
     }
     LaunchedEffect(state.epoch, selection) {
         if (state.epoch > 0) listState.scrollToItem(0)
@@ -242,7 +260,11 @@ fun CategoryTab(
                     items = AppSource.CategorySourceOptions.map { appSourceLabel(it) },
                     selectedIndex = AppSource.CategorySourceOptions.indexOf(pageSource).coerceAtLeast(0),
                     onSelectedIndexChange = { index ->
-                        viewModel.setSource(category, AppSource.CategorySourceOptions[index])
+                        val selectedSource = AppSource.CategorySourceOptions[index]
+                        viewModel.setSource(category, selectedSource)
+                        if (selectedSource == AppSource.GITHUB) {
+                            viewModel.setSource(if (category == AppCategory.APPS) AppCategory.GAMES else AppCategory.APPS, selectedSource)
+                        }
                     },
                 )
             }
@@ -253,15 +275,11 @@ fun CategoryTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (showCategoryToggle && onSelectCategory != null) {
-                    if (pageSource == AppSource.GOOGLE) {
-                        // Play 网页只给一份 Top 免费榜（游戏/应用不分开），两个页签没有意义
-                        RankingSingleTab(label = stringResource(Res.string.ranking_free))
-                    } else {
-                        RankingCategoryToggle(
-                            selected = category,
-                            onSelect = onSelectCategory,
-                        )
-                    }
+                    RankingCategoryToggle(
+                        selected = category,
+                        onSelect = onSelectCategory,
+                        isGithub = pageSource == AppSource.GITHUB,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(Res.string.only_uninstalled),
@@ -280,7 +298,38 @@ fun CategoryTab(
             }
             // 子分类/榜单 chips 固定在页签下方：原来放在 LazyColumn 里，
             // 切页签时整块被 Crossfade 重建，视觉上就是「标签闪一下」。
-            if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI) {
+            if (pageSource == AppSource.GITHUB) {
+                val choices = if (category == AppCategory.APPS) listOf(
+                    "trending" to "热门", "releases" to "新发布", "popular" to "最受欢迎",
+                ) else listOf(
+                    "all" to "全部", "ai" to "人工智能", "privacy" to "隐私",
+                    "networking" to "网络", "media" to "媒体", "social" to "社交",
+                    "reading" to "阅读", "tools" to "工具",
+                )
+                val selectedId = (if (category == AppCategory.APPS) selection.appOption else selection.gameOption)
+                    ?: choices.first().first
+                SelectionChips(
+                    items = choices,
+                    selected = choices.firstOrNull { it.first == selectedId } ?: choices.first(),
+                    label = { it.second },
+                    onSelect = { viewModel.selectOption(category, it.first) },
+                )
+            } else if (auroraCharts) {
+                // Aurora 榜单：四种榜单类型（免费/付费/畅销/飙升），应用/游戏由页签区分
+                SelectionChips(
+                    items = com.app.market.domain.model.market.ChartKind.entries,
+                    selected = selection.chart,
+                    label = {
+                        when (it) {
+                            com.app.market.domain.model.market.ChartKind.FREE -> stringResource(Res.string.ranking_free)
+                            com.app.market.domain.model.market.ChartKind.PAID -> stringResource(Res.string.ranking_paid)
+                            com.app.market.domain.model.market.ChartKind.GROSSING -> stringResource(Res.string.ranking_grossing)
+                            com.app.market.domain.model.market.ChartKind.MOVERS -> stringResource(Res.string.ranking_movers)
+                        }
+                    },
+                    onSelect = viewModel::selectChart,
+                )
+            } else if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI && pageSource != AppSource.GITHUB) {
                 SelectionChips(
                     items = AppSubCategory.entries,
                     selected = selection.appSubCategory,
@@ -315,38 +364,46 @@ fun CategoryTab(
             }
         }
         val loadingSection = state.items.isEmpty() && lastItems.isEmpty() && (state.loading || !sectionReady)
-        val showLoading = loadingSection || (waitingForOptions && state.errorMessage.isEmpty())
+        val showLoading = (loadingSection && state.errorMessage.isEmpty()) || (waitingForOptions && state.errorMessage.isEmpty())
         val contentKey = if (showLoading) "loading-${category.name}" else "list-${category.name}-${selection.hashCode()}"
-        // 与底栏完全同款的切换动画：整块内容横向滑动，弹簧曲线用 miuix 的 folmeSpring
-        val pageSpec = folmeSpring<IntOffset>(damping = 1f, response = 0.3f)
-        val sectionIndex = when (category) {
-            AppCategory.GAMES -> when {
+        val sectionIndex = when {
+            pageSource == AppSource.GITHUB && category == AppCategory.GAMES ->
+                listOf("all", "ai", "privacy", "networking", "media", "social", "reading", "tools")
+                    .indexOf(selection.gameOption ?: "all").coerceAtLeast(0)
+            pageSource == AppSource.GITHUB && category == AppCategory.APPS ->
+                listOf("trending", "releases", "popular")
+                    .indexOf(selection.appOption ?: "trending").coerceAtLeast(0)
+            category == AppCategory.GAMES -> when {
                 pageSource == AppSource.TAPTAP -> selection.gameRanking.ordinal
                 selection.gameOption != null -> optionList.indexOfFirst { it.id == selection.gameOption }.coerceAtLeast(0) + 100
                 else -> selection.gameSubCategory.ordinal + 100
             }
-
-            AppCategory.APPS -> when {
+            else -> when {
                 selection.appOption != null -> optionList.indexOfFirst { it.id == selection.appOption }.coerceAtLeast(0) + 100
                 else -> selection.appSubCategory.ordinal
             }
         }
-        // 页签切换、分类切换都用同一套「整块横向滑动」动画（底栏同款）
+        // 切换动画：仅换来源/榜单类型时柔和淡入淡出；页签/分类切换小位移滑动（整块横滑会被看成「乱飞」）
         AnimatedContent(
-            targetState = category to sectionIndex,
+            targetState = listOf(category.ordinal, sectionIndex, pageSource.ordinal, selection.chart.ordinal),
             transitionSpec = {
-                val sameCategory = initialState.first == targetState.first
+                val sameCategory = initialState[0] == targetState[0]
+                val sameIndex = initialState[1] == targetState[1]
                 val forward = if (sameCategory) {
-                    targetState.second >= initialState.second
+                    targetState[1] >= initialState[1]
                 } else {
-                    targetState.first == AppCategory.APPS
+                    targetState[0] == AppCategory.APPS.ordinal
                 }
-                (slideInHorizontally(pageSpec) { width -> if (forward) width else -width } +
-                    fadeIn(tween(120)))
-                    .togetherWith(
-                        slideOutHorizontally(pageSpec) { width -> if (forward) -width / 5 else width / 5 } +
-                            fadeOut(tween(120)),
-                    )
+                if (sameCategory && sameIndex) {
+                    fadeIn(tween(170)).togetherWith(fadeOut(tween(130)))
+                } else {
+                    (slideInHorizontally(tween(260)) { width -> if (forward) width / 4 else -width / 4 } +
+                        fadeIn(tween(170)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(200)) { width -> if (forward) -width / 6 else width / 6 } +
+                                fadeOut(tween(130)),
+                        )
+                }
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
             label = contentKey,
@@ -355,8 +412,8 @@ fun CategoryTab(
                 LoadingBox(Modifier.fillMaxSize().padding(PaddingValues(PageVerticalPadding)))
             } else {
                 PullToRefresh(
-                    isRefreshing = state.loading && state.items.isNotEmpty(),
-                    onRefresh = { viewModel.refresh(category) },
+                    isRefreshing = state.refreshingByPull,
+                    onRefresh = { viewModel.refreshFromPull(category) },
                     pullToRefreshState = pullToRefreshState,
                     contentPadding = PaddingValues(),
                     refreshTexts = listOf(
@@ -400,13 +457,13 @@ fun CategoryTab(
                                 )
                             }
                         }
-                        itemsIndexed(displayItems, key = { _, it -> it.app.packageName }) { index, item ->
+                        itemsIndexed(displayItems, key = { _, it -> "${pageSource.name}:${category.name}:${it.app.packageName}" }) { index, item ->
                             val app = item.app
                             val packageName = app.packageName
                             val downloadState by remember(packageName) {
                                 derivedStateOf { downloadStates.value[packageName] }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem()) {
                                 Text(
                                     text = "${index + 1}",
                                     style = MiuixTheme.textStyles.headline1,
@@ -426,7 +483,7 @@ fun CategoryTab(
                                 actionKind = item.actionKind,
                                 downloadState = downloadState,
                                 onOpenDetail = { onOpenDetail(app) },
-                                onAction = { viewModel.onAction(item) },
+                                onAction = { if (app.packageName.startsWith("github-repo:")) onOpenDetail(app) else viewModel.onAction(item) },
                                 onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
@@ -454,16 +511,29 @@ private fun RankingCategoryToggle(
     selected: AppCategory,
     onSelect: (AppCategory) -> Unit,
     modifier: Modifier = Modifier,
+    isGithub: Boolean = false,
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        AppCategory.entries.forEach { category ->
+    val positions = remember { mutableStateOf<Map<AppCategory, Pair<Int, Int>>>(emptyMap()) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val indicatorWidth = with(density) { 28.dp.roundToPx() }
+    val selectedPosition = positions.value[selected]
+    val targetX = selectedPosition?.let { (left, width) -> left + (width - indicatorWidth) / 2 } ?: 0
+    val indicatorX by animateIntAsState(targetValue = targetX, animationSpec = tween(260), label = "ranking-indicator")
+    Box(modifier = modifier.padding(start = 8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        (if (isGithub) listOf(AppCategory.GAMES, AppCategory.APPS) else AppCategory.entries).forEach { category ->
             val isSelected = category == selected
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInParent().x.toInt() to coordinates.size.width
+                    if (positions.value[category] != position) positions.value = positions.value + (category to position)
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    text = stringResource(
+                    text = if (isGithub) {
+                        if (category == AppCategory.APPS) "排行榜" else "发现"
+                    } else stringResource(
                         if (category == AppCategory.GAMES) Res.string.nav_games_bang else Res.string.nav_apps_bang,
                     ),
                     style = MiuixTheme.textStyles.headline1,
@@ -473,16 +543,19 @@ private fun RankingCategoryToggle(
                         .clickable(interactionSource = null, indication = null) { onSelect(category) }
                         .padding(vertical = 6.dp),
                 )
-                Box(
-                    Modifier
-                        .padding(top = 2.dp)
-                        .width(28.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (isSelected) MiuixTheme.colorScheme.primary else Color.Transparent),
-                )
+                Box(Modifier.padding(top = 2.dp).width(28.dp).height(3.dp))
             }
         }
+    }
+    if (selectedPosition != null) {
+        Box(
+            Modifier.align(Alignment.BottomStart)
+                .offset { IntOffset(indicatorX, 0) }
+                .width(28.dp).height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MiuixTheme.colorScheme.primary),
+        )
+    }
     }
 }
 

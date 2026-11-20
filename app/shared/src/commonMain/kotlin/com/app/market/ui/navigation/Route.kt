@@ -33,10 +33,6 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object IgnoredApps : Route
-
-    @Serializable
-    data object ManualUpdate : Route
-
     @Serializable
     data object Search : Route
 
@@ -54,6 +50,8 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object InstallerSettings : Route
+    @Serializable
+    data object MultiThreadSettings : Route
 
     @Serializable
     data object About : Route

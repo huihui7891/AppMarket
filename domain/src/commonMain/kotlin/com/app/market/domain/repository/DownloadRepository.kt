@@ -15,7 +15,7 @@ interface DownloadRepository {
     val deltaFallbacks: SharedFlow<DeltaFallback>
     val pendingUserAction: StateFlow<InstallUserAction?>
     fun prepareDownload(app: com.app.market.domain.model.market.MarketAppInfo) = Unit
-    fun start(meta: DownloadMeta, installAfterDownload: Boolean = true)
+    fun start(meta: DownloadMeta, installAfterDownload: Boolean = true, saveUri: String? = null)
     fun install(packageName: String)
     fun cancel(packageName: String)
     fun cancel(packageName: String, versionCode: Long)

@@ -246,14 +246,14 @@ fun UpdatesTab(
                 UpdatesContent.Error -> RefreshableHint(
                     text = stringResource(Res.string.update_check_failed),
                     padding = listPadding,
-                    refreshing = state.loading,
+                    refreshing = false,
                     onRefresh = { viewModel.refresh() },
                 )
 
                 UpdatesContent.Empty -> RefreshableHint(
                     text = stringResource(Res.string.no_updates),
                     padding = listPadding,
-                    refreshing = state.loading,
+                    refreshing = false,
                     onRefresh = { viewModel.refresh() },
                 )
 
@@ -717,13 +717,13 @@ private fun UpdateItemRow(
             ) {
                 AppIcon(
                     url = app.icon,
-                    contentDescription = appDisplayName(app.displayName, app.source),
+                    contentDescription = appDisplayName(app),
                     size = 48.dp,
                 )
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = appDisplayName(app.displayName, app.source),
+                            text = appDisplayName(app),
                             modifier = Modifier.weight(1f, fill = false),
                             color = MiuixTheme.colorScheme.onSurface,
                             maxLines = 1,

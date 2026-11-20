@@ -140,6 +140,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -271,7 +272,7 @@ fun DownloadingAppsScreen(
             listContent(topPadding, backdropModifier, scrollBehavior.nestedScrollConnection)
         }
     }
-    WindowDialog(
+    PopupTheme { WindowDialog(
         show = bulkCancelConfirmVisible,
         title = stringResource(Res.string.cancel_all),
         onDismissRequest = { bulkCancelConfirmVisible = false },
@@ -299,7 +300,7 @@ fun DownloadingAppsScreen(
                 )
             }
         }
-    }
+    } }
 }
 
 /** ⋮ 菜单定位：右缘与按钮右缘对齐、紧贴按钮下方弹出（去掉 miuix 默认的 12dp 偏移）。 */

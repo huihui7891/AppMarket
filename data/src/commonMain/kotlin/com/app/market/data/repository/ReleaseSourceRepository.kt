@@ -44,6 +44,24 @@ internal class ReleaseSourceRepository(
     private val cache = mutableMapOf<String, Resolved>()
     private val refsById = mutableMapOf<Pair<AppSource, Long>, ReleaseRepositoryRef>()
 
+    suspend fun githubRanking(option: String, page: Int): SearchPage {
+        val (hits, hasMore) = kotlinx.coroutines.withTimeoutOrNull(30_000) { api.komiPage(option, page) }
+            ?: throw MarketException("Komi 列表加载超时，请检查网络后重试")
+        val items = hits.map { hit ->
+            MarketAppInfo(
+                appId = fdroidStableId(hit.ref.link),
+                packageName = "github-repo:${hit.ref.path}",
+                displayName = hit.ref.path.substringAfterLast('/'),
+                publisherName = hit.ref.path.substringBeforeLast('/'),
+                versionName = "", versionCode = 0L, icon = hit.icon, apkSize = 0L,
+                ratingScore = 0.0, openLink = hit.ref.link, source = AppSource.GITHUB,
+                summaryText = hit.description, downloadCount = hit.stars,
+                releaseTimeText = hit.updatedAt.take(10),
+            )
+        }
+        return SearchPage(items, hasMore)
+    }
+
     suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage {
         if (keyword.isBlank()) return SearchPage(emptyList(), false)
         val direct = parseReleaseRepository(source, keyword)
@@ -102,13 +120,23 @@ internal class ReleaseSourceRepository(
     }
 
     suspend fun appDetail(source: AppSource, appId: Long, packageName: String): AppDetail {
-        val ref = mutex.withLock { refsById[source to appId] } ?: storedRef(source, packageName)
+        val repositoryPath = packageName.removePrefix("github-repo:").takeIf { packageName.startsWith("github-repo:") }
+        val ref = repositoryPath?.let { parseReleaseRepository(source, it) }
+            ?: mutex.withLock { refsById[source to appId] } ?: storedRef(source, packageName)
             ?: throw MarketException("请先搜索应用或仓库链接以建立来源关联")
-        val detail = resolve(ref, expectedPackage = packageName)?.detail ?: throw MarketException("该仓库没有对应应用的 APK")
-        preferences.put(associationKey(source, packageName), ref.link)
+        val detail = resolve(ref, expectedPackage = if (repositoryPath != null) null else packageName)?.detail
+            ?: throw MarketException("该仓库没有对应应用的 APK")
+        preferences.put(associationKey(source, detail.app.packageName), ref.link)
         // 详情页按仓库展示：项目简介 + README 原文（渲染后的 HTML）+ 仓库主页
         val readme = runCatching { api.readmeHtml(ref) }.getOrDefault("")
         return detail.copy(introductionHtml = readme, homepageUrl = ref.link)
+    }
+
+    suspend fun currentAsset(source: AppSource, app: MarketAppInfo): List<ModuleAsset> {
+        val ref = parseReleaseRepository(source, app.openLink) ?: storedRef(source, app.packageName)
+            ?: return emptyList()
+        val asset = resolve(ref, expectedPackage = app.packageName)?.asset ?: return emptyList()
+        return listOf(ModuleAsset(asset.name, asset.url, asset.size))
     }
 
     suspend fun downloadMeta(source: AppSource, app: MarketAppInfo): DownloadMeta {

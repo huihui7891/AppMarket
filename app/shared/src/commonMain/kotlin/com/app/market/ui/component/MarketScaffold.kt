@@ -56,7 +56,6 @@ import com.app.market.resources.Res
 import com.app.market.resources.back
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.progressiveBarBlur
-import com.app.market.ui.component.effect.OsBackground
 import com.app.market.ui.component.blur.progressiveBottomBarBlur
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.util.rememberIsWideScreen
@@ -408,7 +407,6 @@ fun MarketScaffold(
     val blurActive = backdrop != null
     val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
 
-    OsBackground {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -438,7 +436,6 @@ fun MarketScaffold(
     ) { innerPadding ->
         val backdropModifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier
         content(innerPadding, backdropModifier, scrollBehavior)
-    }
     }
 }
 

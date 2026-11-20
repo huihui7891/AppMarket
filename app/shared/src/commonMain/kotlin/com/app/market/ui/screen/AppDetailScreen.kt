@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -110,7 +112,6 @@ import coil3.request.ImageRequest
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppComment
 import com.app.market.domain.model.market.AppDetail
-import com.app.market.domain.model.market.AppPromotion
 import com.app.market.domain.model.market.AppScreenshot
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.AppVideo
@@ -123,22 +124,31 @@ import com.app.market.platform.ImageSaveResult
 import com.app.market.platform.ShareResult
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.download
+import com.app.market.resources.save_as
 import com.app.market.domain.repository.TranslationRepository
 import com.app.market.ui.component.translateIconVector
 import com.app.market.ui.util.detailTranslationSource
 import com.app.market.ui.util.htmlToPlainText
+import com.app.market.ui.util.translateHtmlInPlace
+import com.app.market.ui.util.translateMarkdownInPlace
 import com.app.market.resources.Res
 import com.app.market.resources.age_rating
 import com.app.market.resources.app_detail
 import com.app.market.resources.app_info
 import com.app.market.resources.app_size
 import com.app.market.resources.app_update_time
-import com.app.market.resources.app_version
+import com.app.market.resources.app_version_name
+import com.app.market.resources.app_version_code
+import com.app.market.resources.cancel
 import com.app.market.resources.cancel_download
+import com.app.market.resources.confirm
+import com.app.market.resources.manual_pick_version
+import com.app.market.resources.manual_update_version_code
+import com.app.market.resources.no_historical_versions
+import com.app.market.resources.retry
 import com.app.market.resources.comments_and_scores
 import com.app.market.resources.date_full
 import com.app.market.resources.download_count
-import com.app.market.resources.featured_offers
 import com.app.market.resources.historical_versions
 import com.app.market.resources.historical_versions_summary
 import com.app.market.resources.ic_star
@@ -159,7 +169,6 @@ import com.app.market.resources.privacy_policy
 import com.app.market.resources.registration_num
 import com.app.market.resources.reinstall
 import com.app.market.resources.reserve
-import com.app.market.resources.same_developer
 import com.app.market.resources.save_image
 import com.app.market.resources.share
 import com.app.market.resources.share_failed
@@ -174,15 +183,14 @@ import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.ProgressButtonWidth
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
+import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppVideoViewer
 import com.app.market.ui.component.CollapsibleMarketScaffold
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
-import com.app.market.ui.component.RelatedAppsCard
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.actionKind
-import com.app.market.ui.util.LocalStripAppNameSubtitle
 import com.app.market.ui.util.allowColorSampling
 import com.app.market.ui.util.animatedRect
 import com.app.market.ui.util.appDisplayName
@@ -203,7 +211,10 @@ import kotlinx.datetime.number
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -231,7 +242,6 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 private val PREVIEW_ITEM_HEIGHT = 200.dp
-private val PROMOTION_PREVIEW_WIDTH = 256.dp
 private const val PORTRAIT_SCREENSHOT_RATIO = 5f / 9f
 private const val SCREENSHOT_RATIO_TIMEOUT_MS = 5_000L
 private const val SCREENSHOT_RATIO_SAMPLE_PX = 256
@@ -242,10 +252,8 @@ private const val SCREENSHOT_CORNER_DP = 16f
 private const val LANDSCAPE_SCREENSHOT_RATIO = 16f / 9f
 
 private const val PROMOTION_EXPANDED_RATIO = 9f / 16f
-private val PROMOTION_SHEET_MAX_WIDTH = 420.dp
 
 // miuix sheet 把手区 24dp + 空标题行 18dp
-private val PROMOTION_SHEET_CHROME_HEIGHT = 42.dp
 
 @Composable
 fun AppDetailScreen(
@@ -265,9 +273,6 @@ fun AppDetailScreen(
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
-    val showComments by viewModel.showComments.collectAsStateWithLifecycle()
-    val showSameDeveloper by viewModel.showSameDeveloper.collectAsStateWithLifecycle()
-    val showPromotions by viewModel.showPromotions.collectAsStateWithLifecycle()
 
     val installText = installActionText()
     val updateText = stringResource(Res.string.update)
@@ -293,7 +298,7 @@ fun AppDetailScreen(
         null -> ""
     }
     val collapsedTitle = current?.app
-        ?.let { appDisplayName(it.displayName, it.source) }
+        ?.let { appDisplayName(it) }
         ?: stringResource(Res.string.app_detail)
 
     val imageSaveScope = rememberCoroutineScope()
@@ -302,11 +307,16 @@ fun AppDetailScreen(
     val translationScope = rememberCoroutineScope()
     var translation by remember { mutableStateOf(DetailTranslationState()) }
     var detailTab by rememberSaveable(appId) { mutableIntStateOf(0) }
-    val translationActive = translation.active
     val moduleReleases by viewModel.moduleReleases.collectAsStateWithLifecycle()
     // 浏览器插件式整页翻译：按当前页签把正文换成译文，再点一次恢复原文
+    // 「已翻译」只认当前页签真实存在的译文：失败/没翻过/换页签都不算
+    val hasTranslationForTab = if (detailTab == 1) {
+        translation.latest.isNotBlank() || translation.logs.isNotEmpty()
+    } else {
+        translation.readme.isNotBlank() || translation.readmeHtml.isNotBlank()
+    }
     val toggleTranslation: () -> Unit = {
-        if (translation.active) {
+        if (!translation.loading) if (hasTranslationForTab) {
             translation = DetailTranslationState()
         } else {
             val detail = current
@@ -317,18 +327,27 @@ fun AppDetailScreen(
                 translationScope.launch {
                     runCatching {
                         if (detailTab == 1) {
-                            val latestSrc = htmlToPlainText(detail.changeLog)
-                            if (latestSrc.isNotBlank()) {
-                                translation = translation.copy(latest = translations.translate(latestSrc))
+                            // 更新日志是 Markdown：原地翻译，代码块/图片/链接原样保留
+                            if (detail.changeLog.isNotBlank()) {
+                                translation = translation.copy(
+                                    latest = translateMarkdownInPlace(detail.changeLog) { translations.translate(it) },
+                                )
                             }
                             val logs = linkedMapOf<String, String>()
                             moduleReleases.take(6).forEach { release ->
-                                val src = htmlToPlainText(release.changeLog)
-                                if (src.isNotBlank()) {
-                                    logs[release.tagName.ifBlank { release.name }] = translations.translate(src)
+                                if (release.changeLog.isNotBlank()) {
+                                    logs[release.tagName.ifBlank { release.name }] =
+                                        translateMarkdownInPlace(release.changeLog) { translations.translate(it) }
                                     translation = translation.copy(logs = logs.toMap())
                                 }
                             }
+                        } else if (detail.introductionHtml.isNotBlank() &&
+                            detail.app.source in AppSource.RepositorySources
+                        ) {
+                            // 仓库 README 是 HTML：原地翻译，图片/蓝色链接/排版原样保留
+                            translation = translation.copy(
+                                readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it) },
+                            )
                         } else {
                             // 只翻页面上那一块「应用介绍」：不要拼 brief（商店的一句话简介，
                             // 有时是另一段无关文案）和 changeLog，否则会把没显示在页面上的文字也翻出来
@@ -343,17 +362,20 @@ fun AppDetailScreen(
                             }
                         }
                     }.onFailure { error ->
-                        translation = translation.copy(error = error.message ?: "翻译失败")
+                        // 失败要留下可见痕迹：以前只写 error 没人显示，界面停在「已翻译」骗人
+                        translation = DetailTranslationState(error = error.message ?: "翻译失败")
+                        uiPlatform.showToast(error.message ?: "翻译失败")
                     }
                     translation = translation.copy(loading = false)
                 }
             }
         }
     }
-    // 未翻译 / 翻译中 / 已翻译：图标下一行小字
+    // 未翻译 / 翻译中 / 已翻译 / 翻译失败：图标下一行小字（跟随当前页签的真实译文状态）
     val translationLabel = when {
         translation.loading -> "翻译中"
-        translationActive -> "已翻译"
+        hasTranslationForTab -> "已翻译"
+        translation.error.isNotBlank() -> "翻译失败"
         else -> "翻译"
     }
     val translationButton: @Composable () -> Unit = {
@@ -376,7 +398,7 @@ fun AppDetailScreen(
             Text(
                 text = translationLabel,
                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 9.sp, lineHeight = 10.sp),
-                color = if (translationActive) {
+                color = if (hasTranslationForTab || translation.loading) {
                     MiuixTheme.colorScheme.primary
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -453,6 +475,7 @@ fun AppDetailScreen(
     }
 
     var expandedScreenshot by rememberSaveable(appId) { mutableIntStateOf(-1) }
+    var showVersionPicker by rememberSaveable(appId) { mutableStateOf(false) }
     val screenshotCardBounds = remember { mutableStateMapOf<String, Rect>() }
     var playingVideo by remember(appId) { mutableStateOf<AppVideo?>(null) }
     val videoCardBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -464,9 +487,24 @@ fun AppDetailScreen(
                 onBack = onBack,
                 alwaysShowActions = true,
                 actions = {
-                    // 右上角只保留翻译入口
                     if (current != null) {
                         translationButton()
+                    }
+                    if (current != null && current.app.source in AppSource.RepositorySources) {
+                        val target = current.app.openLink.ifBlank { current.homepageUrl }
+                        if (target.isNotBlank()) {
+                            val openFailedText = stringResource(Res.string.open_link_failed)
+                            IconButton(onClick = {
+                                runCatching { uriHandler.openUri(target) }
+                                    .onFailure { uiPlatform.showToast(openFailedText) }
+                            }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Link,
+                                    contentDescription = "打开来源链接",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                     }
                 },
                 expandedContent = {
@@ -507,6 +545,30 @@ fun AppDetailScreen(
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
                                 onSaveImage = saveImage,
+                                canPickVersion = current.app.source == AppSource.GOOGLE,
+                                onPickVersion = { showVersionPicker = true },
+                            )
+                            if (showVersionPicker) {
+                                LaunchedEffect(current.app.packageName) {
+                                    viewModel.loadHistoricalVersions(current.app.packageName)
+                                }
+                            }
+                            val historicalVersions by viewModel.historicalVersions.collectAsStateWithLifecycle()
+                            PickVersionDialog(
+                                show = showVersionPicker,
+                                versions = historicalVersions.versions,
+                                loading = historicalVersions.loading,
+                                errorMessage = historicalVersions.errorMessage,
+                                onRetry = { viewModel.loadHistoricalVersions(current.app.packageName, force = true) },
+                                onDownload = { versionCode, versionName ->
+                                    showVersionPicker = false
+                                    viewModel.installVersion(current.app, versionCode, versionName)
+                                },
+                                onSaveAs = { versionCode, versionName ->
+                                    showVersionPicker = false
+                                    viewModel.saveVersionAs(current.app, versionCode, versionName)
+                                },
+                                onDismiss = { showVersionPicker = false },
                             )
                         }
                     }
@@ -547,6 +609,8 @@ fun AppDetailScreen(
                             CompositionLocalProvider(
                                 LocalTranslatedReadme provides translation.readme
                                     .takeIf { translation.active && it.isNotBlank() },
+                                LocalTranslatedReadmeHtml provides translation.readmeHtml
+                                    .takeIf { translation.active && it.isNotBlank() },
                                 LocalTranslatedLatest provides translation.latest
                                     .takeIf { translation.active && it.isNotBlank() },
                                 LocalTranslatedLogs provides if (translation.active) {
@@ -560,9 +624,6 @@ fun AppDetailScreen(
                                 onSelectLspTab = { detailTab = it },
                                 current = detail,
                                 downloadStates = downloadStates,
-                                showComments = showComments,
-                                showSameDeveloper = showSameDeveloper,
-                                showPromotions = showPromotions,
                                 contentPadding = contentPadding,
                                 scrollBehavior = scrollBehavior,
                                 viewModel = viewModel,
@@ -617,13 +678,15 @@ private data class DetailTranslationState(
     val active: Boolean = false,
     val loading: Boolean = false,
     val readme: String = "",
+    /** 仓库 README 的原地翻译（HTML），图片/链接/排版保留。 */
+    val readmeHtml: String = "",
     val latest: String = "",
     val logs: Map<String, String> = emptyMap(),
     val error: String = "",
 )
-
 /** 译文下发给正文渲染点（不改子组件签名）。 */
 internal val LocalTranslatedReadme = compositionLocalOf<String?> { null }
+internal val LocalTranslatedReadmeHtml = compositionLocalOf<String?> { null }
 internal val LocalTranslatedLatest = compositionLocalOf<String?> { null }
 internal val LocalTranslatedLogs = compositionLocalOf<Map<String, String>> { emptyMap() }
 
@@ -633,9 +696,6 @@ private fun AppDetailContent(
     onSelectLspTab: (Int) -> Unit,
     current: AppDetail,
     downloadStates: State<Map<String, DownloadState>>,
-    showComments: Boolean,
-    showSameDeveloper: Boolean,
-    showPromotions: Boolean,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     viewModel: AppDetailViewModel,
@@ -654,19 +714,26 @@ private fun AppDetailContent(
     val installText = installActionText()
     val reserveText = stringResource(Res.string.reserve)
     val previewTitle = stringResource(Res.string.preview)
-    val promotionsTitle = stringResource(Res.string.featured_offers)
     val appInfoTitle = stringResource(Res.string.app_info)
     val historicalVersionsLabel = stringResource(Res.string.historical_versions)
     val historicalVersionsSummary = stringResource(Res.string.historical_versions_summary)
 
+    // 评分/评价：取不到就传空串，空的一方在统计行里隐藏，剩下的居中
+    val ratingValue = current.app.ratingScore
+        .takeIf { !it.isNaN() && it > 0.0 }
+        ?.let { formatRating(it) }
+        ?: ""
     val commentCount = maxOf(current.commentCount, current.comments.size.toLong())
-    val commentsLabel = stringResource(
-        Res.string.num_comments,
-        formatCount(commentCount).ifBlank { "0" }
-    )
+    val commentsLabel = if (commentCount > 0) {
+        stringResource(
+            Res.string.num_comments,
+            formatCount(commentCount).ifBlank { "0" }
+        )
+    } else {
+        ""
+    }
     val commentsTitle = stringResource(Res.string.comments_and_scores)
 
-    val sameDeveloperTitle = stringResource(Res.string.same_developer)
     val ageLabel = stringResource(Res.string.age_rating)
     val downloadCountLabel = stringResource(Res.string.download_count)
     val registrationLabel = stringResource(Res.string.registration_num)
@@ -675,22 +742,25 @@ private fun AppDetailContent(
     val tapToOpenText = stringResource(Res.string.tap_to_open)
     val viewMoreText = stringResource(Res.string.view_more)
     val appSizeLabel = stringResource(Res.string.app_size)
-    val versionLabel = stringResource(Res.string.app_version)
+    val versionNameLabel = stringResource(Res.string.app_version_name)
+    val versionCodeLabel = stringResource(Res.string.app_version_code)
     val updateTimeLabel = stringResource(Res.string.app_update_time)
     val introduction = current.introduction.ifBlank { current.brief }
-    val stripNameSubtitle = LocalStripAppNameSubtitle.current
     val uriHandler = LocalUriHandler.current
     // LSPosed 模块详情：自述文件 / 版本 / 信息 三个页签（下标由上层持有，翻译按钮要用）
     var readmeDocUrl by rememberSaveable(current.app.appId) { mutableStateOf<String?>(null) }
-    val onOpenReadmeLink: (String) -> Unit = remember(current.app.openLink) {
-        { link ->
-            // 仓库内的 .md 一律转成 raw 地址，在当前页内部渲染，不跳浏览器
-            val internal = resolveReadmeInternalUrl(current.app.openLink, current.introductionHtml, link)
-            if (internal != null) {
-                readmeDocUrl = internal
-            } else {
-                runCatching { uriHandler.openUri(link) }
-            }
+    var readmeHistory by rememberSaveable(current.app.appId) { mutableStateOf<List<String>>(emptyList()) }
+    val onReadmeBack: () -> Unit = {
+        readmeDocUrl = readmeHistory.lastOrNull()
+        if (readmeHistory.isNotEmpty()) readmeHistory = readmeHistory.dropLast(1)
+    }
+    val onOpenReadmeLink: (String) -> Unit = { link ->
+        val internal = resolveReadmeInternalUrl(current.app.openLink, current.introductionHtml, link)
+        if (internal != null) {
+            if (readmeDocUrl != null) readmeHistory = readmeHistory + readmeDocUrl!!
+            readmeDocUrl = internal
+        } else {
+            runCatching { uriHandler.openUri(link) }
         }
     }
     // README 里的 .md 链接：不弹窗，直接在当前页把正文换掉，返回键退回
@@ -698,13 +768,10 @@ private fun AppDetailContent(
     NavigationBackHandler(
         state = readmeBackState,
         isBackEnabled = readmeDocUrl != null,
-        onBackCompleted = { readmeDocUrl = null },
+        onBackCompleted = { onReadmeBack() },
     )
 
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
-    var showPromotionSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
-    var promotionSheetIndex by rememberSaveable(current.app.appId) { mutableIntStateOf(0) }
-    val sheetPromotion = current.promotions.getOrNull(promotionSheetIndex)
 
     LazyColumn(
         modifier = Modifier
@@ -759,7 +826,7 @@ private fun AppDetailContent(
         if (!isRepositorySource) {
         item(key = "stats") {
             AppDetailStatsRow(
-                rating = formatRating(current.app.ratingScore),
+                rating = ratingValue,
                 reviews = commentsLabel,
                 downloads = current.downloadCount
                     .takeUnless { current.app.source == AppSource.SAMSUNG }
@@ -778,7 +845,6 @@ private fun AppDetailContent(
         }
         }
 
-        val showPromotionsSection = showPromotions && current.promotions.isNotEmpty()
         val showReadmeTab = !isRepositorySource || lspTab == 0
         if (isRepositorySource && current.app.source == AppSource.GITHUB && lspTab == 0 &&
             current.introductionHtml.isBlank()
@@ -796,16 +862,14 @@ private fun AppDetailContent(
                 LsposedReadmeDoc(
                     url = openDocUrl,
                     viewModel = viewModel,
-                    onBack = { readmeDocUrl = null },
+                    onBack = onReadmeBack,
                     onOpenLink = onOpenReadmeLink,
                 )
             }
-        } else if (showReadmeTab && (showPromotionsSection || current.videos.isNotEmpty() || current.screenshots.isNotEmpty() || introduction.isNotBlank())) {
+        } else if (showReadmeTab && (current.videos.isNotEmpty() || current.screenshots.isNotEmpty() || introduction.isNotBlank())) {
             item(key = "preview") {
                 PreviewAndIntroductionSection(
                     current = current,
-                    showPromotions = showPromotionsSection,
-                    promotionsTitle = promotionsTitle,
                     screenshotsTitle = previewTitle,
                     showFullIntroduction = current.app.source in com.app.market.domain.model.market.AppSource.RepositorySources,
                     screenshotRatios = screenshotRatios,
@@ -818,10 +882,6 @@ private fun AppDetailContent(
                     introduction = introduction,
                     introductionHtml = current.introductionHtml,
                     onOpenReadmeLink = onOpenReadmeLink,
-                    onOpenPromotion = {
-                        promotionSheetIndex = it
-                        showPromotionSheet = true
-                    },
                     onSaveImage = saveImage,
                 )
             }
@@ -848,7 +908,8 @@ private fun AppDetailContent(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         InfoLine(packageNameLabel, current.app.packageName)
-                        InfoLine(versionLabel, current.app.versionName)
+                        InfoLine(versionNameLabel, current.app.versionName)
+                        InfoLine(versionCodeLabel, current.app.versionCode.toString())
                         if (current.updateTime > 0L) {
                             val date = localDateOf(current.updateTime)
                             InfoLine(
@@ -950,13 +1011,14 @@ private fun AppDetailContent(
         if (isRepositorySource && lspTab == 1) {
             item(key = "lspHistory") {
                 LsposedReleaseHistory(
+                    app = current.app,
                     viewModel = viewModel,
                     showBadges = current.app.source == AppSource.GITHUB,
                 )
             }
         }
 
-        if (showComments && current.comments.isNotEmpty()) {
+        if (current.comments.isNotEmpty()) {
             item(key = "comments") {
                 val displayedComments = current.comments.take(2)
                 DetailSection(
@@ -1001,48 +1063,6 @@ private fun AppDetailContent(
             }
         }
 
-        val sameDeveloper = current.sameDeveloperApps
-            .filter {
-                it.appId != current.app.appId &&
-                        !it.packageName.equals(current.app.packageName, ignoreCase = true)
-            }
-            .take(3)
-        if (showSameDeveloper && sameDeveloper.isNotEmpty()) {
-            item(key = "samedev") {
-                DetailSection(
-                    title = sameDeveloperTitle,
-                ) {
-                    Box(Modifier.padding(horizontal = 12.dp)) {
-                        RelatedAppsCard(
-                            apps = sameDeveloper,
-                            onOpenApp = onOpenDetail,
-                            title = { app -> app.displayName.splitAppDisplayName(app.source).appName },
-                            summary = { app ->
-                                (if (stripNameSubtitle) "" else app.displayName.splitAppDisplayName(app.source).description)
-                                    .ifBlank { app.publisherName }
-                            },
-                            colors = CardDefaults.defaultColors(),
-                        ) { app ->
-                            val reservation = app.isReservation()
-                            val rowDownloadState = remember(app.packageName) {
-                                derivedStateOf { downloadStates.value[app.packageName] }
-                            }
-                            DetailActionButton(
-                                packageName = app.packageName,
-                                actionText = if (reservation) reserveText else installText,
-                                actionKind = if (reservation) AppActionKind.RESERVE else AppActionKind.INSTALL,
-                                downloadStateProvider = rowDownloadState,
-                                onAction = { viewModel.install(app) },
-                                onResumeDownload = { viewModel.install(app) },
-                                onInstallDownloaded = viewModel::installDownloaded,
-                                onCancel = viewModel::cancelDownload,
-                                minHeight = 34.dp,
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 
     OverlayBottomSheet(
@@ -1080,30 +1100,6 @@ private fun AppDetailContent(
         }
     }
 
-    var promotionHandleColor by remember(sheetPromotion?.expandedImageUrl) { mutableStateOf(Color.White) }
-    OverlayBottomSheet(
-        show = showPromotionSheet && sheetPromotion != null,
-        dragHandleColor = promotionHandleColor,
-        sheetMaxWidth = PROMOTION_SHEET_MAX_WIDTH,
-        insideMargin = DpSize(0.dp, 0.dp),
-        onDismissRequest = { showPromotionSheet = false },
-        allowDismiss = true,
-        enableNestedScroll = true,
-    ) {
-        val openLinkFailedText = stringResource(Res.string.open_link_failed)
-        sheetPromotion?.let { promotion ->
-            PromotionDetails(
-                promotion = promotion,
-                onOpenOffer = promotion.jumpUrl.takeIf(String::isNotBlank)?.let { jumpUrl ->
-                    {
-                        runCatching { uriHandler.openUri(jumpUrl) }
-                            .onFailure { uiPlatform.showToast(openLinkFailedText) }
-                    }
-                },
-                onHandleColor = { promotionHandleColor = it },
-            )
-        }
-    }
 }
 
 @Composable
@@ -1126,33 +1122,39 @@ private fun AppDetailStatsRow(
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DetailStat(
-            value = rating,
-            label = reviews,
-            showStar = true,
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (onReviewsClick != null) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClick = onReviewsClick,
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
-        )
+        // 评分/评价格：两者都拿不到时整格连分隔线一起省略；缺一个时另一个在格内居中
+        var hasPrev = false
+        if (rating.isNotBlank() || reviews.isNotBlank()) {
+            DetailStat(
+                value = rating,
+                label = reviews,
+                showStar = rating.isNotBlank(),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onReviewsClick != null) {
+                            Modifier.clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = onReviewsClick,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+            )
+            hasPrev = true
+        }
         if (downloads != null) {
-            DetailStatDivider()
+            if (hasPrev) DetailStatDivider()
             DetailStat(
                 value = downloads,
                 label = downloadsLabel,
                 modifier = Modifier.weight(1f),
             )
+            hasPrev = true
         }
-        DetailStatDivider()
+        if (hasPrev) DetailStatDivider()
         DetailStat(
             value = appSize,
             label = appSizeLabel,
@@ -1181,33 +1183,37 @@ private fun DetailStat(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
+        if (value.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = value,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    style = MiuixTheme.textStyles.main.copy(lineHeight = 20.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showStar) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_star_fill),
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+        if (label.isNotBlank()) {
             Text(
-                text = value,
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.main.copy(lineHeight = 20.sp),
+                text = label,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 12.sp, lineHeight = 16.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (showStar) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_star_fill),
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
         }
-        Text(
-            text = label,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1224,8 +1230,6 @@ private fun DetailStatDivider() {
 @Composable
 private fun PreviewAndIntroductionSection(
     current: AppDetail,
-    showPromotions: Boolean,
-    promotionsTitle: String,
     screenshotsTitle: String,
     showFullIntroduction: Boolean = false,
     screenshotRatios: Map<String, Float>,
@@ -1238,37 +1242,12 @@ private fun PreviewAndIntroductionSection(
     introduction: String,
     introductionHtml: String = "",
     onOpenReadmeLink: (String) -> Unit = {},
-    onOpenPromotion: (Int) -> Unit,
     onSaveImage: (String, String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        if (showPromotions) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallTitle(
-                    text = promotionsTitle,
-                    insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    itemsIndexed(
-                        current.promotions,
-                        key = { _, promotion -> promotion.previewImageUrl },
-                    ) { index, promotion ->
-                        PromotionPreview(
-                            promotion = promotion,
-                            fileName = "${current.app.packageName}_promotion_${index + 1}",
-                            onClick = { onOpenPromotion(index) },
-                            onSaveImage = onSaveImage,
-                        )
-                    }
-                }
-            }
-        }
 
         if (current.videos.isNotEmpty() || current.screenshots.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1340,11 +1319,21 @@ private fun PreviewAndIntroductionSection(
                 if (showFullIntroduction) {
                     // LSPosed 模块：README 本来就是 Markdown（仓库给的是渲染好的 HTML），
                     // 按标题/列表/代码块的结构渲染，而不是拍平成一大段纯文本。
+                    val translatedReadmeHtml = LocalTranslatedReadmeHtml.current
                     val translatedReadme = LocalTranslatedReadme.current
-                    if (translatedReadme != null) {
+                    if (translatedReadmeHtml != null) {
+                        // 原地翻译的 README：HTML 原样渲染，图片/蓝色链接/排版都在
+                        com.app.market.ui.component.ModuleReadmeText(
+                            html = translatedReadmeHtml,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                            onOpenLink = onOpenReadmeLink,
+                            linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
+                        )
+                    } else if (translatedReadme != null) {
                         com.app.market.ui.component.ModuleReadmeText(
                             html = markdownToHtml(translatedReadme),
                             modifier = Modifier.padding(horizontal = 28.dp),
+                            onOpenLink = onOpenReadmeLink,
                             linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
                         )
                     } else if (introductionHtml.isNotBlank()) {
@@ -1363,20 +1352,13 @@ private fun PreviewAndIntroductionSection(
                         )
                     }
                 } else {
-                    // 普通来源的「应用介绍」：翻译开启时用译文替换
+                    // 普通来源的「应用介绍」：翻译开启时把文字换成译文，
+                    // 卡片/字体/排版与原文完全一致（以前译文走裸 Text，白卡片和字体会变）
                     val translatedIntro = LocalTranslatedReadme.current
-                    if (translatedIntro != null) {
-                        Text(
-                            text = translatedIntro,
-                            style = MiuixTheme.textStyles.body2.copy(lineHeight = 22.sp),
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 28.dp),
-                        )
-                    } else {
-                        IntroductionSummary(
-                            rawText = introduction,
-                        )
-                    }
+                    IntroductionSummary(
+                        rawText = introduction,
+                        overrideText = translatedIntro,
+                    )
                 }
             }
         }
@@ -1435,198 +1417,13 @@ private fun VideoPreviewCard(
 }
 
 @Composable
-private fun PromotionPreview(
-    promotion: AppPromotion,
-    fileName: String,
-    onClick: () -> Unit,
-    onSaveImage: (String, String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.width(PROMOTION_PREVIEW_WIDTH),
-    ) {
-        SaveableImageBox(
-            url = promotion.previewImageUrl,
-            fileName = fileName,
-            onClick = onClick,
-            onSaveImage = onSaveImage,
-        ) {
-            AppAsyncImage(
-                url = promotion.previewImageUrl,
-                contentDescription = promotion.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .padding(bottom = 4.dp)
-                    .width(PROMOTION_PREVIEW_WIDTH)
-                    .height(PROMOTION_PREVIEW_WIDTH / LANDSCAPE_SCREENSHOT_RATIO)
-                    .squircleClip(16.dp),
-            )
-        }
-        if (promotion.title.isNotBlank()) {
-            Text(
-                text = promotion.title,
-                modifier = Modifier.padding(horizontal = 4.dp),
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.main,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (promotion.category.isNotBlank()) {
-            Text(
-                text = promotion.category,
-                modifier = Modifier.padding(horizontal = 4.dp),
-                color = MiuixTheme.colorScheme.primary,
-                style = MiuixTheme.textStyles.body2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PromotionDetails(
-    promotion: AppPromotion,
-    onOpenOffer: (() -> Unit)?,
-    onHandleColor: (Color) -> Unit,
-) {
-    var imageRatio by remember(promotion.expandedImageUrl) {
-        mutableFloatStateOf(
-            PROMOTION_EXPANDED_RATIO
-        )
-    }
-    val sheetScrollState = rememberScrollState()
-    val platformContext = LocalPlatformContext.current
-    val background = rememberAsyncImagePainter(
-        model = remember(promotion.expandedImageUrl, platformContext) {
-            ImageRequest.Builder(platformContext)
-                .data(promotion.expandedImageUrl)
-                .allowColorSampling()
-                .build()
-        },
-        contentScale = ContentScale.Crop,
-    )
-    LaunchedEffect(background) {
-        background.state.collect { state ->
-            if (state is AsyncImagePainter.State.Success) {
-                val image = state.result.image
-                if (image.width > 0 && image.height > 0) {
-                    imageRatio = image.width.toFloat() / image.height
-                }
-                // 亮度采样要做整图位图拷贝
-                val luminance = withContext(Dispatchers.Default) { topRegionLuminance(image) }
-                if (luminance != null) {
-                    onHandleColor(if (luminance > 0.5f) Color.Black else Color.White)
-                }
-            }
-        }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            // 背景画在内容内以随 sheet 位移；zIndex 压到把手之下，drawBehind 向上延伸盖住把手区
-            .zIndex(-1f)
-            .drawBehind { drawPromotionBackground(background) }
-            .animateContentSize(),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(sheetScrollState),
-        ) {
-            // 按背景图比例撑起 sheet 高度
-            Spacer(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(imageRatio),
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.4f to Color.Black.copy(alpha = 0.55f),
-                            1f to Color.Black.copy(alpha = 0.8f),
-                        ),
-                    )
-                    .padding(horizontal = 24.dp)
-                    .padding(top = 56.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // 叠图文字固定白色系，不随主题（特例）
-                if (promotion.title.isNotBlank()) {
-                    Text(
-                        text = promotion.title,
-                        color = Color.White,
-                        style = MiuixTheme.textStyles.title3,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                val labels =
-                    listOf(promotion.category, promotion.activityTag).filter(String::isNotBlank)
-                if (labels.isNotEmpty()) {
-                    Text(
-                        text = labels.joinToString(" | "),
-                        color = Color.White.copy(alpha = 0.8f),
-                        style = MiuixTheme.textStyles.body2,
-                    )
-                }
-                if (promotion.description.isNotBlank()) {
-                    SelectionContainer(
-                        modifier = Modifier
-                            .heightIn(max = 160.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        Text(
-                            text = promotion.description,
-                            color = Color.White.copy(alpha = 0.9f),
-                            style = MiuixTheme.textStyles.paragraph.copy(lineHeight = 22.sp),
-                        )
-                    }
-                }
-                if (onOpenOffer != null) {
-                    AppButton(
-                        text = stringResource(Res.string.view_offer),
-                        onClick = onOpenOffer,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        cornerRadius = 100.dp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-// 等比铺满内容区与上方把手区（Crop）；painter 未加载时无固有尺寸（NaN 比较为 false），走 else 分支不可见
-private fun DrawScope.drawPromotionBackground(painter: Painter) {
-    val chromePx = PROMOTION_SHEET_CHROME_HEIGHT.toPx()
-    val target = Size(size.width, size.height + chromePx)
-    val intrinsic = painter.intrinsicSize
-    translate(top = -chromePx) {
-        if (intrinsic.width > 0f && intrinsic.height > 0f) {
-            val scale = maxOf(target.width / intrinsic.width, target.height / intrinsic.height)
-            val drawSize = Size(intrinsic.width * scale, intrinsic.height * scale)
-            translate(
-                left = (target.width - drawSize.width) / 2f,
-                top = (target.height - drawSize.height) / 2f,
-            ) {
-                with(painter) { draw(drawSize) }
-            }
-        } else {
-            with(painter) { draw(target) }
-        }
-    }
-}
-
-@Composable
 private fun IntroductionSummary(
     rawText: String,
+    /** 翻译后的纯文本译文：直接用它渲染（同一张卡片、同一字体），不再过 HTML 拍平 */
+    overrideText: String? = null,
 ) {
     // 商店返回的简介是 HTML 片段，先把 <br> 之类转成换行，否则界面上会出现字面量标签
-    val text = remember(rawText) { rawText.toPlainStoreText() }
+    val text = remember(rawText, overrideText) { overrideText ?: rawText.toPlainStoreText() }
     // 应用介绍默认展开，不再折叠成 3 行
     var expanded by remember(text) { mutableStateOf(true) }
     var hasVisualOverflow by remember(text) { mutableStateOf(false) }
@@ -1721,6 +1518,8 @@ private fun AppDetailHeading(
     onRedownload: () -> Unit,
     onClearDownload: () -> Unit,
     onSaveImage: (String, String) -> Unit,
+    canPickVersion: Boolean = false,
+    onPickVersion: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -1737,7 +1536,7 @@ private fun AppDetailHeading(
         ) {
             AppIcon(
                 url = detail.app.icon,
-                contentDescription = appDisplayName(detail.app.displayName, detail.app.source),
+                contentDescription = appDisplayName(detail.app),
                 size = 96.dp,
             )
         }
@@ -1750,7 +1549,7 @@ private fun AppDetailHeading(
         ) {
             Column {
                 Text(
-                    text = appDisplayName(detail.app.displayName, detail.app.source),
+                    text = appDisplayName(detail.app),
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                     color = MiuixTheme.colorScheme.onSurface,
                     style = MiuixTheme.textStyles.title2.copy(lineHeight = 30.sp),
@@ -1765,8 +1564,10 @@ private fun AppDetailHeading(
                 )
             }
             Row(
+                // 固定高度 + 顶对齐：点「下载」后按钮下方会多出速度行，高度变化不能顶着按钮上下跳
+                modifier = Modifier.height(60.dp).padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
                 DetailActionButton(
                     packageName = detail.app.packageName,
@@ -1784,10 +1585,12 @@ private fun AppDetailHeading(
                     canOpenOtherAppStore = canOpenOtherAppStore,
                     canRedownload = canRedownload,
                     canCancelDownload = canCancelDownload,
+                    canPickVersion = canPickVersion,
                     onShare = onShare,
                     onOpenOtherAppStore = onOpenOtherAppStore,
                     onRedownload = onRedownload,
                     onClearDownload = onClearDownload,
+                    onPickVersion = onPickVersion,
                 )
             }
         }
@@ -1800,10 +1603,12 @@ private fun DetailMoreMenu(
     canOpenOtherAppStore: Boolean,
     canRedownload: Boolean,
     canCancelDownload: Boolean,
+    canPickVersion: Boolean = false,
     onShare: () -> Unit,
     onOpenOtherAppStore: () -> Unit,
     onRedownload: () -> Unit,
     onClearDownload: () -> Unit,
+    onPickVersion: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -1812,7 +1617,7 @@ private fun DetailMoreMenu(
         IconButton(
             onClick = { showMenu = true },
             modifier = Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
-            backgroundColor = MiuixTheme.colorScheme.secondaryVariant,
+            backgroundColor = Color.Transparent,
             cornerRadius = 100.dp,
             minHeight = 32.dp,
             minWidth = 32.dp,
@@ -1836,9 +1641,148 @@ private fun DetailMoreMenu(
                 if (canRedownload) {
                     add(stringResource(Res.string.reinstall) to onRedownload)
                 }
+                if (canPickVersion) {
+                    add(stringResource(Res.string.manual_pick_version) to onPickVersion)
+                }
             },
         )
     }
+}
+
+/** Google Play 详情页「下载指定版本」：历史版本目录（可搜索过滤）+ 手动输入版本号下载。 */
+@Composable
+private fun PickVersionDialog(
+    show: Boolean,
+    versions: List<com.app.market.domain.model.market.AppHistoricalVersion>,
+    loading: Boolean,
+    errorMessage: String = "",
+    onRetry: () -> Unit = {},
+    onDownload: (Long, String) -> Unit,
+    onSaveAs: (Long, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var filter by remember(show) { mutableStateOf("") }
+    // 点击历史版本只是选中（高亮），不自动下载；点「下载」/「另存」才动作
+    var selected by remember(show) { mutableStateOf<Long?>(null) }
+    val filtered = remember(filter, versions) {
+        if (filter.isBlank()) versions
+        else versions.filter {
+            it.versionCode.toString().startsWith(filter) || it.versionName.contains(filter, ignoreCase = true)
+        }
+    }
+    val targetVersion = selected ?: filter.toLongOrNull()
+    // 目标版本名：列表选中用条目版本名；手输版本号时用版本号本身
+    val targetVersionName = targetVersion?.let { code ->
+        versions.firstOrNull { it.versionCode == code }?.versionName ?: code.toString()
+    }
+    PopupTheme { WindowDialog(
+        show = show,
+        title = stringResource(Res.string.manual_pick_version),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextField(
+                value = filter,
+                onValueChange = { value -> filter = value.trim() },
+                label = stringResource(Res.string.manual_update_version_code),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            when {
+                loading -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    InfiniteProgressIndicator(size = 18.dp)
+                }
+                errorMessage.isNotEmpty() -> Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = errorMessage,
+                        color = MiuixTheme.colorScheme.onErrorContainer,
+                        style = MiuixTheme.textStyles.body2,
+                    )
+                    AppTextButton(
+                        text = stringResource(Res.string.retry),
+                        onClick = onRetry,
+                        textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                filtered.isEmpty() -> Text(
+                    text = stringResource(Res.string.no_historical_versions),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                ) {
+                    itemsIndexed(filtered) { _, entry ->
+                        val isSelected = selected == entry.versionCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelected) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    else MiuixTheme.colorScheme.primary.copy(alpha = 0f)
+                                )
+                                .clickable { selected = entry.versionCode }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = entry.versionName.ifBlank { "-" },
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = if (isSelected) MiuixTheme.colorScheme.primary
+                                    else MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${entry.versionCode} · ${entry.date}",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                AppTextButton(
+                    text = stringResource(Res.string.save_as),
+                    enabled = targetVersion != null,
+                    onClick = {
+                        val code = targetVersion
+                        val name = targetVersionName
+                        if (code != null && name != null) onSaveAs(code, name)
+                    },
+                    textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(12.dp))
+                AppTextButton(
+                    text = stringResource(Res.string.download),
+                    enabled = targetVersion != null,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        val code = targetVersion
+                        val name = targetVersionName
+                        if (code != null && name != null) onDownload(code, name)
+                    },
+                    textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    } }
 }
 
 @Composable
@@ -2217,7 +2161,7 @@ private fun LsposedModuleHeader(current: AppDetail) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = app.displayName,
+                text = appDisplayName(app),
                 style = MiuixTheme.textStyles.title2,
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -2324,12 +2268,38 @@ private fun escapeHtmlText(text: String): String = text
 /** 极简 markdown → HTML：只覆盖 README 常见语法，输出交给 ModuleReadmeText 渲染。 */
 internal fun markdownToHtml(markdown: String): String {
     val out = StringBuilder()
+    val definitions = Regex("(?m)^\\s*\\[([^]\\n]+)]\\s*:\\s*<?([^\\s>]+)>?[^\\n]*$")
+    val refs = definitions.findAll(markdown).associate { it.groupValues[1].trim().lowercase() to it.groupValues[2] }
+    var source = definitions.replace(markdown, "")
+    source = Regex("!\\[([^]\\n]*)]\\[([^]\\n]*)]\\[([^]\\n]*)]").replace(source) { m ->
+        val image = refs[m.groupValues[2].ifBlank { m.groupValues[1] }.lowercase()]
+        val target = refs[m.groupValues[3].ifBlank { m.groupValues[1] }.lowercase()]
+        if (image != null && target != null) "<a href=\"$target\"><img src=\"$image\" alt=\"${m.groupValues[1]}\"></a>" else m.value
+    }
+    source = Regex("(?<!!)\\[([^]\\n]+)]\\[([^]\\n]*)]").replace(source) { m ->
+        val target = refs[m.groupValues[2].ifBlank { m.groupValues[1] }.lowercase()]
+        if (target != null) "[${m.groupValues[1]}]($target)" else m.value
+    }
     var inCode = false
     var inList = false
-    val lines = markdown.replace("\r\n", "\n").lines()
-    for (raw in lines) {
+    var inTable = false
+    val lines = source.replace("\r\n", "\n").lines()
+    for ((lineIndex, raw) in lines.withIndex()) {
         val line = raw.trimEnd()
         val trimmed = line.trim()
+        val separator = Regex("^\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?$")
+        val isTableRow = trimmed.startsWith("|") && trimmed.endsWith("|")
+        if (!inCode && isTableRow && (inTable || (lineIndex + 1 < lines.size && separator.matches(lines[lineIndex + 1].trim())))) {
+            if (separator.matches(trimmed)) continue
+            if (!inTable) { if (inList) { out.append("</ul>"); inList = false }; out.append("<table>"); inTable = true }
+            out.append("<tr>")
+            trimmed.removePrefix("|").removeSuffix("|").split('|').forEach { cell ->
+                out.append("<td>").append(inlineMarkdown(cell.trim())).append("</td>")
+            }
+            out.append("</tr>")
+            continue
+        }
+        if (inTable) { out.append("</table>"); inTable = false }
         if (trimmed.startsWith("```")) {
             out.append(if (inCode) "</pre>" else "<pre>")
             inCode = !inCode
@@ -2383,6 +2353,7 @@ internal fun markdownToHtml(markdown: String): String {
             }
         }
     }
+    if (inTable) out.append("</table>")
     if (inList) out.append("</ul>")
     if (inCode) out.append("</pre>")
     return out.toString()
@@ -2594,7 +2565,7 @@ private fun LsposedModuleVersions(
     val app = current.app
     val assets by viewModel.moduleAssets.collectAsStateWithLifecycle()
     val selectedAsset by viewModel.selectedAssetName.collectAsStateWithLifecycle()
-    val assetName = selectedAsset ?: assets.firstOrNull()?.name ?: (app.packageName + ".apk")
+    val assetName = selectedAsset ?: assets.firstOrNull()?.name ?: if (app.source == AppSource.GITHUB || app.source == AppSource.GITLAB) "--" else (app.packageName + ".apk")
     val assetSize = assets.firstOrNull { it.name == assetName }?.size ?: app.apkSize
     Card(
         modifier = Modifier
@@ -2709,14 +2680,18 @@ private fun LsposedModuleVersions(
     }
 }
 
-/** 较早版本：默认折叠，点「显示较早版本」展开成紧凑卡片。 */
+/** 历史版本：默认折叠，点「显示历史版本」展开成紧凑卡片。 */
 @Composable
-private fun LsposedReleaseHistory(viewModel: AppDetailViewModel, showBadges: Boolean = false) {
+private fun LsposedReleaseHistory(
+    app: MarketAppInfo,
+    viewModel: AppDetailViewModel,
+    showBadges: Boolean = false,
+) {
     val releases by viewModel.moduleReleases.collectAsStateWithLifecycle()
     val older = releases.drop(1)
     if (older.isEmpty()) {
         if (showBadges) {
-            // 仓库有多条 release 时这里本该有「显示较早版本」；为空说明这次没取到，给个重试
+            // 仓库有多条 release 时这里本该有「显示历史版本」；为空说明这次没取到，给个重试
             RetryHintCard(
                 text = if (releases.isEmpty()) "历史版本没取到（GitHub 接口偶发失败）· 点此重试" else "暂无更早版本",
                 onClick = if (releases.isEmpty()) viewModel::retryLoad else null,
@@ -2731,9 +2706,15 @@ private fun LsposedReleaseHistory(viewModel: AppDetailViewModel, showBadges: Boo
             .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 与上一张版本卡的 20dp 间距压一截：按钮太靠下
+                .offset(y = (-10).dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = if (expanded) "收起较早版本" else "显示较早版本",
+                text = if (expanded) "收起历史版本" else "显示历史版本",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier
@@ -2791,12 +2772,50 @@ private fun LsposedReleaseHistory(viewModel: AppDetailViewModel, showBadges: Boo
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        release.assets.firstOrNull()?.let { asset ->
-                            Text(
-                                text = asset.name + " · " + formatSize(asset.size),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        if (release.assets.isNotEmpty()) {
+                            // 与最新版卡片同款分割线：正文与附件行之间隔开
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                                    .height(1.dp)
+                                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.2f)),
                             )
+                        }
+                        release.assets.forEach { asset ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = asset.name,
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = formatSize(asset.size).ifBlank { "--" },
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                AppButton(
+                                    text = stringResource(Res.string.download),
+                                    onClick = {
+                                        viewModel.downloadReleaseAsset(
+                                            app = app,
+                                            versionName = release.name.ifBlank { release.tagName },
+                                            versionCode = release.versionCode,
+                                            asset = asset,
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    cornerRadius = 100.dp,
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    modifier = Modifier.width(ProgressButtonWidth),
+                                )
+                            }
                         }
                     }
                 }
@@ -2889,8 +2908,9 @@ private fun LsposedReadmeDoc(
     var text by remember(url) { mutableStateOf<String?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
     LaunchedEffect(url) {
+        text = viewModel.cachedDocText(url)
         val loaded = viewModel.loadDocText(url)
-        if (loaded == null) failed = true else text = loaded
+        if (loaded == null) failed = true else if (loaded != text) text = loaded
     }
     Column(
         modifier = Modifier

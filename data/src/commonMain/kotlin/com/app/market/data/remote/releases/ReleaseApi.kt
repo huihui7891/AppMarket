@@ -1,5 +1,7 @@
 package com.app.market.data.remote.releases
 
+import com.app.market.data.local.PreferencesDataSource
+import com.app.market.data.local.StringPreferenceKey
 import com.app.market.data.remote.fdroid.fdjArray
 import com.app.market.data.remote.fdroid.fdjLong
 import com.app.market.data.remote.fdroid.fdjObject
@@ -46,9 +48,10 @@ internal data class ReleaseSearchHit(
 
 internal class ReleaseApi(
     private val client: HttpClient,
-    /** 已登录的 GitHub 令牌；为空表示匿名访问（60 次/小时）。 */
-    private val tokens: GithubTokenHolder = GithubTokenHolder(),
+    private val preferences: PreferencesDataSource,
 ) {
+    private val githubTokenKey = StringPreferenceKey("release_sources", "github.token")
+    private suspend fun githubToken(): String = preferences.read(githubTokenKey).orEmpty().trim()
     private val json = Json { ignoreUnknownKeys = true }
 
     /** 用令牌换取 GitHub 登录名，令牌无效时抛出 [MarketException]。 */
@@ -115,6 +118,43 @@ internal class ReleaseApi(
         val hasMore = if (source == AppSource.GITHUB) (page + 1) * PAGE_SIZE < root.fdjLong("total_count")
             else entries.size >= PAGE_SIZE
         return refs to hasMore
+    }
+
+    /** Komi 后端榜单和发现流；不切换到其他来源。 */
+    suspend fun komiPage(option: String, page: Int): Pair<List<ReleaseSearchHit>, Boolean> {
+        val charts = mapOf("trending" to "trending", "releases" to "new-releases", "popular" to "most-popular")
+        val category = charts[option]
+        val root = if (category != null) {
+            get("https://api.github-store.org/v1/categories/$category/android")
+        } else {
+            get("https://api.github-store.org/v1/feed") {
+                parameter("platform", "android"); parameter("page", page + 1); parameter("limit", 20)
+            }
+        } ?: throw MarketException("Komi 榜单请求没有返回数据")
+        val entries = if (category != null) {
+            val all = (root as? JsonArray) ?: throw MarketException("Komi 榜单响应格式错误")
+            all.drop(page * 20).take(20)
+        } else root.fdjArray("items") ?: throw MarketException("Komi 发现响应格式错误")
+        val topicCodes = when (option) {
+            "ai" -> setOf("ai")
+            "privacy" -> setOf("privacy", "security")
+            "networking" -> setOf("networking", "browser", "messaging")
+            "media" -> setOf("audio", "video", "photo")
+            "social" -> setOf("social")
+            "reading" -> setOf("reader", "notes")
+            "tools" -> setOf("launcher", "backup", "self-hosted")
+            else -> emptySet()
+        }
+        val hits = entries.filter { entry ->
+            topicCodes.isEmpty() || entry.fdjArray("topicCodes").orEmpty().any { it.toString().trim('"').lowercase() in topicCodes }
+        }.mapNotNull { entry ->
+            val ref = parseReleaseRepository(AppSource.GITHUB, entry.fdjString("htmlUrl")) ?: return@mapNotNull null
+            ReleaseSearchHit(ref, entry.fdjString("description"), entry.fdjObject("owner").fdjString("avatarUrl"),
+                entry.fdjLong("stargazersCount"), entry.fdjString("pushedAt"))
+        }
+        val hasMore = if (category != null) (page + 1) * 20 < (root as JsonArray).size
+            else root.fdjString("hasMore") == "true"
+        return hits to hasMore
     }
 
     /** 仅用于判断 owner/repo 是否真实存在：仓库不存在时返回 null，限流等错误照常抛出。 */
@@ -190,7 +230,7 @@ internal class ReleaseApi(
         } else {
             "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}/repository/files/README.md/raw"
         }
-        val token = if (url.startsWith(GITHUB_API)) tokens.token else ""
+        val token = if (url.startsWith("$GITHUB_API/")) githubToken() else ""
         // 失败（额度、超时、TLS 抖动）重试一次，仍失败才返回空
         repeat(2) { attempt ->
             val response = runCatching {
@@ -251,7 +291,7 @@ internal class ReleaseApi(
 
     private suspend fun get(url: String, configure: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}): JsonElement? {
         // 只有 GitHub 的 api.github.com 接受令牌；GitLab 匿名即可，避免把 GitHub 凭据发给第三方。
-        val token = if (url.startsWith(GITHUB_API)) tokens.token else ""
+        val token = if (url.startsWith("$GITHUB_API/")) githubToken() else ""
         val response = client.get(url) {
             header(HttpHeaders.UserAgent, "Trove")
             header(HttpHeaders.Accept, "application/json")
@@ -259,6 +299,9 @@ internal class ReleaseApi(
             configure()
         }
         if (response.status.value == 404) return null
+        if (!url.startsWith("$GITHUB_API/") && response.status.value !in 200..299) {
+            throw MarketException("来源请求失败：HTTP ${response.status.value}")
+        }
         // 403/429 的原因有三种，必须区分开，否则用户只会看到笼统的「额度用尽」：
         // 1) 真限流（body 里带 "rate limit"，可能是 core 也可能是 search 的独立配额）
         // 2) fine-grained 令牌没给 public 仓库读权限（body 里是 "Resource not accessible ..."）

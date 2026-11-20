@@ -70,11 +70,15 @@ internal object InstallNotifications {
         val shortText: String get() = percent?.let { "$it%" } ?: text
     }
 
-    fun ongoingContent(context: Context, active: List<DownloadState>): OngoingContent {
+    fun ongoingContent(
+        context: Context,
+        active: List<DownloadState>,
+        displayNameOf: (DownloadState) -> String = { it.displayName },
+    ): OngoingContent {
         val single = active.singleOrNull()
         if (single != null) {
             return OngoingContent(
-                title = single.displayName,
+                title = displayNameOf(single),
                 text = phaseLabel(context, single.phase),
                 percent = single.progress?.takeIf { single.phase != DownloadPhase.INSTALLING }?.toInt(),
                 installing = single.phase == DownloadPhase.INSTALLING,
@@ -90,7 +94,7 @@ internal object InstallNotifications {
         val representative = active.maxByOrNull { downloadRank(it) } ?: active.first()
         val completed = active.count { downloadRank(it) >= 100 }
         return OngoingContent(
-            title = representative.displayName,
+            title = displayNameOf(representative),
             text = context.getString(R.string.notif_multi_progress, completed, active.size),
             percent = representative.progress?.takeIf { representative.phase != DownloadPhase.INSTALLING }?.toInt(),
             installing = representative.phase == DownloadPhase.INSTALLING,
@@ -120,6 +124,12 @@ internal object InstallNotifications {
         largeIcon?.let(builder::setLargeIcon)
 
         content.cancelablePackage?.let { packageName ->
+            // 暂停 + 取消 双动作：暂停保留任务可续传；取消移除任务与暂存（与下载管理一致）
+            builder.addAction(
+                0,
+                context.getString(R.string.notif_action_pause),
+                pauseIntent(context, packageName),
+            )
             builder.addAction(
                 0,
                 context.getString(R.string.notif_action_cancel),
@@ -231,6 +241,15 @@ internal object InstallNotifications {
             packageName.hashCode(),
             Intent(context, InstallNotificationActionReceiver::class.java)
                 .setAction(InstallNotificationActionReceiver.ACTION_CANCEL)
+                .putExtra(InstallNotificationActionReceiver.EXTRA_PACKAGE_NAME, packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    fun pauseIntent(context: Context, packageName: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            packageName.hashCode() + 1,
+            Intent(context, InstallNotificationActionReceiver::class.java)
+                .setAction(InstallNotificationActionReceiver.ACTION_PAUSE)
                 .putExtra(InstallNotificationActionReceiver.EXTRA_PACKAGE_NAME, packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

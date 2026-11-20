@@ -1,6 +1,7 @@
 package com.app.market.data.store
 
 import com.app.market.data.local.PreferencesDataSource
+import com.app.market.data.local.StringPreferenceKey
 import com.app.market.data.local.preferences.TranslationPreferenceKeys
 import com.app.market.domain.model.translation.TranslationProvider
 import com.app.market.domain.repository.TranslationRepository
@@ -33,7 +34,7 @@ import kotlinx.serialization.json.put
 /**
  * 详情页翻译实现：
  * - Google：translate.googleapis.com 免密钥端点
- * - 微软：edge 免费鉴权换 token 后走 cognitive translator v3
+ * - 微软：Bing 网页翻译 ttranslatev3（edge/translate/auth 鉴权端点已被微软下线）
  * - AI：任意 OpenAI 兼容 /chat/completions 端点
  * 长文本按段落切块逐段翻译后再拼回去（接口对单次长度有限制）。
  */
@@ -54,9 +55,12 @@ internal class TranslationRepositoryImpl(
     override val aiModel: StateFlow<String> = _aiModel.asStateFlow()
     private val _aiPrompt = MutableStateFlow("")
     override val aiPrompt: StateFlow<String> = _aiPrompt.asStateFlow()
+    override val defaultAiPrompt: String get() = DEFAULT_PROMPT
 
-    /** 微软 edge 鉴权 token 有效期 10 分钟，缓存起来少打一次接口。 */
-    private var msToken: String = ""
+    /** 微软翻译会话（b 网页翻译）：IG + 防滥用 key/token，约 1 小时过期，失效自动重抓。 */
+    private data class BingSession(val ig: String, val iid: String, val key: String, val token: String, val fetchedAt: Long)
+
+    private var bing: BingSession? = null
 
     init {
         scope.launch {
@@ -122,15 +126,25 @@ internal class TranslationRepositoryImpl(
     }
 
     /** 设置页「测试连接」：用当前引擎翻一句话，成功返回可展示的说明。 */
-    override suspend fun testConnection(): String {
-        val sample = translate("Hello, world!")
-        return sample
+    override suspend fun testConnection(): String = when (_provider.value) {
+        TranslationProvider.GOOGLE -> google("Hello, world!")
+        TranslationProvider.MICROSOFT -> microsoft("Hello, world!")
+        TranslationProvider.AI -> ai("Hello, world!")
     }
 
     override suspend fun translate(text: String): String {
         val content = text.trim()
         if (content.isEmpty()) return ""
         val engine = _provider.value
+        val identity = listOf(engine.name, if (engine == TranslationProvider.AI) _aiBaseUrl.value else "", if (engine == TranslationProvider.AI) _aiModel.value else "", if (engine == TranslationProvider.AI) _aiPrompt.value else "", content).joinToString("\u0000")
+        val cacheKey = StringPreferenceKey("translation_cache", "v1_${identity.hashCode().toUInt()}")
+        val cached = runCatching { preferences.read(cacheKey) }.getOrNull()?.let {
+            runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull()
+        }
+        if (cached?.get("input")?.jsonPrimitive?.contentOrNull == identity) {
+            cached["output"]?.jsonPrimitive?.contentOrNull?.let { return it }
+        }
+        var complete = true
         // 按段落逐段翻译：整篇丢给接口时，长文本经常只回来一部分译文（后面的段落原样返回）
         val parts = mutableListOf<String>()
         for (chunkText in chunk(content, MAX_CHUNK_CHARS)) {
@@ -142,11 +156,16 @@ internal class TranslationRepositoryImpl(
                 }
             }.getOrElse { error ->
                 // 第一段就失败：把原因抛给界面；后续段失败则保留原文继续
-                if (parts.isEmpty()) throw error else chunkText
+                if (parts.isEmpty()) throw error else { complete = false; chunkText }
             }
             if (translated.isNotBlank()) parts += translated
         }
-        return parts.joinToString("\n\n").trim()
+        val result = parts.joinToString("\n\n").trim()
+        if (complete && result.isNotBlank()) {
+            val entry = buildJsonObject { put("input", identity); put("output", result) }.toString()
+            runCatching { preferences.put(cacheKey, entry) }
+        }
+        return result
     }
 
     private suspend fun google(text: String): String {
@@ -164,46 +183,58 @@ internal class TranslationRepositoryImpl(
         return out.trim().ifBlank { error("Google翻译没有返回内容") }
     }
 
-    private suspend fun microsoftToken(): String {
-        if (msToken.isNotBlank()) return msToken
-        val response = http().get("https://edge.microsoft.com/translate/auth") {
+    private suspend fun bingSession(force: Boolean = false): BingSession {
+        val cached = bing
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (!force && cached != null && now - cached.fetchedAt < BING_SESSION_TTL_MS) return cached
+        // edge.microsoft.com/translate/auth 已被微软下线（404），改走 Bing 网页翻译同款链路：
+        // 从翻译页拿 IG 与防滥用 key/token，再调 ttranslatev3
+        val html = http().get("https://www.bing.com/translator") {
             header(HttpHeaders.UserAgent, USER_AGENT)
-            // edge 的鉴权端点要求来自浏览器上下文；缺 Referer 会直接 401/403
-            header(HttpHeaders.Referrer, "https://www.bing.com/translator")
-            header(HttpHeaders.Accept, "*/*")
-        }
-        val body = response.bodyAsText().trim()
-        if (!response.status.isSuccess() || body.isBlank()) {
-            error("微软翻译鉴权失败(${response.status.value})，请检查网络/代理：" + body.take(100))
-        }
-        msToken = body
-        return body
+        }.bodyAsText()
+        val ig = Regex("IG:\"([A-F0-9]+)\"").find(html)?.groupValues?.get(1)
+            ?: error("微软翻译会话获取失败：页面里没有 IG")
+        val ap = Regex("params_AbusePreventionHelper\\s*=\\s*\\[\\s*(\\d+)\\s*,\\s*\"([^\"]+)\"").find(html)
+            ?: error("微软翻译会话获取失败：页面里没有防滥用参数")
+        val iid = Regex("data-iid=\"([^\"]+)\"").find(html)?.groupValues?.get(1) ?: "translator.5026"
+        return BingSession(
+            ig = ig,
+            iid = iid,
+            key = ap.groupValues[1],
+            token = ap.groupValues[2],
+            fetchedAt = now,
+        ).also { bing = it }
     }
-
     private suspend fun microsoft(text: String): String {
-        val token = microsoftToken()
-        val payload = buildJsonArray { add(buildJsonObject { put("Text", text) }) }.toString()
-        val response = http().post(
-            "https://api-edge.cognitive.microsofttranslator.com/translate?api-version=3.0&to=$MS_TARGET",
-        ) {
-            header(HttpHeaders.Authorization, "Bearer $token")
-            header(HttpHeaders.UserAgent, USER_AGENT)
-            header(HttpHeaders.Referrer, "https://www.bing.com/translator")
-            contentType(ContentType.Application.Json)
-            setBody(payload)
+        var attempt = 0
+        while (true) {
+            val session = bingSession(force = attempt > 0)
+            val response = http().post(
+                "https://www.bing.com/ttranslatev3?isVertical=1&&IG=${session.ig}&IID=${session.iid}.1",
+            ) {
+                header(HttpHeaders.UserAgent, USER_AGENT)
+                header("Referer", "https://www.bing.com/translator")
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody(
+                    "fromLang=auto-detect&to=$MS_TARGET" +
+                        "&text=${text.encodeURLParameter()}" +
+                        "&key=${session.key.encodeURLParameter()}" +
+                        "&token=${session.token.encodeURLParameter()}",
+                )
+            }
+            val body = response.bodyAsText()
+            val ok = response.status.isSuccess() && body.trimStart().startsWith("[")
+            if (ok) {
+                val out = runCatching {
+                    json.parseToJsonElement(body).jsonArray
+                        .first().jsonObject["translations"]!!.jsonArray
+                        .first().jsonObject["text"]!!.jsonPrimitive.content
+                }.getOrNull()
+                return out?.trim().orEmpty().ifBlank { error("微软翻译没有返回内容：" + body.take(120)) }
+            }
+            // 205/4xx：会话过期可能，换一次会话重试；再失败把原因抛给界面
+            if (attempt++ >= 1) error("微软翻译失败(${response.status.value})：" + body.take(160))
         }
-        val body = response.bodyAsText()
-        if (!response.status.isSuccess()) {
-            // token 过期/被拒：清缓存让下次重新鉴权
-            msToken = ""
-            error("微软翻译失败(${response.status.value})：" + body.take(160))
-        }
-        val root = runCatching { json.parseToJsonElement(body).jsonArray }.getOrNull()
-            ?: error("微软翻译返回异常：" + body.take(120))
-        val out = runCatching {
-            root.first().jsonObject["translations"]!!.jsonArray.first().jsonObject["text"]!!.jsonPrimitive.content
-        }.getOrNull()
-        return out?.trim().orEmpty().ifBlank { error("微软翻译没有返回内容：" + body.take(120)) }
     }
 
     private suspend fun ai(text: String): String {
@@ -283,7 +314,7 @@ internal class TranslationRepositoryImpl(
         const val MAX_CHUNK_CHARS = 1200
         const val DEFAULT_PROMPT =
             "你是专业的软件介绍翻译引擎。把用户给出的内容翻译成简体中文，保留 Markdown 结构、代码块和链接地址，不要解释、不要添加任何前后缀。"
-
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppMarket"
+        const val BING_SESSION_TTL_MS = 55 * 60 * 1000L
     }
 }

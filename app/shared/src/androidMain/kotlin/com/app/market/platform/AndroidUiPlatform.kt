@@ -16,7 +16,9 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,6 +26,7 @@ import java.net.URL
 class AndroidUiPlatform(
     private val context: Context,
     private val permissions: AndroidPermissionCoordinator,
+    private val saveLocations: AndroidSaveLocationCoordinator,
 ) : UiPlatform {
     override val packageInstallationSupported: Boolean = true
 
@@ -36,6 +39,15 @@ class AndroidUiPlatform(
         if (!description.hasMimeType("text/*")) return null
         if (description.timestamp == lastClipTimestamp) return null
         lastClipTimestamp = description.timestamp
+        return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    }
+    override suspend fun readClipboardText(): String? {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
+        val description = clipboard.primaryClipDescription
+        if (description != null && description.hasMimeType("text/*")) {
+            // 同步时间戳：主动读过之后，链接识别提示不再对同一份内容重复弹
+            lastClipTimestamp = description.timestamp
+        }
         return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
     }
 
@@ -123,6 +135,21 @@ class AndroidUiPlatform(
     override fun requestInstalledAppsPermission(onResult: (Boolean) -> Unit): Boolean =
         permissions.requestInstalledApps(onResult)
 
+    override suspend fun pickSaveUri(fileName: String, mimeType: String): String? =
+        suspendCancellableCoroutine { cont ->
+            val started = saveLocations.pick(mimeType, fileName) { uri ->
+                if (cont.isActive) cont.resume(uri)
+            }
+            if (!started && cont.isActive) cont.resume(null)
+        }
+
+    override suspend fun pickDirectoryPath(): String? =
+        suspendCancellableCoroutine { cont ->
+            val started = saveLocations.pickDirectory { path ->
+                if (cont.isActive) cont.resume(path)
+            }
+            if (!started && cont.isActive) cont.resume(null)
+        }
     override fun requestPostNotificationsPermission(onResult: () -> Unit): Boolean =
         permissions.requestNotifications(onResult)
 
