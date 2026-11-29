@@ -1,11 +1,13 @@
 package com.app.market.ui.screen
 
+import com.app.market.ui.component.backgroundAwareTextFieldColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +63,11 @@ import com.app.market.resources.installer_pick
 import com.app.market.resources.installer_save_to_downloads
 import com.app.market.resources.installer_save_to_downloads_summary
 import com.app.market.resources.installer_package_save_dir
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.app.market.resources.installer_custom_save_path
+import com.app.market.resources.installer_custom_save_path_summary
+import com.app.market.resources.installer_delete_package_after_install
+import com.app.market.resources.installer_delete_package_after_install_summary_custom
+import com.app.market.resources.installer_delete_package_after_install_summary_private
 import com.app.market.resources.installer_section
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
@@ -68,17 +75,22 @@ import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.viewmodel.InstallerSettingsViewModel
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.component.textFieldCapsuleMaterial
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +104,8 @@ fun InstallerSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val privileges by viewModel.privileges.collectAsStateWithLifecycle()
+    val backgroundMode = LocalAppBackgroundImage.current != null
+    val fieldColors = backgroundAwareTextFieldColors()
 
     MarketScaffold(
         title = stringResource(Res.string.installer_section),
@@ -174,16 +188,18 @@ fun InstallerSettingsScreen(
                 }
             }
 
+            item(key = "options") {
+                Card(modifier = Modifier.fillMaxWidth()) {
             // 安装来源 / 手动 dex 优化：仅 Root/Shizuku 支持
             //（Dhizuku 会话归属固定、普通安装无 INSTALL_PACKAGES，均不支持）
             if (state.mode == InstallerMode.ROOT || state.mode == InstallerMode.SHIZUKU) {
                 if (state.mode == InstallerMode.ROOT) {
-                    item(key = "root-command") {
+                    run {
                         val commandDraft = remember { mutableStateOf("su") }
                         LaunchedEffect(Unit) {
                             commandDraft.value = viewModel.privilegeCommand()
                         }
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        run {
                             TextField(
                                 value = commandDraft.value,
                                 onValueChange = { value ->
@@ -192,13 +208,14 @@ fun InstallerSettingsScreen(
                                 },
                                 label = "自定义提权命令（默认 su）",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).textFieldCapsuleMaterial(),
+                                colors = fieldColors,
                             )
                         }
                     }
                 }
-                item(key = "install-source") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                run {
+                    run {
                         val sourceModes = listOf("default", "google_play", "custom")
                         AppSpinnerPreference(
                             title = stringResource(Res.string.installer_custom_source),
@@ -231,13 +248,15 @@ fun InstallerSettingsScreen(
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .textFieldCapsuleMaterial(),
+                                colors = fieldColors,
                             )
                         }
                     }
                 }
-                item(key = "dexopt") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                run {
+                    run {
                         SwitchPreference(
                             title = stringResource(Res.string.installer_manual_dexopt),
                             summary = stringResource(Res.string.installer_manual_dexopt_summary),
@@ -269,45 +288,41 @@ fun InstallerSettingsScreen(
                     }
                 }
             }
-            item(key = "save") {
+            run {
                 val deleteAfterInstall = state.mode == InstallerMode.THIRD_PARTY
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    // 「保存到 Download 目录」开关已移除（对系统安装器而言没有实际作用）；
-                    // 只保留第三方安装器的「安装后删除安装包」
-                    val autoDeleteState = remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) {
-                        autoDeleteState.value = viewModel.deletePackageAfterInstall()
-                    }
+                run {
                     SwitchPreference(
-                        title = "安装完成后自动删除安装包",
-                        summary = "安装包默认保存在 Download/AppMarket；关闭后安装完仍会保留",
-                        checked = autoDeleteState.value,
-                        onCheckedChange = { checked ->
-                            autoDeleteState.value = checked
-                            viewModel.setDeletePackageAfterInstall(checked)
-                        },
+                        title = stringResource(Res.string.installer_custom_save_path),
+                        summary = stringResource(Res.string.installer_custom_save_path_summary),
+                        checked = state.customPackageSavePath,
+                        onCheckedChange = viewModel::setCustomPackageSavePath,
                     )
-                    // 安装包默认保存路径：下载完成的安装包与 log 日志都落在这里；📂 弹系统文件管理选目录
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextField(
-                            value = state.packageSaveDirectory,
-                            onValueChange = viewModel::setPackageSaveDirectory,
-                            label = stringResource(Res.string.installer_package_save_dir),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
+                    if (state.customPackageSavePath) {
+                        SwitchPreference(
+                            title = stringResource(Res.string.installer_delete_package_after_install),
+                            summary = stringResource(Res.string.installer_delete_package_after_install_summary_custom),
+                            checked = state.deletePackageAfterInstall,
+                            onCheckedChange = viewModel::setDeletePackageAfterInstall,
                         )
-                        IconButton(
-                            onClick = viewModel::pickSaveDirectory,
-                            cornerRadius = 100.dp,
-                            minHeight = 48.dp,
-                            minWidth = 48.dp,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("📂", fontSize = 22.sp)
+                            TextField(
+                                value = state.packageSaveDirectory,
+                                onValueChange = {},
+                                label = stringResource(Res.string.installer_package_save_dir),
+                                readOnly = true,
+                                singleLine = false,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
+                                colors = fieldColors,
+                            )
+                            Text(
+                                text = "📂",
+                                fontSize = 22.sp,
+                                modifier = Modifier.clickable(onClick = viewModel::pickSaveDirectory).padding(8.dp),
+                            )
                         }
                     }
                     if (deleteAfterInstall) {
@@ -322,11 +337,12 @@ fun InstallerSettingsScreen(
                     }
                 }
             }
-
+                }
+            }
         }
     }
 
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = state.showInstallerPicker,
         title = stringResource(Res.string.installer_pick),
         onDismissRequest = viewModel::dismissThirdPartyInstallerPicker,

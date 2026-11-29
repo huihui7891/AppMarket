@@ -2,8 +2,8 @@
 
 基于 **Kotlin Multiplatform** 的现代化跨平台应用商店，支持 **Android** 与 **Desktop (JVM)**。采用 **miuix** 设计语言，拥有流畅优雅的视觉交互，聚合多家主流应用源。
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.10-blue.svg?logo=kotlin)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.0-blue?logo=jetpackcompose)](https://github.com/JetBrains/compose-multiplatform)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg?logo=kotlin)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-blue?logo=jetpackcompose)](https://github.com/JetBrains/compose-multiplatform)
 [![miuix](https://img.shields.io/badge/UI-miuix-FF6900.svg)](https://github.com/compose-miuix-ui/miuix)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Desktop-green.svg)](https://github.com/YuKongA/AppMarket)
 [![Android Min SDK](<https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-brightgreen.svg?logo=android>)](https://android.com)
@@ -30,6 +30,7 @@
   - [支持的应用源](#支持的应用源)
   - [安装方式与安装器](#安装方式与安装器)
   - [编译与开发](#编译与开发)
+    - [手机端编译参考](#手机端编译参考)
     - [环境要求](#环境要求)
     - [常用命令](#常用命令)
       - [Desktop 端](#desktop-端)
@@ -42,7 +43,7 @@
 
 ## 特性概览
 
-- **多源聚合与自由定制**：支持独立为「搜索来源」、「更新来源」以及「今日来源」指定不同的商店源，各取所长。
+- **多源聚合与自由定制**：支持独立为「搜索来源」、「更新来源」以及「今日来源」指定不同的商店源，各取所长。搜索来源与更新来源均支持**多选并发**与**来源优先级**设置：同一包名被多个来源命中时，展示优先级更高来源的结果。
 - **多线程分片下载**：大体积安装包按字节范围切分为多段并发下载，支持断点续传、分片独立重试与并行连接数调节（参考 AB Download Manager）。
 - **纯客户端增量更新**：内置多套差分算法还原引擎，可用时下载补丁包并于本地合成为完整 APK，节省 70%~90% 流量。
 - **全场景安装器支持**：支持系统标准 PackageInstaller、Shizuku / Dhizuku 免 Root 静默安装、Root 极速静默安装以及第三方安装器交接。
@@ -51,28 +52,44 @@
   - **过滤快应用**：一键隐藏免安装快应用结果。
   - **过滤预约应用**：过滤尚未上线的预注册应用。
   - **优化应用名称**：智能裁剪应用名称后携带的营销副标题与推广宣传语。
-- **历史版本回退**：接入海量应用历史库，支持按版本追溯并下载历史版本 APK。
+- **历史版本回退**：支持查看并下载历史版本 APK。Google Play 与豌豆荚可在应用详情的更多菜单中打开同款版本选择弹窗；豌豆荚从版本列表选择，支持分页、下载和另存。
 - **设备指纹与机型模拟**：内置预设及自定义 `MarketProfile`（机型、Android 版本、SDK、分辨率、区域等），解决特定厂商或生态专属应用不可见问题。
 - **系统生态深度优化**：支持小米 HyperOS 超级岛优化、焦点通知优化等。
-- **内置代理（自研 AnyTLS 客户端）**：直接让本应用的网络请求走远端节点，**不含内核二进制、不监听本地端口、不接管整机流量**；订阅解析、节点测速、超时标记全部在 App 内实现，安装包体积不变。
+- **内置代理（mihomo 内核）**：随包内置 arm64 的 `libmihomo.so` 内核，支持 Clash YAML 订阅与 AnyTLS / VLESS / Trojan 分享链接，由内核提供多协议代理能力。代理仅服务本应用自身网络请求，通过本地 mixed-port 转发，不接管整机系统代理。
 - **跨平台一致体验**：基于 Compose Multiplatform 打造，同时支持 Android 移动端与桌面端（Windows / macOS / Linux）。
 
 ---
 
 ## 支持的应用源
 
-| 应用源                     |    标识     | 搜索 / 详情 | 更新检查 | 增量更新 | 历史版本 |  今日精选   | 真实评论 | 区域切换 | 过滤净化 |
-| :------------------------- | :---------: | :---------: | :------: | :------: | :------: | :---------: | :------: | :------: | :------: |
-| **小米应用商店** (Xiaomi)  |  `xiaomi`   |     ✅      |    ✅    |    ✅    |    ❌    | ✅ (金米奖) |    ✅    |    —     |    ✅    |
-| **vivo 应用商店** (vivo)   |   `vivo`    |     ✅      |    ✅    |    ✅    |    ❌    | ✅ (极光奖) |    ❌    |    —     |    ✅    |
-| **OPPO 软件商店** (OPPO)   |   `oppo`    |     ✅      |    ✅    |    ✅    |    ❌    | ✅ (至美奖) |    ✅    |    ✅    |    ✅    |
-| **TapTap**                 |  `taptap`   |     ✅      |    ✅    |    ✅    |    ❌    | ✅ (推荐流) |    ❌    |    —     |    —     |
-| **华为应用市场** (Huawei)  |  `huawei`   |     ✅      |    ✅    |    ❌    |    ❌    |     ❌      |    ❌    |    —     |    ✅    |
-| **荣耀应用市场** (Honor)   |   `honor`   |     ✅      |    ✅    |    ✅    |    ❌    |     ❌      |    ❌    |    —     |    ✅    |
-| **三星应用商店** (Samsung) |  `samsung`  |     ✅      |    ✅    |    ❌    |    ❌    |     ❌      |    ❌    |    ✅    |    —     |
-| **豌豆荚** (Wandoujia)     | `wandoujia` |     ✅      |   ✅\*   |    ❌    |    ✅    |     ❌      |    ❌    |    —     |    —     |
+下表按当前搜索来源及代码中的来源能力整理。✅ 表示提供对应功能，不代表每个应用均有数据；— 表示未提供独立入口或不支持。
 
-> _\* 注：豌豆荚无原生批量更新元数据协议，更新检查时目前转发到小米源处理。_
+| 应用源 | 标识 | 搜索 / 详情 | 独立更新检查 | 榜单 / 发现 | 今日 | 评论 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| 小米应用商店 | `xiaomi` | ✅ | ✅ | ✅ | ✅ 金米奖 | ✅ |
+| vivo 应用商店 | `vivo` | ✅ | ✅ | — | ✅ 极光奖 | — |
+| 豌豆荚 | `wandoujia` | ✅ | — | — | — | — |
+| OPPO 软件商店 | `oppo` | ✅ | ✅ | ✅ | ✅ 至美奖 | ✅ |
+| 三星应用商店 | `samsung` | ✅ | ✅ | — | — | — |
+| 荣耀应用市场 | `honor` | ✅ | ✅ | — | — | — |
+| 华为应用市场 | `huawei` | ✅ | ✅ | ✅ | — | — |
+| TapTap | `taptap` | ✅ | ✅ | ✅ 游戏榜 | ✅ 推荐流 | — |
+| Google Play | `google` | ✅ | ✅ | ✅ | — | — |
+| 酷安 | `coolapk` | ✅ | ✅ | — | — | — |
+| 好游快爆 | `kuaibao` | ✅ | — | — | ✅ 推荐流 | ✅ |
+| 应用汇 | `appchina` | ✅ | ✅ | — | — | ✅ |
+| 应用宝 | `tencent` | ✅ | ✅ | — | — | ✅ |
+| 7723 游戏盒 | `7723` | ✅ | — | — | — | — |
+| F-Droid | `fdroid` | ✅ | ✅ | — | — | — |
+| APKPure | `apkpure` | ✅ | — | — | — | — |
+| Aptoide | `aptoide` | ✅ | ✅ | — | — | — |
+| GitHub | `github` | ✅ Release | ✅ 已关联仓库 | ✅ 榜单 / 发现 | — | — |
+| LSPosed 模块仓库 | `lsposed` | ✅ 模块 | ✅ | — | — | — |
+
+- **历史版本**：Google Play、豌豆荚提供版本选择入口；GitHub 和 LSPosed 详情展示仓库发布记录。实际可下载版本取决于来源。
+- **更新检查**：豌豆荚、好游快爆、7723 和 APKPure 不提供独立更新来源；部分来源的更新下载路径使用小米来源。
+- **GitHub**：搜索与下载依赖仓库 Release 和 APK 附件；榜单 / 发现列表由 Komi 数据提供。GitLab 不作为普通搜索或更新来源展示，保留用于应用自更新等用途。
+- **增量更新、地区与筛选**：取决于来源协议、设备和应用，不是每个应用都支持。
 
 ---
 
@@ -96,6 +113,12 @@
 ---
 
 ## 编译与开发
+
+### 手机端编译参考
+
+在 Android 设备上通过 Root shell + Linux chroot 编译 Alpha / RC / Release 的完整流程（环境准备、配置、签名、产物位置与故障排查）见：[compile.md](compile.md)。
+
+下面是桌面端与公共模块的本地 Gradle 构建命令。
 
 ### 环境要求
 
@@ -148,17 +171,17 @@
 
 - [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) - JetBrains 推出的声明式跨平台 UI 框架
 - [miuix](https://github.com/compose-miuix-ui/miuix) - 遵循 MIUI / HyperOS 设计风格的 Compose Multiplatform UI 库
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) - Compose 液态玻璃效果实现
 - [Ktor](https://github.com/ktorio/ktor) - 现代化异步多平台 HTTP 客户端
 - [Koin](https://github.com/InsertKoinIO/koin) - 轻量级依赖注入框架
 - [Coil](https://github.com/coil-kt/coil) - Kotlin Multiplatform 异步图片加载库
 - [Shizuku](https://github.com/RikkaApps/Shizuku) - Android 系统级 API 免 Root 调用框架
 - [Dhizuku](https://github.com/iamr0s/Dhizuku) - 借用设备所有者权限实现免 Root 静默安装（GPL-3.0）
-- [anytls-go](https://github.com/anytls/anytls-go) - AnyTLS 协议文档与参考实现，用于自研 Kotlin 代理客户端
+- [mihomo](https://github.com/MetaCubeX/mihomo) - 内置 Clash 内核（GPL-3.0），用于 Clash YAML 订阅解析与多协议代理；随包附带许可证与源码获取方式
 - [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) - Android 非公开 API 限制绕过方案
 - [HDiffPatch](https://github.com/sisong/HDiffPatch) - 高性能差分与补丁还原库
 - [AB Download Manager](https://github.com/amir1376/ab-download-manager) - 多线程分片下载设计参考（字节范围分片、并发连接与断点续传）
 - [HyperNotification](https://github.com/xzakota/HyperNotification) - 小米澎湃焦点通知与超级岛适配支持
-- [HSSkyBoy/AppMarket](https://github.com/HSSkyBoy/AppMarket) - 移植了商店外链解析与剪贴板识别、Monet/AMOLED 主题色彩管线及多源分类浏览等核心功能，感谢原作者 @HSSkyBoy 的开源贡献。
 
 ---
 

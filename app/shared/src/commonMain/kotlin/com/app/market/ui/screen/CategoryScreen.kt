@@ -1,6 +1,8 @@
 package com.app.market.ui.screen
-
 import androidx.compose.animation.AnimatedContent
+import com.app.market.ui.navigation.PagerNavigationOffsetSpec
+import com.app.market.ui.navigation.PagerNavigationSpringSpec
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,7 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import com.app.market.resources.only_uninstalled
-import top.yukonga.miuix.kmp.basic.Switch
+import com.app.market.ui.component.AppSwitch
 import androidx.compose.foundation.layout.widthIn
 import com.app.market.resources.nav_ranking
 import com.app.market.resources.nav_games_bang
@@ -49,7 +51,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -103,6 +107,9 @@ import com.app.market.resources.ranking_new
 import com.app.market.resources.ranking_sell
 import com.app.market.resources.retry
 import com.app.market.resources.update
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.AppRow
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
@@ -212,6 +219,17 @@ fun CategoryTab(
     LaunchedEffect(category, selection, isCurrentPage, pageSource, googlePlayEngine) {
         if (isCurrentPage) viewModel.ensureLoaded(category)
     }
+    // 后台切回前台时若本页列表已丢失（为空且未加载），自动重新加载；有数据则不打扰。
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isCurrentPage, category, selection, pageSource) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START && isCurrentPage) {
+                viewModel.ensureLoaded(category)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(listState, category, selection, pageSource, isCurrentPage, state.loading, state.loadingMore, state.hasMore, state.errorMessage, state.items.size) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -264,6 +282,7 @@ fun CategoryTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MiuixDropdown(
+                            invertOnBackground = true,
                     items = AppSource.CategorySourceOptions.map { appSourceLabel(it) },
                     selectedIndex = AppSource.CategorySourceOptions.indexOf(pageSource).coerceAtLeast(0),
                     onSelectedIndexChange = { index ->
@@ -295,7 +314,7 @@ fun CategoryTab(
                             maxLines = 1,
                             softWrap = false,
                         )
-                        Switch(
+                        AppSwitch(
                             checked = onlyUninstalled,
                             onCheckedChange = { onlyUninstalled = it },
                             modifier = Modifier.padding(start = 6.dp),
@@ -390,26 +409,26 @@ fun CategoryTab(
                 else -> selection.appSubCategory.ordinal
             }
         }
-        // 切换动画：仅换来源/榜单类型时柔和淡入淡出；页签/分类切换小位移滑动（整块横滑会被看成「乱飞」）
+        // 切换动画与页面切换（HorizontalPager）一致：横向滑动，不叠加淡入淡出，避免抽搐
         AnimatedContent(
             targetState = listOf(category.ordinal, sectionIndex, pageSource.ordinal, selection.chart.ordinal),
             transitionSpec = {
-                val sameCategory = initialState[0] == targetState[0]
-                val sameIndex = initialState[1] == targetState[1]
-                val forward = if (sameCategory) {
-                    targetState[1] >= initialState[1]
+                // 仅来源变化（分类与分区索引都不变）时原地淡入淡出替换，不做左右滑动
+                val sourceOnly = initialState[0] == targetState[0] &&
+                    initialState[1] == targetState[1] &&
+                    initialState[2] != targetState[2]
+                if (sourceOnly) {
+                    fadeIn(PagerNavigationSpringSpec) togetherWith fadeOut(PagerNavigationSpringSpec)
                 } else {
-                    targetState[0] == AppCategory.APPS.ordinal
-                }
-                if (sameCategory && sameIndex) {
-                    fadeIn(tween(170)).togetherWith(fadeOut(tween(130)))
-                } else {
-                    (slideInHorizontally(tween(260)) { width -> if (forward) width / 4 else -width / 4 } +
-                        fadeIn(tween(170)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(200)) { width -> if (forward) -width / 6 else width / 6 } +
-                                fadeOut(tween(130)),
-                        )
+                    val sameCategory = initialState[0] == targetState[0]
+                    val forward = if (sameCategory) {
+                        targetState[1] >= initialState[1]
+                    } else {
+                        targetState[0] == AppCategory.APPS.ordinal
+                    }
+                    // 与主页面切换共用同一弹簧参数（PagerNavigationSpringSpec），不再单独写时长曲线
+                    (slideInHorizontally(PagerNavigationOffsetSpec) { width -> if (forward) width else -width })
+                        .togetherWith(slideOutHorizontally(PagerNavigationOffsetSpec) { width -> if (forward) -width else width })
                 }
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -442,8 +461,8 @@ fun CategoryTab(
                     ) {
                         if (state.errorMessage.isNotEmpty()) {
                             item(key = "error") {
-                                Text(
-                                    text = state.errorMessage,
+                                com.app.market.ui.component.ErrorDetails(
+                                    raw = state.errorMessage,
                                     color = MiuixTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
@@ -614,15 +633,21 @@ private fun <T> SelectionChips(
     ) {
         items.forEach { item ->
             val isSelected = item == selected
+            val backgroundMode = LocalAppBackgroundImage.current != null
             Text(
                 text = label(item),
                 style = MiuixTheme.textStyles.body1,
-                color = if (isSelected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                color = if (isSelected && !backgroundMode) MiuixTheme.colorScheme.onPrimary else if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                fontWeight = if (backgroundMode && isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier
-                    .squircleSurface(
-                        color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
-                        cornerRadius = 14.dp,
-                    )
+                    .then(if (backgroundMode) {
+                        Modifier.backgroundCapsuleMaterial(LocalPageGlassBackdrop.current, showShadow = false)
+                    } else {
+                        Modifier.squircleSurface(
+                            color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+                            cornerRadius = 14.dp,
+                        )
+                    })
                     .clickable { onSelect(item) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )

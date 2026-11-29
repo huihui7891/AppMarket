@@ -14,10 +14,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 class PackageRepositoryImpl(private val context: Context) : PackageRepository, PackageChangeHandler {
     override val selfPackageName: String get() = context.packageName
 
+    private val packageEventMutex = kotlinx.coroutines.sync.Mutex()
     private val mutableChanges = MutableSharedFlow<PackageChange>(extraBufferCapacity = 16)
     override val changes: SharedFlow<PackageChange> = mutableChanges.asSharedFlow()
 
@@ -78,9 +80,9 @@ class PackageRepositoryImpl(private val context: Context) : PackageRepository, P
         }
     }
 
-    override suspend fun onPackageChanged(packageName: String, installed: Boolean): Boolean {
-        val packageInfo = if (installed) packageInfo(packageName) else null
-        if (installed && packageInfo == null) return false
+    override suspend fun onPackageChanged(packageName: String, installed: Boolean): Boolean = packageEventMutex.withLock {
+        val packageInfo = packageInfo(packageName)
+        if (installed && packageInfo == null) return@withLock false
         val versionCode = packageInfo?.let(::versionCode)
         synchronized(this) {
             versionCache = versionCache?.toMutableMap()?.apply {
@@ -94,7 +96,7 @@ class PackageRepositoryImpl(private val context: Context) : PackageRepository, P
                 installedVersionName = packageInfo?.versionName.orEmpty(),
             )
         )
-        return true
+        true
     }
 
     private fun packageInfo(packageName: String): PackageInfo? = runCatching {

@@ -2,6 +2,16 @@ package com.app.market
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Image
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import com.app.market.ui.component.KyantBackgroundProvider
+import com.app.market.ui.component.kyantBackgroundSource
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.component.LocalPopupGlassBackdrop
+import com.app.market.ui.component.liquid.rememberCombinedBackdrop
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +56,9 @@ import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
 import com.app.market.resources.confirm
+import com.app.market.resources.copy
+import com.app.market.resources.error_copied
+import com.app.market.resources.error_copy_failed
 import com.app.market.resources.go_to_settings
 import com.app.market.resources.install_failed_title
 import com.app.market.resources.install_permission_message
@@ -53,6 +66,7 @@ import com.app.market.resources.install_permission_settings_unavailable
 import com.app.market.resources.install_permission_title
 import com.app.market.resources.installer_delta_fallback_toast
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.DialogActions
 import com.app.market.ui.navigation.AppNavigation
 import com.app.market.ui.theme.LocalEnableBlur
 import com.app.market.ui.theme.LocalOpaqueSurface
@@ -73,7 +87,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec as MiuixColorSpec
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle as MiuixPaletteStyle
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 
 @Composable
 fun App(
@@ -206,7 +220,8 @@ fun App(
     } else {
         baseColors
     }
-    val themeColors = if (amoledDark && themeIsDark) {
+    val backgroundImage = rememberAppBackgroundImage()
+    val themeColors = if (amoledDark && themeIsDark && backgroundImage == null) {
         brandColors.copy(
             background = Color.Black,
             surface = Color.Black,
@@ -217,14 +232,7 @@ fun App(
     } else {
         baseColors
     }
-    // 自定义启动图/背景图：未完成，懒得写了，暂时停用；保留实现和用户图片。
-    // val backgroundImage = rememberAppBackgroundImage()
-    val backgroundImage: androidx.compose.ui.graphics.ImageBitmap? = null
-    val displayColors = if (backgroundImage != null) themeColors.copy(
-        background = Color.Transparent,
-        surface = Color.Transparent,
-    ) else themeColors
-    MiuixTheme(colors = displayColors) {
+    MiuixTheme(colors = themeColors) {
         val systemDensity = LocalDensity.current
         val scaledDensity = remember(systemDensity, pageScale) {
             Density(systemDensity.density * pageScale, systemDensity.fontScale)
@@ -236,40 +244,73 @@ fun App(
             LocalEnableBlur provides enableBlur,
             LocalOpaqueSurface provides themeColors.surface,
             LocalAppBackgroundImage provides backgroundImage,
-            LocalEnableFloatingBottomBar provides enableFloatingBottomBar,
+            LocalEnableFloatingBottomBar provides (backgroundImage != null || enableFloatingBottomBar),
             LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
-            Box(Modifier.fillMaxSize()) {
-            if (backgroundImage != null) {
-                Image(bitmap = backgroundImage, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            AppNavigation(
-                externalDetailLink = externalDetailLink,
-                externalDetailQuery = externalDetailQuery,
-                onExternalDetailConsumed = onExternalDetailConsumed,
-                externalSearchKeyword = externalSearchKeyword,
-                onExternalSearchConsumed = onExternalSearchConsumed,
-                externalOpenDownloads = externalOpenDownloads,
-                onExternalDownloadsConsumed = onExternalDownloadsConsumed,
-                externalManualQuery = externalManualQuery,
-                onExternalManualConsumed = onExternalManualConsumed,
-            )
-            InstallFailureDialog(
-                show = failureMessage != null,
-                message = failureMessage ?: retainedFailureMessage,
-                onDismiss = downloads::consumePendingUserAction,
-            )
-            UnknownSourcesPermissionDialog(
-                show = pendingUserAction == InstallUserAction.GrantUnknownSourcesPermission,
-                onDismiss = downloads::consumePendingUserAction,
-                onOpenSettings = {
-                    downloads.consumePendingUserAction()
-                    if (!uiPlatform.openUnknownSourcesSettings()) {
-                        uiPlatform.showToast(settingsUnavailableMessage)
+            val backgroundBackdrop = rememberLayerBackdrop()
+            val pageBackdrop = rememberLayerBackdrop()
+            val popupBackdrop = rememberCombinedBackdrop(backgroundBackdrop, pageBackdrop)
+            CompositionLocalProvider(
+                LocalPageGlassBackdrop provides if (backgroundImage != null) backgroundBackdrop else null,
+                LocalPopupGlassBackdrop provides if (backgroundImage != null) popupBackdrop else null,
+            ) {
+                KyantBackgroundProvider {
+                    // The root host is outside the recorded navigation tree. All Miuix glass
+                    // popups target this host, so the page never records its own popup or scrim.
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets(0),
+                        // The host is a sibling of the captured page and carries the same
+                        // popup palette as callers that use PopupTheme.
+                        popupHost = { PopupTheme { MiuixPopupUtils.MiuixPopupHost() } },
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            if (backgroundImage != null) {
+                                Image(
+                                    bitmap = backgroundImage,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize().layerBackdrop(backgroundBackdrop).kyantBackgroundSource(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                            Box(
+                                Modifier.fillMaxSize().then(
+                                    if (backgroundImage != null) Modifier.layerBackdrop(pageBackdrop) else Modifier,
+                                ),
+                            ) {
+                                AppNavigation(
+                                    externalDetailLink = externalDetailLink,
+                                    externalDetailQuery = externalDetailQuery,
+                                    onExternalDetailConsumed = onExternalDetailConsumed,
+                                    externalSearchKeyword = externalSearchKeyword,
+                                    onExternalSearchConsumed = onExternalSearchConsumed,
+                                    externalOpenDownloads = externalOpenDownloads,
+                                    onExternalDownloadsConsumed = onExternalDownloadsConsumed,
+                                    externalManualQuery = externalManualQuery,
+                                    onExternalManualConsumed = onExternalManualConsumed,
+                                )
+                            }
+                            InstallFailureDialog(
+                                show = failureMessage != null,
+                                message = failureMessage ?: retainedFailureMessage,
+                                onDismiss = downloads::consumePendingUserAction,
+                                uiPlatform = uiPlatform,
+                            )
+                            UnknownSourcesPermissionDialog(
+                                show = pendingUserAction == InstallUserAction.GrantUnknownSourcesPermission,
+                                onDismiss = downloads::consumePendingUserAction,
+                                onOpenSettings = {
+                                    downloads.consumePendingUserAction()
+                                    if (!uiPlatform.openUnknownSourcesSettings()) {
+                                        uiPlatform.showToast(settingsUnavailableMessage)
+                                    }
+                                },
+                            )
+                        }
                     }
-                },
-            )
+                }
             }
         }
     }
@@ -280,8 +321,11 @@ private fun InstallFailureDialog(
     show: Boolean,
     message: String,
     onDismiss: () -> Unit,
+    uiPlatform: UiPlatform,
 ) {
-    PopupTheme { WindowDialog(
+    val copySuccessMessage = stringResource(Res.string.error_copied)
+    val copyFailedMessage = stringResource(Res.string.error_copy_failed)
+    PopupTheme { GlassAwareDialog(
         show = show,
         title = stringResource(Res.string.install_failed_title),
         onDismissRequest = onDismiss,
@@ -289,22 +333,19 @@ private fun InstallFailureDialog(
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SelectionContainer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    text = message,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-            AppTextButton(
-                modifier = Modifier.fillMaxWidth(),
-                text = stringResource(Res.string.confirm),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = onDismiss,
+            com.app.market.ui.component.ErrorDetails(
+                raw = message,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            DialogActions(
+                secondaryText = stringResource(Res.string.copy),
+                onSecondary = {
+                    val copiedMessage = if (uiPlatform.copyText(message)) copySuccessMessage else copyFailedMessage
+                    uiPlatform.showToast(copiedMessage)
+                },
+                primaryText = stringResource(Res.string.confirm),
+                onPrimary = onDismiss,
             )
         }
     } }
@@ -316,7 +357,7 @@ private fun UnknownSourcesPermissionDialog(
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = show,
         title = stringResource(Res.string.install_permission_title),
         onDismissRequest = onDismiss,

@@ -2,6 +2,10 @@ package com.app.market.domain.repository
 
 import com.app.market.domain.model.installer.InstallerMode
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+
 /** Persisted installer settings and availability of platform-dependent installer options. */
 interface InstallerPreferencesRepository {
     suspend fun mode(): InstallerMode
@@ -29,12 +33,27 @@ interface InstallerPreferencesRepository {
     /** 另存目标文件夹（绝对路径）；空值回退 Download/AppMarketPackages。 */
     suspend fun apkCopyDirectory(): String = ""
     suspend fun setApkCopyDirectory(value: String) = Unit
-    /** 安装包默认保存路径（下载完成的安装包与 log 日志的落位目录）。 */
+    /** 安装包保存路径（下载完成的安装包与 log 日志的落位目录）；自定义开关关闭时此值不生效。 */
     suspend fun packageSaveDirectory(): String = DEFAULT_PACKAGE_SAVE_DIRECTORY
     suspend fun setPackageSaveDirectory(value: String) = Unit
 
+    /** 是否使用自定义安装包保存路径（默认开）；关闭时安装包与日志存到应用私有目录。 */
+    suspend fun customPackageSavePath(): Boolean = true
+    suspend fun setCustomPackageSavePath(enabled: Boolean) = Unit
+
+    /** 安装包保存路径与开关的变更流：log 日志目录需要实时跟随，不能只在启动时读一次。 */
+    fun observePackageSavePathEnabled(): Flow<Pair<String, Boolean>> =
+        combine(
+            flowOf(DEFAULT_PACKAGE_SAVE_DIRECTORY),
+            flowOf(true),
+        ) { directory, enabled -> directory to enabled }
+
     companion object {
         const val DEFAULT_PACKAGE_SAVE_DIRECTORY = "/storage/emulated/0/Download/AppMarket/"
+        /** 自定义保存路径关闭时，安装包与日志落在应用私有目录的子目录名。 */
+        const val PRIVATE_PACKAGE_SAVE_DIRECTORY = "download_staging"
+        /** 日志在应用私有目录下的子目录名（与 CrashLogger 一致）。 */
+        const val PRIVATE_LOG_DIRECTORY = "logs"
     }
     fun userActionNotRequiredConfigurable(): Boolean
     suspend fun userActionNotRequiredEnabled(): Boolean

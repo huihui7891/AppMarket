@@ -236,11 +236,14 @@ internal class AndroidDownloadDataSource(
     }
 
     override fun cancel(packageName: String, versionCode: Long) {
+        cancel(DownloadTaskKey(packageName, versionCode))
+    }
+
+    override fun cancel(key: DownloadTaskKey) {
         scope.launch {
             restored.await()
             val record = tasks.all().lastOrNull {
-                it.request.packageName == packageName &&
-                        it.request.versionCode == versionCode &&
+                it.taskKey == key &&
                         it.phase !in setOf(DownloadPhase.DOWNLOADED, DownloadPhase.FAILED)
             } ?: return@launch
             pauseTask(record.id)
@@ -369,12 +372,18 @@ internal class AndroidDownloadDataSource(
         restored.await()
         val record = tasks.get(taskId) ?: return
         if (status == PackageInstaller.STATUS_SUCCESS) {
-            // 回执成功 ≠ 装上了：部分 ROM 会给出伪成功的回执，应用其实没进系统。
-            // 以 PackageManager 的实际可见性为准，避免「装完了但应用不存在」。
-            val installedNow = runCatching {
-                packages.freshInstalledVersionCode(record.request.packageName)
-            }.getOrNull()
-            if (installedNow == null) {
+            // STATUS_SUCCESS can precede PackageManager visibility briefly. Check again before
+            // clearing a task, but do not compare store versionCode with the installed APK:
+            // some third-party sources use a different version numbering scheme.
+            var installedNow = packages.freshInstalledVersionCode(record.request.packageName)
+            repeat(3) {
+                if (installedNow == null) {
+                    delay(300)
+                    installedNow = packages.freshInstalledVersionCode(record.request.packageName)
+                }
+            }
+            val confirmedVersion = installedNow
+            if (confirmedVersion == null) {
                 val text = "安装未生效：系统中找不到该应用，请重试"
                 AppLog.log("installResult: ${record.request.packageName} status=SUCCESS but package missing")
                 recordFailure(taskId, InstallFailureCode.SESSION, text) {
@@ -385,11 +394,10 @@ internal class AndroidDownloadDataSource(
                 }
                 return
             }
-            // Normally PACKAGE_ADDED/REPLACED wins. This is a safety net for ROMs that suppress
-            // package broadcasts: preserve the same cache-first ordering before completing.
-            if (packageChanges.onPackageChanged(record.request.packageName, installed = true)) {
-                onPackageChanged(record.request.packageName)
-            }
+            // Update the shared cache and notify observers before the completed task disappears.
+            // This method is also called by the PackageManager confirmation fallback when ROMs
+            // omit both the package broadcast and the installer result callback.
+            onPackageChanged(record.request.packageName, completedTaskId = taskId)
             return
         }
 
@@ -411,25 +419,37 @@ internal class AndroidDownloadDataSource(
         }
     }
 
-    override suspend fun onPackageChanged(packageName: String) {
+    override suspend fun onPackageChanged(packageName: String, alreadyNotified: Boolean) =
+        onPackageChanged(packageName, alreadyNotified, completedTaskId = null)
+
+    private suspend fun onPackageChanged(
+        packageName: String,
+        alreadyNotified: Boolean = false,
+        completedTaskId: String?,
+    ) {
         restored.await()
-        val installedNow = runCatching { packages.freshInstalledVersionCode(packageName) }.getOrNull()
-        val completed = tasks.all().filter { record ->
-            record.request.packageName == packageName &&
-                    (record.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) ||
-                        // 目标版本已装上：清理任意相位的残留任务（含自更新进程被杀留下的 PAUSED）
-                        (record.request.versionCode > 0L &&
-                                installedNow != null && installedNow >= record.request.versionCode))
-        }
-        completed.forEach { record ->
-            // 安装完成后是否删包由设置决定（默认删除；关闭则保留在 Download/AppMarket）
-            val autoDelete = runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(true)
-            if (autoDelete) {
-                record.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
+        val installedNow = packages.freshInstalledVersionCode(packageName)
+        // The receiver already published its confirmed snapshot; fallback paths must publish it here.
+        if (installedNow == null || (!alreadyNotified && !packageChanges.onPackageChanged(packageName, installed = true))) return
+        val completed = lifecycleMutex.withLock {
+            val matches = tasks.all().filter { record ->
+                record.request.packageName == packageName &&
+                    (record.id == completedTaskId ||
+                        (record.installAfterDownload &&
+                            (record.phase in PendingResultPhases ||
+                                (record.phase == DownloadPhase.DOWNLOADED && record.sessionId != null)) &&
+                            (record.request.versionCode <= 0L || installedNow >= record.request.versionCode)))
             }
-            tasks.remove(record.id)
-            staging.clear(record.id)
-            removePublishedState(record)
+            matches.forEach { record ->
+                val autoDelete = runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(false)
+                if (autoDelete) {
+                    record.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
+                }
+                tasks.remove(record.id)
+                staging.clear(record.id)
+                removePublishedState(record)
+            }
+            matches
         }
         if (completed.isNotEmpty()) runManualDexopt(packageName)
         // This broadcast is the authoritative signal that PackageManager now sees the package.
@@ -459,7 +479,9 @@ internal class AndroidDownloadDataSource(
     /** commit 后主动确认：STATUS 回调与 PACKAGE_ADDED 广播都可能被 ROM 压制，丢一次就永远卡 INSTALLING。 */
     private suspend fun confirmInstall(taskId: String) {
         val record = tasks.get(taskId) ?: return
-        if (record.phase !in PendingResultPhases) return
+        if (!record.installAfterDownload) return
+        val standardPending = record.phase == DownloadPhase.DOWNLOADED && record.sessionId != null
+        if (record.phase !in PendingResultPhases && !standardPending) return
         val packageName = record.request.packageName
         val expected = record.request.versionCode
         // 特权模式无需用户交互，很快就该有结果；标准模式要留出系统确认弹窗的时间
@@ -472,10 +494,13 @@ internal class AndroidDownloadDataSource(
         while (elapsed < timeout) {
             // 转入 AWAITING_USER_ACTION 后进度由用户掌握，不能按超时判失败
             val current = tasks.get(taskId) ?: return
-            if (current.phase != DownloadPhase.INSTALLING) return
-            val installed = runCatching { packages.freshInstalledVersionCode(packageName) }.getOrNull()
-            if (installed != null && (expected <= 0L || installed >= expected)) {
-                onPackageChanged(packageName)
+            if (current.sessionId != record.sessionId ||
+                (current.phase != DownloadPhase.INSTALLING && !(standardPending && current.phase == DownloadPhase.DOWNLOADED))
+            ) return
+            val installed = packages.freshInstalledVersionCode(packageName)
+            if (expected > 0L && installed != null && installed >= expected) {
+                // Only a known target version can safely confirm an unattended fallback.
+                onPackageChanged(packageName, completedTaskId = taskId)
                 return
             }
             delay(INSTALL_CONFIRM_INTERVAL_MS)
@@ -749,6 +774,8 @@ internal class AndroidDownloadDataSource(
     }
 
     private suspend fun restoreTasks() {
+        runCatching { packageStore.sweepPrivateInstalledPackages() }
+            .onFailure { error -> debugLog("InstallTask") { "Private package sweep failed: $error" } }
         val records = tasks.all()
         if (records.isEmpty()) {
             staging.retainOnly(emptyList())
@@ -932,7 +959,11 @@ internal class AndroidDownloadDataSource(
     }
 
     private val InstallTaskRecord.taskKey: DownloadTaskKey
-        get() = DownloadTaskKey(request.packageName, request.versionCode)
+        get() = DownloadTaskKey(
+            request.packageName,
+            request.versionCode,
+            request.marketSource ?: com.app.market.domain.model.market.AppSource.XIAOMI,
+        )
 
     private companion object {
         val ActivePhases = setOf(

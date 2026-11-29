@@ -62,6 +62,7 @@ import com.app.market.resources.about_fork_source
 import com.app.market.resources.about_original_upstream
 import com.app.market.resources.about_project
 import com.app.market.resources.about_license_intro_miuix
+import com.app.market.resources.about_license_intro_kyant
 import com.app.market.resources.about_license_intro_cmp
 import com.app.market.resources.about_license_intro_ktor
 import com.app.market.resources.about_license_intro_kotlinx
@@ -77,11 +78,14 @@ import com.app.market.resources.about_license_intro_composemedia
 import com.app.market.resources.about_license_intro_aurora
 import com.app.market.resources.about_license_intro_installerx
 import com.app.market.resources.about_license_intro_appharbor
+import com.app.market.resources.about_license_intro_mihomo
 import com.app.market.resources.about_title
 import com.app.market.resources.app_name
 import com.app.market.resources.back
 import com.app.market.resources.ic_launcher
 import com.app.market.ui.component.SectionTitle
+import com.app.market.ui.component.backgroundAwarePage
+import com.app.market.ui.component.backgroundAwareContainerColor
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.ColorBlendToken
 import com.app.market.ui.component.blur.rememberBlurBackdrop
@@ -144,6 +148,8 @@ fun AboutScreen(
     val blurActive = backdrop != null && collapsed
 
     Scaffold(
+        modifier = Modifier.backgroundAwarePage(),
+        containerColor = backgroundAwareContainerColor(),
         topBar = {
             BlurredBar(backdrop = backdrop, blurActive = blurActive) {
                 SmallTopAppBar(
@@ -429,6 +435,12 @@ private fun AboutContent(
                             onClick = { onOpenUrl("https://github.com/compose-miuix-ui/miuix") },
                         )
                         LicenseRow(
+                            name = "AndroidLiquidGlass",
+                            intro = stringResource(Res.string.about_license_intro_kyant),
+                            license = "Apache-2.0",
+                            onClick = { onOpenUrl("https://github.com/Kyant0/AndroidLiquidGlass") },
+                        )
+                        LicenseRow(
                             name = "JetBrains Compose Multiplatform",
                             intro = stringResource(Res.string.about_license_intro_cmp),
                             license = "Apache-2.0",
@@ -523,6 +535,12 @@ private fun AboutContent(
                             intro = stringResource(Res.string.about_license_intro_aurora),
                             license = "GPL-3.0",
                             onClick = { onOpenUrl("https://github.com/whyorean/AuroraStore") },
+                        )
+                        LicenseRow(
+                            name = "mihomo",
+                            intro = stringResource(Res.string.about_license_intro_mihomo),
+                            license = "GPL-3.0",
+                            onClick = { onOpenUrl("https://github.com/MetaCubeX/mihomo") },
                         )
                     }
 

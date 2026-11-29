@@ -21,7 +21,6 @@ import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -38,7 +37,7 @@ fun ScaleDialog(
     resetValue: Float? = null,
     resetLabel: String = "恢复默认",
 ) {
-    OverlayDialog(
+    GlassAwareDialog(
         show = show,
         title = title ?: stringResource(Res.string.theme_page_scale),
         summary = summary ?: stringResource(Res.string.theme_page_scale_range),
@@ -46,7 +45,7 @@ fun ScaleDialog(
     ) {
         var text by remember(show) { mutableStateOf((scaleProvider() * valueFactor).toInt().toString()) }
         TextField(
-            modifier = Modifier.padding(bottom = 16.dp),
+            modifier = Modifier.padding(bottom = 16.dp).textFieldCapsuleMaterial(),
             value = text,
             maxLines = 1,
             trailingIcon = {

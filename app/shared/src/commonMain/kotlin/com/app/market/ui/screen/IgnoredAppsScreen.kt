@@ -2,6 +2,7 @@ package com.app.market.ui.screen
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,18 +42,15 @@ import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.util.appDisplayName
 import com.app.market.viewmodel.IgnoredAppsViewModel
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
@@ -70,11 +68,11 @@ fun IgnoredAppsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val multiSelectMode by viewModel.multiSelect.collectAsStateWithLifecycle()
     val multiSelected by viewModel.multiSelected.collectAsStateWithLifecycle()
-    // 多选模式只收紧行距，不再整页缩放
-    val rowPadding by animateDpAsState(
-        targetValue = if (multiSelectMode) 10.dp else 16.dp,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "rowPadding",
+    // 多选模式只上下收紧行距（弹簧动画），左右不动，不再左右拉伸。
+    val rowVerticalPadding by animateDpAsState(
+        targetValue = if (multiSelectMode) 6.dp else 16.dp,
+        animationSpec = spring(stiffness = 420f, dampingRatio = 1f),
+        label = "rowVerticalPadding",
     )
     val permanentTitle = stringResource(Res.string.ignored_permanent)
     val onceTitle = stringResource(Res.string.ignored_once)
@@ -88,24 +86,6 @@ fun IgnoredAppsScreen(
         actions = {
             if (multiSelectMode) {
                 TopRightSelectAllButton(onClick = { viewModel.toggleMultiSelectAll() })
-            }
-        },
-        bottomContent = {
-            if (multiSelectMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MiuixTheme.colorScheme.surface)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    AppButton(
-                        text = stringResource(Res.string.restore),
-                        onClick = { viewModel.restoreSelected() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    )
-                }
             }
         },
     ) { innerPadding, backdropModifier, scrollBehavior ->
@@ -130,11 +110,14 @@ fun IgnoredAppsScreen(
                 emptyHint = emptyHint,
                 systemTag = systemTag,
                 isFirst = true,
+                headerAction = if (multiSelectMode) {
+                    { RestoreSelectedButton(onClick = { viewModel.restoreSelected() }) }
+                } else null,
                 onOpenDetail = onOpenDetail,
                 onRestore = { viewModel.removePermanent(it.packageName) },
                 multiSelectMode = multiSelectMode,
                 multiSelected = multiSelected,
-                rowPadding = rowPadding,
+                rowVerticalPadding = rowVerticalPadding,
                 onToggleSelect = { viewModel.toggleMultiSelected(it) },
                 onLongPress = { pkg ->
                     if (!multiSelectMode) viewModel.enterMultiSelect(pkg)
@@ -150,7 +133,7 @@ fun IgnoredAppsScreen(
                 onRestore = { viewModel.removeOnce(it.packageName) },
                 multiSelectMode = multiSelectMode,
                 multiSelected = multiSelected,
-                rowPadding = rowPadding,
+                rowVerticalPadding = rowVerticalPadding,
                 onToggleSelect = { viewModel.toggleMultiSelected(it) },
                 onLongPress = { pkg ->
                     if (!multiSelectMode) viewModel.enterMultiSelect(pkg)
@@ -161,6 +144,26 @@ fun IgnoredAppsScreen(
     }
 }
 
+@Composable
+private fun RestoreSelectedButton(onClick: () -> Unit) {
+    val glassMode = com.app.market.ui.theme.LocalAppBackgroundImage.current != null
+    AppButton(
+        text = stringResource(Res.string.restore),
+        onClick = onClick,
+        cornerRadius = 100.dp,
+        minHeight = 40.dp,
+        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.padding(end = 16.dp, bottom = 4.dp),
+        glassCapsule = true,
+        glassPreserveContainer = true,
+        glassCornerRadius = 50.dp,
+        colors = if (glassMode) ButtonDefaults.buttonColors(
+            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.65f),
+            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+        ) else ButtonDefaults.buttonColorsPrimary(),
+    )
+}
+
 private fun LazyListScope.ignoredSection(
     title: String,
     entries: List<IgnoredUpdate>,
@@ -169,14 +172,25 @@ private fun LazyListScope.ignoredSection(
     onOpenDetail: (IgnoredUpdate) -> Unit,
     onRestore: (IgnoredUpdate) -> Unit,
     isFirst: Boolean = false,
+    headerAction: (@Composable () -> Unit)? = null,
     multiSelectMode: Boolean = false,
     multiSelected: Set<String> = emptySet(),
-    rowPadding: Dp = 16.dp,
+    rowVerticalPadding: Dp = 16.dp,
     onToggleSelect: (String) -> Unit = {},
     onLongPress: (String) -> Unit = {},
 ) {
     item(key = "title-$title") {
-        SectionTitle(text = title, topPadding = if (isFirst) 0.dp else 20.dp)
+        if (headerAction == null) {
+            SectionTitle(text = title, topPadding = if (isFirst) 0.dp else 20.dp)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionTitle(text = title, modifier = Modifier.weight(1f), topPadding = 0.dp)
+                headerAction()
+            }
+        }
     }
     if (entries.isEmpty()) {
         item(key = "card-$title") {
@@ -205,7 +219,7 @@ private fun LazyListScope.ignoredSection(
                     multiSelected = entry.packageName in multiSelected,
                     onToggleSelect = { onToggleSelect(entry.packageName) },
                     onLongPress = { onLongPress(entry.packageName) },
-                    rowPadding = rowPadding,
+                    rowVerticalPadding = rowVerticalPadding,
                 )
             }
         }
@@ -222,7 +236,7 @@ private fun IgnoredAppRow(
     multiSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onLongPress: () -> Unit = {},
-    rowPadding: Dp = 16.dp,
+    rowVerticalPadding: Dp = 16.dp,
 ) {
     Row(
         Modifier
@@ -232,7 +246,7 @@ private fun IgnoredAppRow(
                 onClick = { if (multiSelectMode) onToggleSelect() else onOpenDetail(entry) },
                 onLongClick = onLongPress,
             )
-            .padding(rowPadding),
+            .padding(horizontal = 16.dp, vertical = rowVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

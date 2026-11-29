@@ -136,7 +136,6 @@ private class FakePreferences(
     override val filterQuickGames = MutableStateFlow(false)
     override val filterReservationApps = MutableStateFlow(false)
     override val stripAppNameSubtitle = MutableStateFlow(false)
-    override val detectClipboardLinks = MutableStateFlow(false)
     override val homePage = MutableStateFlow(HomePage.TODAY)
     override val searchSources = MutableStateFlow(setOf(AppSource.XIAOMI))
     override val showUpdateSource = MutableStateFlow(true)
@@ -167,15 +166,7 @@ private class FakePreferences(
 
 
 
-    override suspend fun setDetectClipboardLinks(value: Boolean) {
-        detectClipboardLinks.value = value
-    }
 
-    private var clipboardLink = ""
-    override suspend fun lastClipboardLink(): String = clipboardLink
-    override suspend fun setLastClipboardLink(value: String) {
-        clipboardLink = value
-    }
 
     override suspend fun setStripAppNameSubtitle(value: Boolean) {
         stripAppNameSubtitle.value = value

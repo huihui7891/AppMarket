@@ -7,7 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,14 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +37,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import com.app.market.domain.model.installer.InstallerMode
-import com.app.market.platform.UiPlatform
-import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -64,25 +62,72 @@ fun HistoryDetailDialog(
     onOpenSource: (() -> Unit)? = null,
     /** 失败原因（原始报错全文）；为 null 表示这条记录是成功的，不显示错误区。 */
     failureReason: String? = null,
-    /** 导出日志用的文件名前缀，例如 "install" / "update"。 */
-    exportPrefix: String = "history",
 ) {
-    val uiPlatform = koinInject<UiPlatform>()
-    val scope = rememberCoroutineScope()
-    // 入场动画：从屏幕下方滑入
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    HistorySheetDialog(show = true, title = title, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            DetailField(label = "包名", value = packageName)
+            rows.forEach { (label, value) ->
+                if (value.isNotBlank()) DetailField(label = label, value = value)
+            }
+            if (!sourceLabel.isNullOrBlank() && onOpenSource != null) {
+                DetailField(
+                    label = "来源",
+                    value = "$sourceLabel · 查看应用详情 ›",
+                    valueColor = MiuixTheme.colorScheme.primary,
+                    onClick = onOpenSource,
+                )
+            }
+            if (failureReason != null) {
+                Column {
+                    Text("失败原因", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = MiuixTheme.textStyles.footnote1)
+                    Spacer(Modifier.height(3.dp))
+                    ErrorDetails(raw = failureReason, color = MiuixTheme.colorScheme.error)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * 历史面板公共外壳（更新历史 / 详情页历史版本共用同一套）：
+ * 底部滑出、半透明遮罩点击关闭、左上角 ✕ + 标题，背景模式下走 backgroundCardMaterial。
+ * 内容区通过 [content] 注入，保留各页面自己的功能（更新历史是只读字段，详情页是版本列表+下载）。
+ */
+@Composable
+fun HistorySheetDialog(
+    show: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // 出场动画：调用方把 show 置 false 后仍保留窗口，等滑出动画结束再卸载。
+    var rendered by remember { mutableStateOf(show) }
     val slide by animateFloatAsState(
-        targetValue = if (shown) 0f else 1f,
+        targetValue = if (show) 0f else 1f,
         animationSpec = tween(durationMillis = 240),
         label = "historySheetSlide",
     )
+    LaunchedEffect(show) {
+        if (show) {
+            rendered = true
+        } else {
+            delay(240) // 与滑出 tween 同步；结束后卸载窗口
+            rendered = false
+        }
+    }
+    if (!rendered) return
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             // 遮罩：点击关闭
             Box(
                 Modifier
@@ -99,94 +144,45 @@ fun HistoryDetailDialog(
                     .align(Alignment.BottomCenter)
                     .offset { IntOffset(0, (slide * 600).toInt()) }
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .background(
-                        color = MiuixTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    // 最高高度与 InstallerX-Revived 的 WindowBottomSheet 一致：不写死 dp，
+                    // 上限取当前窗口可用高度，内容少时自适应、内容多时最多铺到屏幕顶部。
+                    .heightIn(max = maxHeight)
+                    .then(
+                        if (LocalAppBackgroundImage.current != null) {
+                            Modifier.backgroundCardMaterial(topRadius = 24.dp, bottomRadius = 0.dp)
+                        } else {
+                            Modifier.background(MiuixTheme.colorScheme.surface, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        },
                     )
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                // 头部：左 ✕，右标题（InstallerX 同款，不用居中大标题）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(30.dp),
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Close,
-                            contentDescription = "关闭",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = title,
-                        style = MiuixTheme.textStyles.title3,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    DetailField(label = "包名", value = packageName)
-                    rows.forEach { (label, value) ->
-                        if (value.isNotBlank()) DetailField(label = label, value = value)
-                    }
-                    if (!sourceLabel.isNullOrBlank() && onOpenSource != null) {
-                        DetailField(
-                            label = "来源",
-                            value = "$sourceLabel · 查看应用详情 ›",
-                            valueColor = MiuixTheme.colorScheme.primary,
-                            onClick = onOpenSource,
-                        )
-                    }
-                    if (failureReason != null) {
-                        DetailField(
-                            label = "失败原因",
-                            value = failureReason.ifBlank { "未知错误（无错误信息）" },
-                            valueColor = MiuixTheme.colorScheme.error,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (failureReason != null) {
+                content = {
+                    // 头部：左 ✕，右标题（InstallerX 同款，不用居中大标题）
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SelectionContainer {
-                            Text(
-                                text = "长按可复制",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(top = 8.dp),
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Close,
+                                contentDescription = "关闭",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
-                        AppTextButton(
-                            text = "导出日志",
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = {
-                                val fileName = "$exportPrefix-$packageName-${System.currentTimeMillis()}.log"
-                                scope.launch {
-                                    val path = uiPlatform.exportLogFile(fileName, failureReason)
-                                    uiPlatform.showToast(
-                                        if (path != null) "日志已导出：$path" else "导出失败",
-                                    )
-                                }
-                            },
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = title,
+                            style = MiuixTheme.textStyles.title3,
+                            color = MiuixTheme.colorScheme.onSurface,
                         )
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
+                    Spacer(Modifier.height(12.dp))
+                    content()
+                },
+            )
         }
     }
 }

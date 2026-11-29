@@ -22,17 +22,33 @@ object AppIconContextHolder {
 
 actual suspend fun installedAppIconUrl(packageName: String): String? = withContext(Dispatchers.IO) {
     val ctx = AppIconContextHolder.context ?: return@withContext null
-    val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
-    val out = File(dir, packageName.replace('/', '_') + ".png")
-    if (out.exists() && out.length() > 0L) return@withContext "file://" + out.absolutePath
-    runCatching {
-        val drawable = ctx.packageManager.getApplicationIcon(packageName)
-        val bitmap = drawable.toSquareBitmap()
-        out.outputStream().use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+    if (!packageName.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) return@withContext null
+    try {
+        val pm = ctx.packageManager
+        // Query before reading the cache so uninstalling a package cannot expose an old icon.
+        val updatedAt = pm.getPackageInfo(packageName, 0).lastUpdateTime
+        val dir = File(ctx.cacheDir, "app-icons").apply { mkdirs() }
+        val out = File(dir, "$packageName-$updatedAt.png")
+        if (!out.exists() || out.length() == 0L) {
+            val drawable = pm.getApplicationIcon(packageName)
+            val bitmap = drawable.toSquareBitmap()
+            // Concurrent callers must not expose partially written PNGs.
+            val temp = File.createTempFile("icon-", ".tmp", dir)
+            try {
+                temp.outputStream().use { stream ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                }
+                if (!temp.renameTo(out) && !out.exists()) error("Could not cache installed icon")
+            } finally {
+                temp.delete()
+            }
         }
         "file://" + out.absolutePath
-    }.getOrNull()
+    } catch (error: kotlinx.coroutines.CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private fun Drawable.toSquareBitmap(): Bitmap {

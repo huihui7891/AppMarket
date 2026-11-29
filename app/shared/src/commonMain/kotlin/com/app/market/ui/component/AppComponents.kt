@@ -1,11 +1,9 @@
 package com.app.market.ui.component
 
-import com.app.market.ui.util.appSourceLetterColors
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.graphics.luminance
+import com.app.market.ui.theme.isGlassMode
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.app.market.domain.model.market.AppSource
-import com.app.market.ui.util.appSourceLabelBackground
-import com.app.market.ui.util.appSourceLabelBrush
 import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -40,11 +38,13 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import com.app.market.ui.theme.PopupTheme
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -307,9 +307,9 @@ fun RelatedAppsCard(
     action: @Composable (MarketAppInfo) -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().backgroundCardMaterial(),
         cornerRadius = 16.dp,
-        colors = colors,
+        colors = if (isGlassMode()) colors.copy(color = Color.Transparent) else colors,
         insideMargin = PaddingValues(0.dp),
     ) {
         Column {
@@ -405,7 +405,8 @@ private fun LsposedModuleRow(
 ) {
     // 仓库列表对齐 LSPosed Manager：去掉图标，只要 标题 / 包名 / 简介 / 星标数 / 需更新 / 更新时间
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().backgroundCardMaterial(),
+        colors = if (isGlassMode()) CardDefaults.defaultColors(color = Color.Transparent) else CardDefaults.defaultColors(),
         onClick = onOpenDetail,
         onLongPress = null,
         showIndication = true,
@@ -579,11 +580,12 @@ fun AppRow(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        // 来源角标与更新页一致：复用公共 SourceTag（普通浅色胶囊），不再用自造的四色 SearchTag。
+                        // 单源没有区分意义，调用方只在多源且「来源显示」非关闭时传 true。
                         if (showSourceTag) {
-                            SearchTag(
+                            SourceTag(
                                 text = appSourceLabel(app.source),
                                 modifier = Modifier.padding(start = 6.dp),
-                                source = app.source,
                             )
                         }
                         if (showSearchTags && app.isAd) {
@@ -702,7 +704,8 @@ fun AppRow(
         }
     } else {
         Card(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().backgroundCardMaterial(),
+            colors = if (isGlassMode()) CardDefaults.defaultColors(color = Color.Transparent) else CardDefaults.defaultColors(),
             onClick = onOpenDetail,
             onLongPress = onRowLongPress,
             showIndication = true,
@@ -714,76 +717,29 @@ fun AppRow(
     }
 }
 
-/** Small muted tag shown after the app name for search-result markers (promoted / quick app). */
+/** 搜索结果里的小标签（广告 / 快应用）。来源角标已统一走公共 [SourceTag]。 */
 @Composable
 private fun SearchTag(
     text: String,
     modifier: Modifier = Modifier,
-    source: AppSource? = null,
 ) {
-    // Google Play 的标签逐字母上色（Google logo 的配色：G蓝 / o红 / o黄 / g蓝 / l绿 / e红），
-    // 配同色系加实的底；其余来源保持原有灰底样式。
-    // 深浅主题各用一套颜色：原色的黄/绿压在浅底上会糊成一团，必须换深色版才看得清。
-    val dark = MiuixTheme.colorScheme.onBackground.luminance() > 0.5f
-    val letterColors = source?.let { appSourceLetterColors(it, dark) }
-    val labelBackground = source?.let { appSourceLabelBackground(it, dark) }
-    val background = labelBackground
-        ?: MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)
-    if (letterColors != null) {
-        // Google Play：四色 Play 三角（蓝/红/黄/蓝）+ 文字，贴官方 logo 样式
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = modifier
-                .squircleSurface(color = background, cornerRadius = 5.dp)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-        ) {
-            androidx.compose.foundation.Canvas(Modifier.size(width = 9.dp, height = 11.dp)) {
-                val w = size.width
-                val h = size.height
-                val ax = 0f
-                val ay = h / 2f
-                fun tri(p1y: Float, p2y: Float, color: Color) {
-                    drawPath(
-                        androidx.compose.ui.graphics.Path().apply {
-                            moveTo(ax, ay)
-                            lineTo(w, p1y)
-                            lineTo(w, p2y)
-                            close()
-                        },
-                        color,
-                    )
-                }
-                tri(0f, h / 3f, Color(0xFF4285F4))
-                tri(h / 3f, h / 2f, Color(0xFFEA4335))
-                tri(h / 2f, h * 2f / 3f, Color(0xFFFBBC05))
-                tri(h * 2f / 3f, h, Color(0xFF4285F4))
-            }
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = text,
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.footnote2,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                softWrap = false,
+    Text(
+        text = text,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = MiuixTheme.textStyles.footnote2,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f),
+                cornerRadius = 5.dp,
             )
-        }
-    } else {
-        Text(
-            text = text,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.footnote2,
-            maxLines = 1,
-            softWrap = false,
-            modifier = modifier
-                .squircleSurface(color = background, cornerRadius = 5.dp)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-        )
-    }
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
 }
 
 @Composable
-private fun UpdateChangeLogText(
+internal fun UpdateChangeLogText(
     text: String,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
@@ -794,6 +750,11 @@ private fun UpdateChangeLogText(
     val style = MiuixTheme.textStyles.body2
     val bodyColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val actionColor = MiuixTheme.colorScheme.primary
+    val actionBackground = if (LocalAppBackgroundImage.current != null) {
+        Color.Transparent
+    } else {
+        MiuixTheme.colorScheme.surfaceVariant
+    }
     val expandText = stringResource(Res.string.expand_change_log)
     val collapseText = stringResource(Res.string.collapse_change_log)
 
@@ -867,7 +828,7 @@ private fun UpdateChangeLogText(
                                 Brush.horizontalGradient(
                                     listOf(
                                         Color.Transparent,
-                                        MiuixTheme.colorScheme.surfaceVariant
+                                        actionBackground,
                                     ),
                                 ),
                             ),
@@ -878,7 +839,7 @@ private fun UpdateChangeLogText(
                             color = actionColor,
                             onClick = { onExpandedChange(true) },
                             onLongPress = onLongPress,
-                            modifier = Modifier.background(MiuixTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.background(actionBackground),
                         )
                     }
                 }
@@ -964,9 +925,14 @@ internal fun AppGlassDropdownMenu(
     onDismissRequest: () -> Unit,
     anchorBounds: Rect,
     items: List<Pair<String, () -> Unit>>,
+    /** 触发按钮与弹窗共享的锚点：按钮挂 glassPopupAnchorValue 后，展开时按钮值淡出（与快捷切换一致）。 */
+    anchor: top.yukonga.miuix.kmp.glass.GlassPopupAnchor = rememberGlassPopupAnchor(),
 ) {
     val mounted = remember { mutableStateOf(false) }
-    val anchor = rememberGlassPopupAnchor()
+    val popupBackdrop = if (isGlassMode()) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    val popupVisuals = if (isGlassMode()) {
+        backgroundAwarePopupVisuals(androidx.compose.foundation.isSystemInDarkTheme())
+    } else top.yukonga.miuix.kmp.glass.GlassPopupDefaults.visuals()
     LaunchedEffect(expanded) {
         if (expanded) {
             mounted.value = true
@@ -983,14 +949,15 @@ internal fun AppGlassDropdownMenu(
             enableBackHandler = true,
             enterTransition = EnterTransition.None,
             exitTransition = ExitTransition.None,
-            renderInRootScaffold = false,
+            renderInRootScaffold = true,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 GlassDropdownPopup(
                     show = expanded,
                     onDismissRequest = onDismissRequest,
                     anchorBounds = anchorBounds,
-                    backdrop = null,
+                    backdrop = popupBackdrop,
+                    visuals = popupVisuals,
                     anchor = anchor,
                 ) {
                     items.forEachIndexed { index, (text, action) ->
@@ -1005,7 +972,65 @@ internal fun AppGlassDropdownMenu(
                 }
             }
         }
+        }
     }
+}
+
+/**
+ * OS4 图标菜单壳：与 [AppGlassDropdownMenu] 相同的窗口级承载和背景材质，
+ * 但用库自带 GlassIconDropdownMenu，从 ⋮ 按钮形变展开（与 InstallerX 记录页一致）。
+ * 调用方按钮需挂 glassPopupAnchor(anchor, ...)，图标挂 glassPopupAnchorContent(anchor)。
+ */
+@Composable
+internal fun AppIconDropdownMenu(
+    show: Boolean,
+    onDismissRequest: () -> Unit,
+    anchor: top.yukonga.miuix.kmp.glass.GlassPopupAnchor = rememberGlassPopupAnchor(),
+    anchorContent: @Composable () -> Unit,
+    items: List<Pair<String, () -> Unit>>,
+) {
+    val mounted = remember { mutableStateOf(false) }
+    val popupBackdrop = if (isGlassMode()) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    val popupVisuals = if (isGlassMode()) {
+        backgroundAwarePopupVisuals(androidx.compose.foundation.isSystemInDarkTheme())
+    } else top.yukonga.miuix.kmp.glass.GlassPopupDefaults.visuals()
+    LaunchedEffect(show) {
+        if (show) {
+            mounted.value = true
+        } else if (mounted.value) {
+            delay(700)
+            mounted.value = false
+        }
+    }
+    val entries = listOf(
+        DropdownEntry(
+            items = items.map { (text, action) -> DropdownItem(text = text, onClick = action) },
+        ),
+    )
+    if (mounted.value) {
+        PopupTheme {
+            MiuixPopupUtils.PopupLayout(
+                visible = mounted,
+                enableWindowDim = false,
+                enableBackHandler = true,
+                enterTransition = EnterTransition.None,
+                exitTransition = ExitTransition.None,
+                renderInRootScaffold = true,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    GlassIconDropdownMenu(
+                        show = show,
+                        onDismissRequest = onDismissRequest,
+                        anchor = anchor,
+                        anchorContent = anchorContent,
+                        entries = entries,
+                        backdrop = popupBackdrop,
+                        visuals = popupVisuals,
+                        collapseOnSelection = true,
+                    )
+                }
+            }
+        }
     }
 }
 

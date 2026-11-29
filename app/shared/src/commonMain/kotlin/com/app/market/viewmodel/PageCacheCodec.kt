@@ -97,4 +97,37 @@ internal object PageCacheCodec {
         AppDetail(app = app(o["app"]!!.jsonObject), brief = o.s("brief"), introduction = o.s("intro"), changeLog = o.s("change"), category = o.s("category"), ageClassification = o.s("age"), downloadCount = o.l("count"), registrationNum = o.s("registration"), updateTime = o.l("time"), privacyUrl = o.s("privacy"),
           screenshots = items("screens").map { AppScreenshot(it.s("url"), orientation(it), it.s("expanded")) }, videos = items("videos").map { AppVideo(it.s("url"), it.s("cover"), orientation(it), it.s("title")) }, commentCount = o.l("commentCount"), comments = items("comments").map { AppComment(it.s("user"), it.s("content"), (it["score"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) }, sameDeveloperApps = items("same").map(::app), promotions = items("promotions").map { AppPromotion(it.s("preview"), it.s("expanded"), it.s("title"), it.s("description"), it.s("category"), it.s("tag"), it.s("jump")) }, introductionHtml = o.s("html"), homepageUrl = o.s("homepage"), collaborators = items("collaborators").map { AppCollaborator(it.s("login"), it.s("name")) })
     }.getOrNull()
+
+    // ===== 历史版本目录（Google Play / 豌豆荚）=====
+    fun encodeHistoricalVersions(versions: List<AppHistoricalVersion>): String = buildJsonArray {
+        versions.forEach { v -> add(buildJsonObject {
+            put("code", v.versionCode); put("name", v.versionName); put("date", v.date); put("display", v.displayVersionCode)
+        }) }
+    }.toString()
+    fun decodeHistoricalVersions(raw: String): List<AppHistoricalVersion>? = runCatching {
+        json.parseToJsonElement(raw).jsonArray.map { e ->
+            val o = e.jsonObject
+            AppHistoricalVersion(o.l("code"), o.s("name"), o.s("date"), o.l("display"))
+        }
+    }.getOrNull()
+
+    fun encodeWandoujiaHistory(items: List<HistoricalVersion>): String = buildJsonArray {
+        items.forEach { v -> add(buildJsonObject {
+            put("appId", v.appId); put("pkg", v.packageName); put("displayName", v.displayName); put("icon", v.icon)
+            put("versionId", v.versionId); put("versionName", v.versionName); put("code", v.versionCode)
+            put("minSdk", v.minSdkVersion); put("url", v.downloadUrl); put("size", v.size)
+            put("created", v.createdAt); put("updated", v.updatedAt)
+        }) }
+    }.toString()
+    fun decodeWandoujiaHistory(raw: String): List<HistoricalVersion>? = runCatching {
+        json.parseToJsonElement(raw).jsonArray.map { e ->
+            val o = e.jsonObject
+            HistoricalVersion(
+                appId = o.l("appId"), packageName = o.s("pkg"), displayName = o.s("displayName"), icon = o.s("icon"),
+                versionId = o.l("versionId"), versionName = o.s("versionName"), versionCode = o.l("code"),
+                minSdkVersion = o.l("minSdk").toInt(), downloadUrl = o.s("url"), size = o.l("size"),
+                createdAt = o.l("created"), updatedAt = o.l("updated"),
+            )
+        }
+    }.getOrNull()
 }

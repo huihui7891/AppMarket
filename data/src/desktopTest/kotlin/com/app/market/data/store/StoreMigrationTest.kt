@@ -363,7 +363,6 @@ private class ControlledPreferencesDataSource(
         emit(UpdatePreferenceKeys.RemoveSearchAds, false)
         emit(UpdatePreferenceKeys.FilterQuickGames, false)
         emit(UpdatePreferenceKeys.FilterReservationApps, false)
-        emit(UpdatePreferenceKeys.DetectClipboardLinks, true)
         emit(UpdatePreferenceKeys.StripAppNameSubtitle, false)
         // 空串代表未配置过，回退默认源
         emit(UpdatePreferenceKeys.SearchSources, "")

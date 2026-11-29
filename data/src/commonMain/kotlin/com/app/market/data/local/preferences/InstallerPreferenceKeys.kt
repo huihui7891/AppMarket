@@ -19,6 +19,8 @@ internal object InstallerPreferenceKeys {
     /** 另存目标文件夹（绝对路径）；空值回退 Download/AppMarketPackages。 */
     val ApkCopyDirectory = StringPreferenceKey(Namespace, "apk_copy_directory")
     val PackageSaveDirectory = StringPreferenceKey(Namespace, "package_save_directory")
+    /** 安装包自定义保存路径开关（默认开）；关闭后存到应用私有目录。 */
+    val CustomPackageSavePath = BooleanPreferenceKey(Namespace, "custom_package_save_path", default = true)
     val LegacyDeleteAfterInstall = BooleanPreferenceKey(Namespace, "delete_after_install")
     val UserActionNotRequired = BooleanPreferenceKey(Namespace, "user_action_not_required", default = false)
     val DeltaUpdate = BooleanPreferenceKey(Namespace, "delta_update", default = true)

@@ -11,9 +11,10 @@ object UpdatePreferenceKeys {
     val FilterReservationApps = BooleanPreferenceKey(NS, "filter_reservation_apps")
         val StripAppNameSubtitle = BooleanPreferenceKey(NS, "strip_app_name_subtitle")
     val GooglePlayEngine = StringPreferenceKey(NS, "google_play_engine")
-    val DetectClipboardLinks = BooleanPreferenceKey(NS, "detect_clipboard_links", true)
     /** 搜索只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
     val ExactSearch = BooleanPreferenceKey(NS, "exact_search", true)
+    val SearchPreferHigherVersion = BooleanPreferenceKey(NS, "search_prefer_higher_version", false)
+    val SearchShowMultipleSources = BooleanPreferenceKey(NS, "search_show_multiple_sources", false)
     /** Release 来源（GitHub/GitLab/LSPosed）是否把预发布版本也当作可选更新。 */
     val IncludePrereleaseUpdates = BooleanPreferenceKey(NS, "include_prerelease_updates", false)
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
@@ -22,7 +23,6 @@ object UpdatePreferenceKeys {
     val LogMaxSize = StringPreferenceKey(NS, "log_max_size")
     /** 安装成功后自动删除已保存的安装包。 */
     val AutoDeletePackage = BooleanPreferenceKey(NS, "auto_delete_package", true)
-    val LastClipboardLink = StringPreferenceKey(NS, "last_clipboard_link")
     /** 手动检查更新的最近查询：每行 `包名 版本号`，最多 8 条。 */
     val ManualUpdateRecents = StringPreferenceKey(NS, "manual_update_recents")
     /** Google Play 商店地区：auto=跟随出口 IP，其余为 ISO-3166 两位国家码。 */
@@ -62,4 +62,7 @@ object UpdatePreferenceKeys {
 
     /** 更新来源优先级：用户为「全部」来源自定义的检查顺序，空值回退默认顺序。 */
     val UpdateSourcePriority = StringPreferenceKey(NS, "update_source_priority")
+
+    /** 搜索来源优先级：同包名命中多来源时按此顺序取展示来源，空值回退默认顺序。 */
+    val SearchSourcePriority = StringPreferenceKey(NS, "search_source_priority")
 }

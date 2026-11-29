@@ -108,6 +108,7 @@ class UpdatesViewModel(
     // Separate flow (not in [uiState]) so the pager can read the seeded value synchronously.
     val homePage: StateFlow<HomePage> = prefs.homePage
     val searchSources: StateFlow<Set<AppSource>> = prefs.searchSources
+    val searchSourcePriority: StateFlow<List<AppSource>> = prefs.searchSourcePriority
     val todaySource: StateFlow<AppSource> = prefs.todaySource
     val commentSource: StateFlow<CommentSourceSetting> = prefs.commentSource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
@@ -118,10 +119,10 @@ class UpdatesViewModel(
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
 
-    /** 进入应用时识别剪贴板中的商店链接。 */
-    val detectClipboardLinks: StateFlow<Boolean> = prefs.detectClipboardLinks
     /** 精确搜索：只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
     val exactSearch: StateFlow<Boolean> = prefs.exactSearch
+    val searchPreferHigherVersion = prefs.searchPreferHigherVersion
+    val searchShowMultipleSources = prefs.searchShowMultipleSources
     val includePrereleaseUpdates: StateFlow<Boolean> = prefs.includePrereleaseUpdates
     /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     fun clearPageCaches() = persist {
@@ -201,7 +202,11 @@ class UpdatesViewModel(
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
-                val installedVersion = change.installedVersionCode ?: return@collect
+                val installedVersion = change.installedVersionCode
+                if (installedVersion == null) {
+                    installedDuringCheck.remove(change.packageName)
+                    return@collect
+                }
                 AppLog.log("PackageChange: ${change.packageName} installedVersionCode=$installedVersion")
                 // 检查更新进行中时，来源结果会整体覆盖 all，把刚装好的项又带回来；
                 // 登记已装版本，写入时统一剔除。
@@ -273,12 +278,25 @@ class UpdatesViewModel(
     fun setRemoveSearchAds(value: Boolean) = persist { prefs.setRemoveSearchAds(value) }
     fun setFilterQuickGames(value: Boolean) = persist { prefs.setFilterQuickGames(value) }
     fun setFilterReservationApps(value: Boolean) = persist { prefs.setFilterReservationApps(value) }
-    fun setDetectClipboardLinks(value: Boolean) = persist { prefs.setDetectClipboardLinks(value) }
     fun setExactSearch(value: Boolean) = persist { prefs.setExactSearch(value) }
+    fun setSearchPreferHigherVersion(value: Boolean) = persist { prefs.setSearchPreferHigherVersion(value) }
+    fun setSearchShowMultipleSources(value: Boolean) = persist { prefs.setSearchShowMultipleSources(value) }
     fun setIncludePrereleaseUpdates(value: Boolean) =
         persist { prefs.setIncludePrereleaseUpdates(value) }
     fun setLogEnabled(value: Boolean) = persist { prefs.setLogEnabled(value) }
     fun setLogMaxSize(value: Int) = persist { prefs.setLogMaxSize(value) }
+    fun shareLogFile() {
+        viewModelScope.launch {
+            val result = uiPlatform.shareLogFile()
+            uiPlatform.showToast(
+                when (result) {
+                    com.app.market.platform.ShareResult.Shared, com.app.market.platform.ShareResult.Copied -> "已打开日志分享"
+                    com.app.market.platform.ShareResult.Failed -> "日志分享失败"
+                    com.app.market.platform.ShareResult.Unsupported -> "当前平台不支持日志分享"
+                }
+            )
+        }
+    }
     fun setAutoDeletePackage(value: Boolean) = persist { prefs.setAutoDeletePackage(value) }
     fun setStripAppNameSubtitle(value: Boolean) = persist { prefs.setStripAppNameSubtitle(value) }
     fun setHomePage(value: HomePage) = persist { prefs.setHomePage(value) }
@@ -317,7 +335,8 @@ class UpdatesViewModel(
             val installed = installedDuringCheck[app.packageName] ?: return@filterNot false
             installed >= app.versionCode
         }
-    fun setSearchSource(value: AppSource) = persist { prefs.setSearchSources(setOf(value)) }
+    fun setSearchSources(value: Set<AppSource>) = persist { prefs.setSearchSources(value) }
+    fun setSearchSourcePriority(value: List<AppSource>) = persist { prefs.setSearchSourcePriority(value) }
     fun setCategorySource(value: AppSource) = persist { prefs.setCategorySource(value) }
     fun setAppCategorySource(value: AppSource) = persist { prefs.setAppCategorySource(value) }
     fun setGameCategorySource(value: AppSource) = persist { prefs.setGameCategorySource(value) }
@@ -373,16 +392,20 @@ class UpdatesViewModel(
     }
 
     /**
-     * 应用退到后台：检查继续跑，不暂停、不取消。
+     * 应用退到后台：取消正在进行的一轮检查，回前台再续跑。
      *
-     * 只撤掉「等缓存就绪再决定要不要联网」这道调度，检查本身（checkJob）保留：
-     * 回到前台时 onEnterForeground 看到 checkJob 还活着就直接返回，不会重头再拉一遍，
-     * 进度自然从当前位置接着走。
+     * 不能让 checkJob 在后台继续用墙钟计时：系统节流下网络续体迟迟不回来，
+     * 回前台就会看到「某某来源检查超时，已跳过」。退后台直接取消，各来源 finally 的
+     * cancelled 分支会把未完成的来源留在 remainingCheckSources（不算超时），
+     * 回前台 onEnterForeground() 补跑这些来源。已经跑完的来源结果已在取消前落列表/缓存。
      */
     fun suspendCheck() {
         foregroundJob?.cancel()
         foregroundJob = null
         foregroundHandling = false
+        checkJob?.cancel()
+        checkJob = null
+        _skippedSources.value = emptyList()
     }
 
     /**

@@ -28,8 +28,22 @@ data class ProxyNode(
     val port: String,
 )
 
+/** Explicit outbound selection; old installations default to subscription mode. */
+enum class ProxyBackend {
+    SUBSCRIPTION, HTTP;
+    val token: String get() = name.lowercase()
+    companion object {
+        fun fromToken(value: String?): ProxyBackend = when (value?.lowercase()) {
+            "http", "manual" -> HTTP
+            else -> SUBSCRIPTION
+        }
+    }
+}
+
 /** 网络代理设置。 */
 interface ProxySettingsRepository {
+    val backend: StateFlow<ProxyBackend>
+    suspend fun setBackend(value: ProxyBackend)
     val enabled: StateFlow<Boolean>
 
     /** 代理类型：http / socks。 */

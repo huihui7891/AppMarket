@@ -71,6 +71,8 @@ import com.app.market.ui.component.liquid.innerShadow
 import com.app.market.ui.component.liquid.lens
 import com.app.market.ui.component.liquid.rememberCombinedBackdrop
 import com.app.market.ui.component.liquid.vibrancy
+import com.app.market.ui.theme.GlassTokens
+import com.app.market.ui.theme.isGlassMode
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
@@ -153,7 +155,8 @@ fun FloatingBottomBar(
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = 0.4f) else surfaceContainer
+    val glassMode = isGlassMode()
+    val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = if (glassMode) GlassTokens.CardTintAlpha else GlassTokens.CapsuleSurfaceAlpha) else surfaceContainer
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -245,6 +248,7 @@ fun FloatingBottomBar(
     val highlightBase = if (isDark) GlassEdgeStrokes.MiddleDark else GlassEdgeStrokes.MiddleLight
     val highlightStroke = highlightBase.copy(primary = rememberTiltLight(highlightBase.primary, sensitivity = 0.15f))
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
+    val useCapsuleMaterial = glassMode && isBlurEnabled
 
     Box(
         modifier = if (barWidth != null) modifier.width(barWidth) else modifier.width(IntrinsicSize.Min),
@@ -267,7 +271,16 @@ fun FloatingBottomBar(
                     ),
                 )
                 .then(
-                    if (isBlurEnabled) {
+                    if (useCapsuleMaterial) {
+                        // 背景模式：底栏用更大的模糊半径（与弹窗/卡片 14dp 同源），
+                        // 让它真正糊住身后的背景图，而不是默认的 3dp 几乎看不出模糊。
+                        Modifier.imageBackgroundCapsule(
+                            backdrop = backdrop,
+                            cornerRadius = 50.dp,
+                            showShadow = true,
+                            blurRadius = 14.dp,
+                        )
+                    } else if (isBlurEnabled) {
                         Modifier.drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
@@ -294,7 +307,7 @@ fun FloatingBottomBar(
                     },
                 )
                 .then(
-                    if (isBlurEnabled) {
+                    if (isBlurEnabled && !glassMode) {
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else {
                         Modifier
@@ -319,7 +332,12 @@ fun FloatingBottomBar(
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer { translationX = panelOffset }
-                        .drawBackdrop(
+                        .then(if (useCapsuleMaterial) Modifier.imageBackgroundCapsule(
+                            backdrop = backdrop,
+                            cornerRadius = 50.dp,
+                            showShadow = true,
+                            blurRadius = 14.dp,
+                        ) else Modifier.drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
@@ -328,8 +346,8 @@ fun FloatingBottomBar(
                                 lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                             },
                             onDrawSurface = { drawRect(containerColor) },
-                        )
-                        .then(interactiveHighlight.modifier)
+                        ))
+                        .then(if (glassMode) Modifier else interactiveHighlight.modifier)
                         .height(barHeight - 8.dp)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +386,9 @@ fun FloatingBottomBar(
                                 scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                             },
                             onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
+                                // Background mode keeps a stable selected surface while the drag
+                                // animation continues to handle positioning and gestures.
+                                val progress = if (glassMode) 0f else dampedDragAnimation.pressProgress
                                 drawRect(
                                     color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
                                     alpha = 1f - progress,

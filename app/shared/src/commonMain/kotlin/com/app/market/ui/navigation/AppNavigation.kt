@@ -74,6 +74,9 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
+import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -137,15 +140,29 @@ fun AppNavigation(
         onExternalManualConsumed(query)
     }
 
+    val backgroundMode = LocalAppBackgroundImage.current != null
+    val backgroundTransition = remember {
+        navGraphicsTransition { scope ->
+            val depth = scope.relativeDepth
+            if (depth <= 0f) {
+                val direction = if (scope.layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                val enterFraction = (-depth).coerceIn(0f, 1f)
+                translationX = direction * enterFraction * scope.layoutSize.width
+                alpha = 1f - 0.15f * enterFraction
+            } else {
+                alpha = 1f - depth.coerceIn(0f, 1f)
+            }
+        }
+    }
     CompositionLocalProvider(LocalNavigator provides navigator) {
-        ClipboardLinkPrompt(onOpen = { navigator.openMarketLink(it) })
         NavDisplay(
             backStack = backStack,
+            transition = if (backgroundMode) backgroundTransition else NavTransitions.MiuixDefault,
             onBack = { navigator.pop() },
             effects = NavDisplayEffects(
                 enableCornerClip = true,
                 cornerClipRadius = rememberNavSystemCornerRadius(),
-                dimAmount = 0.5f,
+                dimAmount = if (backgroundMode) 0f else 0.5f,
             ),
         ) {
             entry<Route.Main> {

@@ -5,6 +5,9 @@ package com.app.market.ui.widget
 // 弹出面板照抄 miuix-glass 官方 GlassDropdownPreference 的模式（InstallerX Revived 同款 OS4 交互）：
 // MiuixPopupUtils.PopupLayout 窗口级承载 + GlassDropdownPopup（GlassMotion 弹出动画、value 淡出）。
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -20,11 +23,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -39,6 +45,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassStyles
+import androidx.compose.foundation.isSystemInDarkTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
@@ -97,19 +110,47 @@ fun MiuixDropdown(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     placeholder: String = "无选项",
+    invertOnBackground: Boolean = false,
 ) {
     val isDropdownExpanded = remember { mutableStateOf(false) }
     val mounted = remember { mutableStateOf(false) }
+    var popupVisible by remember { mutableStateOf(false) }
+    var pendingSelection by remember { mutableStateOf<Int?>(null) }
+    val currentOnSelectedIndexChange by rememberUpdatedState(onSelectedIndexChange)
     val anchor = rememberGlassPopupAnchor()
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
     val hapticFeedback = LocalHapticFeedback.current
+    val pageBackdrop = if (LocalAppBackgroundImage.current != null) com.app.market.ui.component.LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    val backgroundStyle = LocalLiquidBottomBarStyle.current
+    val isDark = isSystemInDarkTheme()
+    val invert = invertOnBackground && LocalAppBackgroundImage.current != null
+    // Animate only the background-mode source switcher; the popup keeps its own motion.
+    val blurEnabled = invert
+    val anchorBlur by animateDpAsState(
+        targetValue = if (blurEnabled && isDropdownExpanded.value) 8.dp else 0.dp,
+        animationSpec = tween(durationMillis = 180),
+        label = "sourceSwitchAnchorBlur",
+    )
+    val popupBlur by animateDpAsState(
+        targetValue = if (blurEnabled && !popupVisible) 8.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "sourceSwitchPopupBlur",
+    )
     val itemsNotEmpty = items.isNotEmpty()
     val actualEnabled = enabled && itemsNotEmpty
+    val interaction = remember { MutableInteractionSource() }
     // 面板退场动画完成后再卸载弹出层（GlassDropdownPopup 要求组合保持到退场结束）
-    LaunchedEffect(isDropdownExpanded.value) {
-        if (!isDropdownExpanded.value && mounted.value) {
-            delay(700)
-            mounted.value = false
+    LaunchedEffect(isDropdownExpanded.value, mounted.value) {
+        if (isDropdownExpanded.value && mounted.value) {
+            androidx.compose.runtime.withFrameNanos { }
+            popupVisible = true
+        } else {
+            popupVisible = false
+            if (mounted.value) {
+                // 仅用于退场动画结束后卸载弹层，不影响选择生效时机
+                delay(700)
+                mounted.value = false
+            }
         }
     }
     Box(modifier = modifier) {
@@ -117,8 +158,10 @@ fun MiuixDropdown(
             modifier = Modifier
                 .onGloballyPositioned { rowBounds = it.boundsInWindow() }
                 .glassPopupAnchorValue(anchor)
+                .then(if (blurEnabled) Modifier.blur(anchorBlur) else Modifier)
+                .then(if (invert) Modifier.backgroundCapsuleMaterial() else Modifier)
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = interaction,
                     indication = null,
                     enabled = actualEnabled,
                     onClick = {
@@ -134,14 +177,15 @@ fun MiuixDropdown(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val textColor = if (actualEnabled) {
-                MiuixTheme.colorScheme.onBackgroundVariant
+                if (invert) {
+                    if (MiuixTheme.colorScheme.onBackground.luminance() > 0.5f) Color.White else Color.Black
+                } else MiuixTheme.colorScheme.onBackgroundVariant
             } else {
                 MiuixTheme.colorScheme.disabledOnSecondaryVariant
             }
             Text(
-                text = if (itemsNotEmpty) items[selectedIndex] else placeholder,
-                fontSize = MiuixTheme.textStyles.subtitle.fontSize,
-                fontWeight = FontWeight.Bold,
+                text = items.getOrNull(selectedIndex) ?: placeholder,
+                style = MiuixTheme.textStyles.subtitle,
                 color = textColor,
             )
             val iconColor = if (actualEnabled) {
@@ -167,14 +211,18 @@ fun MiuixDropdown(
                 enableBackHandler = true,
                 enterTransition = EnterTransition.None,
                 exitTransition = ExitTransition.None,
-                renderInRootScaffold = false,
+                renderInRootScaffold = true,
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .then(if (blurEnabled) Modifier.blur(popupBlur) else Modifier),
+                ) {
                     GlassDropdownPopup(
-                        show = isDropdownExpanded.value,
+                        show = popupVisible,
                         onDismissRequest = { isDropdownExpanded.value = false },
                         anchorBounds = rowBounds,
-                        backdrop = null,
+                        backdrop = pageBackdrop,
+                        visuals = com.app.market.ui.component.backgroundAwarePopupVisuals(isDark),
                         anchor = anchor,
                     ) {
                         items.forEachIndexed { index, text ->
@@ -182,9 +230,11 @@ fun MiuixDropdown(
                                 text = text,
                                 selected = selectedIndex == index,
                                 onClick = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    onSelectedIndexChange(index)
-                                    isDropdownExpanded.value = false
+                                    if (isDropdownExpanded.value) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        onSelectedIndexChange(index)
+                                        isDropdownExpanded.value = false
+                                    }
                                 },
                             )
                         }

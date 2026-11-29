@@ -26,6 +26,9 @@ object CrashLogger {
     /** 「安装包保存路径」：非空时日志跟随安装包落位目录。 */
     @Volatile
     private var baseOverride: String? = null
+    /** 非空时日志落在应用私有目录，不再写公共 Download；用于「自定义保存路径」关闭。 */
+    @Volatile
+    private var privateOverride: File? = null
     private val format = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
     /** 截断/对齐这类重 IO 全走后台单线程，绝不在主线程（尤其启动路径）上碰 MediaStore。 */
     private val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "log-io") }
@@ -40,6 +43,8 @@ object CrashLogger {
     private var writtenBytes = 0L
     /** 单条消息长度上限：一条 StackOverflow 堆栈能写 30MB，必须掐头。 */
     private const val MESSAGE_CHAR_CAP = 8000
+    /** 自定义保存路径关闭时，日志落在 filesDir 下的这个子目录。 */
+    private const val PRIVATE_LOG_DIRECTORY = "logs"
     fun init(context: Context) {
         appContext = context.applicationContext
         val public = File(
@@ -90,9 +95,9 @@ object CrashLogger {
             runCatching {
                 // 公共目录：MediaStore 追加（File 写公共目录在 Android 11+ 会被静默拦截）
                 val context = appContext
-                val wrote = context != null && appendPublic(context, line)
+                val wrote = context != null && privateOverride == null && appendPublic(context, line)
                 if (!wrote) {
-                    // 退应用私有目录兜底，日志不丢
+                    // 应用私有目录（或「自定义保存路径」关闭）：直接写文件
                     val target = file ?: return
                     target.parentFile?.mkdirs()
                     target.appendText(line)
@@ -164,14 +169,25 @@ object CrashLogger {
             } != null
         }.getOrDefault(false)
     }
-    /** 「安装包保存路径」跟随：切换日志落位目录（与安装包同目录）；切换后重建公共写入点。 */
-    fun setBaseDirectory(path: String) {
-        val normalized = path.trim().trimEnd('/')
-        if (normalized.isEmpty()) return
+    /** 「安装包保存路径」跟随：切换日志落位目录（与安装包同目录）；传 null 表示回到默认的 Download/AppMarket。 */
+    fun setBaseDirectory(path: String?) {
+        val normalized = path?.trim()?.trimEnd('/').orEmpty()
         synchronized(lock) {
-            baseOverride = normalized
+            val privateDir = if (path == null) privateDirectory() else null
+            privateOverride = privateDir
+            baseOverride = normalized.ifEmpty { null }
             publicUri = null
-            val target = File(normalized, "appmarket.log")
+            val target = if (privateDir != null) {
+                File(privateDir, "appmarket.log")
+            } else if (normalized.isEmpty()) {
+                val defaultDirectory = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "AppMarket",
+                )
+                File(defaultDirectory, "appmarket.log")
+            } else {
+                File(normalized, "appmarket.log")
+            }
             runCatching { target.parentFile?.mkdirs() }
             file = target
             writtenBytes = 0L
@@ -183,6 +199,12 @@ object CrashLogger {
             }
         }
     }
+    /** 自定义保存路径关闭时日志的落位目录：应用私有目录。 */
+    private fun privateDirectory(): File {
+        val base = appContext?.filesDir ?: return File(PRIVATE_LOG_DIRECTORY)
+        return File(base, PRIVATE_LOG_DIRECTORY)
+    }
+
     /** 配置目录 → MediaStore 相对路径；公共下载域外返回 null（MediaStore 表达不了，写入退 file 兜底）。 */
     private fun mediaRelativeDir(): String? {
         val base = baseOverride?.trimEnd('/')

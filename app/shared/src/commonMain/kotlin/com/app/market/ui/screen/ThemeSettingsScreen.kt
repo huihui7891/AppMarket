@@ -118,6 +118,7 @@ import com.app.market.resources.theme_section_appearance
 import com.app.market.resources.theme_section_interaction
 import com.app.market.resources.theme_use_monet
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.ColorPickerDialog
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
@@ -132,7 +133,7 @@ import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import com.app.market.ui.component.AppSpinnerPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -382,6 +383,7 @@ private fun ThemeSettingsContent(
     modifier: Modifier = Modifier,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    val backgroundMode = LocalAppBackgroundImage.current != null
     var sliderValue by remember(state.pageScale) { mutableFloatStateOf(state.pageScale) }
     var showScaleDialog by rememberSaveable { mutableStateOf(false) }
     var showColorPicker by rememberSaveable { mutableStateOf(false) }
@@ -426,8 +428,7 @@ private fun ThemeSettingsContent(
                             onHomePageChange(homePageOptions[index])
                         },
                     )
-                    // 自定义启动图/背景图：未完成，懒得写了，暂时隐藏入口。
-                    // com.app.market.platform.StartupImageSettings()
+                    com.app.market.platform.StartupImageSettings()
                 }
             }
             item(key = "section-appearance") {
@@ -454,24 +455,31 @@ private fun ThemeSettingsContent(
                 }
             }
             item(key = "amoled") {
-                CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
-                    SwitchPreference(
-                        title = stringResource(Res.string.theme_amoled),
-                        checked = state.amoledDark,
-                        onCheckedChange = onAmoledDark,
-                    )
+                if (!backgroundMode) {
+                    CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
+                        SwitchPreference(
+                            title = stringResource(Res.string.theme_amoled),
+                            checked = state.amoledDark,
+                            onCheckedChange = onAmoledDark,
+                        )
+                    }
                 }
             }
             item(key = "download-source-badge") {
                 CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
+                    // 背景模式只提供「关闭 / 普通」：品牌卡片底色压在背景玻璃上不可辨。持久值不动。
+                    val badgeOptions = if (backgroundMode) {
+                        listOf(DownloadSourceBadge.OFF, DownloadSourceBadge.PLAIN)
+                    } else {
+                        DownloadSourceBadge.entries
+                    }
                     AppSpinnerPreference(
-                        items = DownloadSourceBadge.entries.map { stringResource(downloadSourceBadgeRes(it)) },
-                        selectedIndex = DownloadSourceBadge.entries.indexOf(state.downloadSourceBadge)
-                            .coerceAtLeast(0),
+                        items = badgeOptions.map { stringResource(downloadSourceBadgeRes(it)) },
+                        selectedIndex = badgeOptions.indexOf(state.downloadSourceBadge).coerceAtLeast(0),
                         title = stringResource(Res.string.theme_download_source_badge),
                         summary = stringResource(Res.string.theme_download_source_badge_summary),
                         onSelectedIndexChange = { index ->
-                            onDownloadSourceBadge(DownloadSourceBadge.entries[index])
+                            onDownloadSourceBadge(badgeOptions[index])
                         },
                     )
                 }
@@ -511,7 +519,7 @@ private fun ThemeSettingsContent(
                             },
                         )
                     }
-                
+
                 }
             }
                 item(key = "color-spec") {
@@ -539,7 +547,7 @@ private fun ThemeSettingsContent(
                             },
                         )
                     }
-                
+
                 }
             }
                 item(key = "accent-color") {
@@ -563,10 +571,10 @@ private fun ThemeSettingsContent(
                             onClick = { showColorPicker = true },
                         )
                     }
-                
+
                 }
             }
-            
+
             if (blurSupported) {
                 item(key = "blur") {
                     CardSegmentContainer(
@@ -583,7 +591,7 @@ private fun ThemeSettingsContent(
                     }
                 }
             }
-            item(key = "floating-bottom-bar") {
+            if (!backgroundMode) item(key = "floating-bottom-bar") {
                 CardSegmentContainer(
                     isFirst = false,
                     isLast = false,
@@ -597,7 +605,7 @@ private fun ThemeSettingsContent(
                     )
                 }
             }
-            if (blurSupported) {
+            if (blurSupported && !backgroundMode) {
                 item(key = "floating-bottom-bar-glass") {
                     AnimatedVisibility(
                         visible = state.enableFloatingBottomBar,
@@ -631,19 +639,20 @@ private fun ThemeSettingsContent(
                 }
             }
             // 底栏自定义：跟随悬浮底栏一起出现/收起（等价于「设置-通用-代理」里的黑白名单折叠行）
-            if (state.enableFloatingBottomBar && state.liquidBottomBarStyle != "off") {
+            if (backgroundMode || (state.enableFloatingBottomBar && state.liquidBottomBarStyle != "off")) {
                 item(key = "bottom-bar-customize") {
                     CardSegmentContainer(
                         isFirst = false,
                         isLast = false,
                         horizontalPadding = 0.dp,
                     ) {
+                        val effectiveStyle = if (backgroundMode) "classic" else state.liquidBottomBarStyle
                         BottomBarCustomizeBlock(
-                            style = state.liquidBottomBarStyle,
-                            scale = if (state.liquidBottomBarStyle == "classic") state.bottomBarScaleClassic else state.bottomBarScaleOs4,
-                            height = if (state.liquidBottomBarStyle == "classic") state.bottomBarHeightClassic else state.bottomBarHeightOs4,
-                            onScale = { onBottomBarScale(state.liquidBottomBarStyle, it) },
-                            onHeight = { onBottomBarHeight(state.liquidBottomBarStyle, it) },
+                            style = effectiveStyle,
+                            scale = if (effectiveStyle == "classic") state.bottomBarScaleClassic else state.bottomBarScaleOs4,
+                            height = if (effectiveStyle == "classic") state.bottomBarHeightClassic else state.bottomBarHeightOs4,
+                            onScale = { onBottomBarScale(effectiveStyle, it) },
+                            onHeight = { onBottomBarHeight(effectiveStyle, it) },
                         )
                     }
                 }
@@ -951,29 +960,27 @@ private fun BottomBarSliderRow(
             magnetThreshold = 0f,
         )
     }
-    if (showDialog) {
-        ScaleDialog(
-            show = true,
-            onDismissRequest = { showDialog = false },
-            scaleProvider = { current },
-            onScaleChange = {
-                current = it
-                onValueChange(it)
-            },
-            title = title,
-            summary = if (isPercent) {
-                "${(range.start * 100).toInt()}% - ${(range.endInclusive * 100).toInt()}%"
-            } else {
-                "${range.start.toInt()}dp - ${range.endInclusive.toInt()}dp"
-            },
-            range = if (isPercent) {
-                (range.start * 100).toInt()..(range.endInclusive * 100).toInt()
-            } else {
-                range.start.toInt()..range.endInclusive.toInt()
-            },
-            suffix = if (isPercent) "%" else "dp",
-            valueFactor = if (isPercent) 100f else 1f,
-            resetValue = defaultValue,
-        )
-    }
+    ScaleDialog(
+        show = showDialog,
+        onDismissRequest = { showDialog = false },
+        scaleProvider = { current },
+        onScaleChange = {
+            current = it
+            onValueChange(it)
+        },
+        title = title,
+        summary = if (isPercent) {
+            "${(range.start * 100).toInt()}% - ${(range.endInclusive * 100).toInt()}%"
+        } else {
+            "${range.start.toInt()}dp - ${range.endInclusive.toInt()}dp"
+        },
+        range = if (isPercent) {
+            (range.start * 100).toInt()..(range.endInclusive * 100).toInt()
+        } else {
+            range.start.toInt()..range.endInclusive.toInt()
+        },
+        suffix = if (isPercent) "%" else "dp",
+        valueFactor = if (isPercent) 100f else 1f,
+        resetValue = defaultValue,
+    )
 }

@@ -81,7 +81,7 @@ import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -164,14 +164,18 @@ fun TodayTab(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
-                top = topPadding + PageVerticalPadding,
+                top = topPadding,
                 bottom = bottomPadding + PageVerticalPadding,
             ),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = PageVerticalPadding),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     MiuixDropdown(
+                        invertOnBackground = true,
                         items = todaySourceOptions.map { appSourceLabel(it) },
                         selectedIndex = todaySourceIndex,
                         onSelectedIndexChange = { index ->

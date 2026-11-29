@@ -5,6 +5,7 @@ import com.app.market.data.local.preferences.ProxyPreferenceKeys
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.repository.ProxyBackend
 import com.app.market.domain.repository.ProxyMode
 import com.app.market.domain.repository.ProxyNode
 import com.app.market.domain.repository.ProxySettingsRepository
@@ -31,6 +32,9 @@ internal class ProxySettingsRepositoryImpl(
      */
     private val clientProvider: () -> HttpClient,
 ) : ProxySettingsRepository {
+
+    private val _backend = MutableStateFlow(ProxyBackend.SUBSCRIPTION)
+    override val backend: StateFlow<ProxyBackend> = _backend.asStateFlow()
 
     private val _enabled = MutableStateFlow(false)
     override val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
@@ -72,6 +76,7 @@ internal class ProxySettingsRepositoryImpl(
 
     init {
         val arrivals = listOf(
+            observe("backend", preferences.observe(ProxyPreferenceKeys.Backend)) { _backend.value = ProxyBackend.fromToken(it) },
             observe("enabled", preferences.observe(ProxyPreferenceKeys.Enabled)) { _enabled.value = it },
             observe("type", preferences.observe(ProxyPreferenceKeys.Type)) { _type.value = it?.ifBlank { "http" } ?: "http" },
             observe("host", preferences.observe(ProxyPreferenceKeys.Host)) { _host.value = it.orEmpty() },
@@ -190,6 +195,7 @@ internal class ProxySettingsRepositoryImpl(
         return nodes
     }
 
+    override suspend fun setBackend(value: ProxyBackend) = preferences.put(ProxyPreferenceKeys.Backend, value.token)
     override suspend fun setEnabled(value: Boolean) = preferences.put(ProxyPreferenceKeys.Enabled, value)
     override suspend fun setType(value: String) = preferences.put(ProxyPreferenceKeys.Type, value)
     override suspend fun setHost(value: String) = preferences.put(ProxyPreferenceKeys.Host, value)

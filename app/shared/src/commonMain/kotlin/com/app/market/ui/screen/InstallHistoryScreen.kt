@@ -5,14 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -34,11 +31,10 @@ import com.app.market.domain.model.history.InstallHistoryAction
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.history.InstallHistoryEntry
 import com.app.market.ui.component.AppIcon
-import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.DialogActions
 import com.app.market.ui.component.HistoryDetailDialog
 import com.app.market.ui.component.HistoryRecordRow
-import com.app.market.ui.component.LsposedModuleIconMarker
 import com.app.market.ui.component.SelfAppIconMarker
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.ui.component.installerModeLabel
@@ -58,7 +54,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -68,7 +63,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 
 /** 成功绿 / 失败红（与项目状态色语义一致）。 */
 private val SuccessGreen = Color(0xFF22C55E)
@@ -161,29 +156,21 @@ fun InstallHistoryScreen(
         }
     }
 
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = showClearDialog,
         title = "清空安装历史",
         summary = "所有安装记录都会被删除，不可恢复。",
         onDismissRequest = { showClearDialog = false },
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = "取消",
-                onClick = { showClearDialog = false },
-            )
-            Spacer(Modifier.width(16.dp))
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = "确定",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = {
-                    viewModel.clear()
-                    showClearDialog = false
-                },
-            )
-        }
+        DialogActions(
+            secondaryText = "取消",
+            onSecondary = { showClearDialog = false },
+            primaryText = "确定",
+            onPrimary = {
+                viewModel.clear()
+                showClearDialog = false
+            },
+        )
     } }
 
     detailEntry?.let { entry ->
@@ -206,7 +193,6 @@ fun InstallHistoryScreen(
                 onOpenDetail(entry)
             },
             failureReason = if (entry.success) null else entry.detail,
-            exportPrefix = "install",
         )
     }
 }
@@ -229,11 +215,9 @@ private fun InstallHistoryRow(entry: InstallHistoryEntry) {
     }
     val statusLabel = if (entry.success) "${actionLabel}成功" else "${actionLabel}失败"
     HistoryRecordRow(
-        // LSPosed 模块在仓库里没有应用图标（取到的是作者头像 / README 首图），统一内置图标
         icon = when {
             // AppMarket 自己的记录（自更新）没有网络图标，用内置启动图标
             entry.appId == SELF_UPDATE_APP_ID -> SelfAppIconMarker
-            entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
             else -> entry.icon
         },
         title = appDisplayName(entry.displayName, entry.source, entry.localLabel),

@@ -179,12 +179,11 @@ private fun VideoPlaybackLayer(
             )
         }
 
-        if (playerState.error != null) {
-            Text(
-                text = stringResource(Res.string.video_load_failed),
+        playerState.error?.let { error ->
+            ErrorDetails(
+                raw = error.toString(),
                 color = Color.White,
-                style = MiuixTheme.textStyles.main,
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
             )
         }
 

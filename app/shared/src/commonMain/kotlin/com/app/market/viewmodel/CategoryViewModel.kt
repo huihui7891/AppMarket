@@ -116,6 +116,7 @@ class CategoryViewModel(
     private val optionJobs = mutableMapOf<AppCategory, Job>()
 
     private val sections = MutableStateFlow<Map<CategoryKey, CategoryUiState>>(emptyMap())
+    private val installedChanges = MutableStateFlow<Map<String, com.app.market.domain.model.installed.PackageChange>>(emptyMap())
     val sectionStates: StateFlow<Map<CategoryKey, CategoryUiState>> = sections.asStateFlow()
     private val nextPage = mutableMapOf<CategoryKey, Int>()
     private val refreshedCacheKeys = mutableSetOf<String>()
@@ -250,17 +251,22 @@ class CategoryViewModel(
         }
         viewModelScope.launch {
             packages.changes.collect { change ->
+                installedChanges.update { it + (change.packageName to change) }
                 val initialCode = change.installedVersionCode ?: 0L
                 applyInstalledState(change.packageName, initialCode, change.installedVersionName)
-                launch {
-                    val fresh = runCatchingCancellable { packages.freshInstalledVersionCode(change.packageName) }.getOrNull() ?: 0L
-                    if (fresh != initialCode) {
-                        val name = runCatchingCancellable { packages.installedVersionName(change.packageName) }.getOrNull()
-                            ?: change.installedVersionName
-                        applyInstalledState(change.packageName, fresh, name)
-                    }
-                }
+                // The event already contains the PackageManager snapshot. Avoid a detached
+                // query whose result could overwrite a newer install/uninstall event.
             }
+        }
+    }
+
+    private fun withLatestInstalled(items: List<SearchResultItem>): List<SearchResultItem> {
+        val changes = installedChanges.value
+        return items.map { item ->
+            val change = changes[item.app.packageName] ?: return@map item
+            val code = change.installedVersionCode ?: 0L
+            val app = item.app.copy(installedVersionCode = code, installedVersionName = change.installedVersionName)
+            item.copy(app = app, actionKind = actionKind(app, code))
         }
     }
 
@@ -410,7 +416,7 @@ class CategoryViewModel(
                     val restored = resolveItems(cached.first)
                     if (gen != generation(key.category)) return@launch
                     nextPage[key] = cached.third
-                    update(key) { it.copy(items = restored, loading = true, hasMore = cached.second) }
+                    update(key) { it.copy(items = withLatestInstalled(restored), loading = true, hasMore = cached.second) }
                 }
             }
             if (replace) refreshedCacheKeys.add(storedKey)
@@ -447,7 +453,7 @@ class CategoryViewModel(
             if (gen != generation(key.category)) return@launch
             update(key) {
                 it.copy(
-                    items = existing + incoming,
+                    items = withLatestInstalled((if (replace) emptyList() else it.items) + incoming),
                     loading = false,
                     refreshingByPull = false,
                     loadingMore = false,

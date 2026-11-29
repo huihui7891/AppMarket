@@ -6,6 +6,12 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,7 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import java.io.File
 
 private const val PREFS = "startup_image"
@@ -65,14 +71,19 @@ actual fun StartupImageSettings() {
     }
     Column {
         SwitchPreference(
-            title = "自定义启动/背景图",
-            summary = "自定义启动图片和背景图片",
+            title = "自定义背景图",
+            summary = "自定义应用背景图片",
             checked = enabled,
             onCheckedChange = { enabled = it; prefs.edit().putBoolean("enabled", it).apply() },
         )
-        AnimatedVisibility(visible = enabled) {
+        // 与 Monet 子项同款展开/收起动画（expandVertically + fadeIn），不再瞬间出现
+        AnimatedVisibility(
+            visible = enabled,
+            enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+        ) {
             ArrowPreference(
-                title = "选择启动/背景图片",
+                title = "选择背景图片",
                 summary = if (hasImage) "已选择图片" else "请选择图片",
                 onClick = { picker.launch("image/*") },
             )

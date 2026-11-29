@@ -269,6 +269,8 @@ internal class ArtifactSourceReader(
             DeltaPatchEngine.synthesize(source, patchTarget, synthesized)
             verifySynthesized(synthesized, artifact)
             target.delete()
+            // 合成成功后目标文件已是完整包，顺手清掉可能残留的旧分片状态，避免后续误判为未完成
+            segmentedDownloader.clearState(target)
             if (!synthesized.renameTo(target)) {
                 throw InstallPipelineException(InstallFailureCode.STORAGE, "Unable to finalize synthesized APK")
             }
@@ -280,6 +282,8 @@ internal class ArtifactSourceReader(
 
     private suspend fun isStagedComplete(target: File, size: Long, checksum: String): Boolean {
         if (size <= 0L || !target.isFile || target.length() != size) return false
+        // 目标文件会被预创建为最终大小，长度一致不代表写完：分片记录还在即未完成
+        if (segmentedDownloader.hasState(target)) return false
         val digest = checksum.takeIf { it.isNotBlank() }?.let(::messageDigest) ?: return true
         streamThroughDigest(target, digest)
         return digestMatches(digest, checksum)

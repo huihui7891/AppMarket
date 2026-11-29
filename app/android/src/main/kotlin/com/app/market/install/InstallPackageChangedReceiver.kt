@@ -41,10 +41,22 @@ class InstallPackageChangedReceiver : BroadcastReceiver(), KoinComponent {
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 withTimeoutOrNull(BROADCAST_TIMEOUT_MS.milliseconds) {
-                    // Refresh installed-app state before completing the market-owned install task.
-                    runCatching { packages.onPackageChanged(packageName, installed) }
-                    if (installed) runCatching { handler.onPackageChanged(packageName) }
+                    // Only publish installation after PackageManager can resolve the package.
+                    var confirmed = packages.onPackageChanged(packageName, installed)
+                    if (installed && !confirmed) {
+                        repeat(3) {
+                            if (!confirmed) {
+                                kotlinx.coroutines.delay(300)
+                                confirmed = packages.onPackageChanged(packageName, true)
+                            }
+                        }
+                    }
+                    if (installed && confirmed) handler.onPackageChanged(packageName, alreadyNotified = true)
                 }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // A bad package event must not crash the application process.
             } finally {
                 pendingResult.finish()
             }

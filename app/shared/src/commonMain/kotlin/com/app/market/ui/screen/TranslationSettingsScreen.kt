@@ -1,5 +1,11 @@
 package com.app.market.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,10 +33,14 @@ import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import com.app.market.ui.component.textFieldCapsuleMaterial
+import com.app.market.ui.component.backgroundAwareTextFieldColors
+import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -90,8 +100,12 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                     )
                 }
             }
-            if (provider == TranslationProvider.AI) {
-                item {
+            item(key = "ai-settings") {
+                AnimatedVisibility(
+                    visible = provider == TranslationProvider.AI,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+                ) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -105,7 +119,8 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                 },
                                 label = "接口地址",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
+                                colors = backgroundAwareTextFieldColors(),
                             )
                             TextField(
                                 value = apiKeyDraft,
@@ -115,7 +130,8 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                 },
                                 label = "API Key",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
+                                colors = backgroundAwareTextFieldColors(),
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -130,11 +146,14 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     },
                                     label = "模型 ID",
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
+                                    colors = backgroundAwareTextFieldColors(),
                                 )
                                 AppTextButton(
                                     text = if (busy) "拉取中" else "拉取模型",
                                     enabled = !busy,
+                                    glassCapsule = true,
+                                    glassCornerRadius = 50.dp,
                                     onClick = {
                                         busy = true
                                         testResult = ""
@@ -171,14 +190,17 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     scope.launch { translations.setAiPrompt(it) }
                                 },
                                 label = "翻译提示词",
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
+                                colors = backgroundAwareTextFieldColors(),
                             )
                             // 只有 AI 需要「测试连接」：URL/Key/模型都可能填错
                             AppTextButton(
-                                text = if (busy) "测试中…" else "测试连接",
-                                enabled = !busy,
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                onClick = {
+                                 text = if (busy) "测试中…" else "测试连接",
+                                 enabled = !busy,
+                                 colors = ButtonDefaults.textButtonColorsPrimary(),
+                                 glassCapsule = true,
+                                 glassCornerRadius = 50.dp,
+                                 onClick = {
                                     busy = true
                                     testResult = ""
                                     testFailed = false

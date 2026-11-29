@@ -24,8 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Popup
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.ui.component.ErrorDetails
 import com.app.market.resources.Res
 import com.app.market.resources.cancel_all
 import com.app.market.resources.cancel_all_message
@@ -50,6 +53,10 @@ import com.app.market.resources.cancel
 import com.app.market.resources.cancel_download_title
 import com.app.market.resources.confirm
 import com.app.market.resources.download
+import com.app.market.resources.download_section_active
+import com.app.market.resources.download_section_completed
+import com.app.market.resources.download_section_completed_clear
+import com.app.market.resources.download_section_completed_clear_confirm
 import com.app.market.resources.download_failed
 import com.app.market.resources.download_finished
 import com.app.market.resources.download_paused
@@ -63,10 +70,6 @@ import com.app.market.resources.pause_all
 import com.app.market.resources.start_all
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -77,33 +80,20 @@ import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.SourceTag
 import com.app.market.ui.component.rememberDownloadSourceBadge
-import com.app.market.ui.widget.DropdownWithStartMarginProvider
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.TabRow
 import com.app.market.resources.more_options
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import com.app.market.ui.component.formatSpeed
-import com.app.market.ui.component.AppGlassDropdownMenu
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
+import com.app.market.ui.component.AppIconDropdownMenu
 import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.component.AppIcon
-import com.app.market.ui.component.LsposedModuleIconMarker
 import com.app.market.ui.component.SelfAppIconMarker
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.ui.component.AppTextButton
@@ -122,6 +112,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.luminance
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
@@ -141,7 +132,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 
 @Composable
 fun DownloadingAppsScreen(
@@ -150,17 +141,28 @@ fun DownloadingAppsScreen(
     onBack: (() -> Unit)? = null,
     bottomPadding: Dp = 0.dp,
 ) {
+    val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
-    // 按下载顺序展示：进行中在前（下载 → 安装 → 等待确认），其后是排队、暂停、失败、已完成
-    val entries = remember(states) { states.values.sortedWith(DownloadOrder) }
+    // 直接用「来源+版本+包名」的 DownloadTaskKey 当 key，天然区分不同来源/版本，不另造字符串 ID
+    val entries = remember(states) {
+        states.toList().sortedWith { (_, a), (_, b) -> DownloadOrder.compare(a, b) }
+    }
     val installedVersions = remember { mutableStateOf(emptyMap<String, Long>()) }
     LaunchedEffect(entries) {
         if (entries.isNotEmpty()) {
-            installedVersions.value = viewModel.installedVersions(entries.map { it.packageName })
+            installedVersions.value = viewModel.installedVersions(entries.map { it.second.packageName })
         }
     }
     val downloadText = stringResource(Res.string.download)
+    // 分成两组：未完成（下载中/排队/暂停/失败/安装中）在上，已下载待安装在下。
+    val activeEntries = remember(entries) {
+        entries.filter { (_, st) -> st.phase != DownloadPhase.DOWNLOADED }
+    }
+    val completedEntries = remember(entries) {
+        entries.filter { (_, st) -> st.phase == DownloadPhase.DOWNLOADED }
+    }
     var bulkCancelConfirmVisible by remember { mutableStateOf(false) }
+    var clearCompletedConfirmVisible by remember { mutableStateOf(false) }
     val moreActions: @Composable RowScope.() -> Unit = {
         BulkActionsMenu(
             onResumeAll = viewModel::resumeAll,
@@ -194,6 +196,9 @@ fun DownloadingAppsScreen(
             } else {
                 val sourceBadge = rememberDownloadSourceBadge()
                 val sourceBranded = sourceBadge == DownloadSourceBadge.BRAND
+                val activeTitle = stringResource(Res.string.download_section_active)
+                val completedTitle = stringResource(Res.string.download_section_completed)
+                val activeEmpty = stringResource(Res.string.downloading_apps_empty)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -202,51 +207,113 @@ fun DownloadingAppsScreen(
                         .nestedScroll(nestedScroll),
                     contentPadding = PaddingValues(top = 12.dp, bottom = bottomPadding + PageVerticalPadding),
                 ) {
-                    itemsIndexed(entries, key = { _, state -> state.packageName }) { index, state ->
-                        CardSegmentContainer(
-                            isFirst = index == 0,
-                            isLast = index == entries.lastIndex,
-                            modifier = Modifier.animateItem(placementSpec = null),
-                            // 与更新卡片同一套品牌底：Google Play 四色淡渐变，其余来源单色品牌底
-                            containerBrush = if (sourceBranded) {
-                                run {
-                                    val base = CardDefaults.defaultColors().color
-                                    state.source?.let { appSourceBrandBrush(it, base) }
+                    // 每个分组内的行卡片独立成一组：首尾各自带圆角，中间的方角。
+                    fun LazyListScope.downloadGroup(
+                        groupKey: String,
+                        title: String,
+                        items: List<Pair<com.app.market.domain.model.download.DownloadTaskKey, DownloadState>>,
+                        emptyPlaceholder: String? = null,
+                        clearAction: (() -> Unit)? = null,
+                    ) {
+                        if (items.isEmpty() && emptyPlaceholder == null) return
+                        item(key = "${groupKey}-title") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SectionTitle(
+                                    text = title,
+                                    modifier = Modifier.weight(1f),
+                                    topPadding = 8.dp,
+                                )
+                                if (clearAction != null) {
+                                    AppTextButton(
+                                        text = stringResource(Res.string.download_section_completed_clear),
+                                        onClick = clearAction,
+                                    )
                                 }
-                            } else {
-                                null
-                            },
-                            containerColor = if (!sourceBranded) {
-                                CardDefaults.defaultColors().color
-                            } else {
-                                run {
-                                    val base = CardDefaults.defaultColors().color
-                                    val src = state.source
-                                    if (src != null && appSourceBrandBrush(src, base) == null) {
-                                        lerp(base, appSourceBrandColor(src), 0.22f)
-                                    } else {
-                                        null
+                            }
+                        }
+                        if (items.isEmpty()) {
+                            item(key = "${groupKey}-empty") {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = emptyPlaceholder.orEmpty(),
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                            return
+                        }
+                        // 每个分组只创建一个连续卡片容器；行内容直接放在容器内部，
+                        // 避免每行独立 drawBackdrop 后在长更新日志处露出圆角接缝。
+                        item(key = "${groupKey}-card") {
+                            val groupSource = items.firstOrNull()?.second?.source
+                            CardSegmentContainer(
+                                isFirst = true,
+                                isLast = true,
+                                modifier = Modifier.animateItem(placementSpec = null),
+                                containerBrush = if (sourceBranded) {
+                                    run {
+                                        val base = CardDefaults.defaultColors().color
+                                        groupSource?.let { appSourceBrandBrush(it, base) }
                                     }
-                                }
-                            },
-                        ) {
-                            DownloadingAppRow(
-                                state = state,
-                                actionText = downloadText,
-                                isUpdate = installedVersions.value[state.packageName]
-                                    ?.let { state.versionCode > it } == true,
-                                onOpenDetail = { onOpenDetail(state) },
-                                onResume = { viewModel.resume(state) },
-                                onInstallDownloaded = viewModel::installDownloaded,
-                                onCancel = viewModel::pause,
-                                sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
-                                    state.source?.let { appSourceLabel(it) }
                                 } else {
                                     null
                                 },
-                            )
+                                containerColor = if (!sourceBranded) {
+                                    CardDefaults.defaultColors().color
+                                } else {
+                                    run {
+                                        val base = CardDefaults.defaultColors().color
+                                        if (groupSource != null && appSourceBrandBrush(groupSource, base) == null) {
+                                            lerp(base, appSourceBrandColor(groupSource), 0.22f)
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                },
+                            ) {
+                                items.forEach { entry ->
+                                    key(entry.first) {
+                                    val state = entry.second
+                                    val icon = iconOverrides[state.packageName]
+                                    DownloadingAppRow(
+                                        state = if (icon != null) state.copy(icon = icon) else state,
+                                        actionText = downloadText,
+                                        isUpdate = installedVersions.value[state.packageName]
+                                            ?.let { state.versionCode > it } == true,
+                                        onOpenDetail = { onOpenDetail(state) },
+                                        onResume = { viewModel.resume(state) },
+                                        onInstallDownloaded = viewModel::installDownloaded,
+                                        onCancel = { _: String -> viewModel.pauseVersion(state.packageName, state.versionCode, state.source) },
+                                        sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
+                                            state.source?.let { appSourceLabel(it) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    downloadGroup(
+                        groupKey = "active",
+                        title = activeTitle,
+                        items = activeEntries,
+                        emptyPlaceholder = activeEmpty,
+                    )
+                    downloadGroup(
+                        groupKey = "completed",
+                        title = completedTitle,
+                        items = completedEntries,
+                    )
                 }
             }
         }
@@ -272,7 +339,7 @@ fun DownloadingAppsScreen(
             listContent(topPadding, backdropModifier, scrollBehavior.nestedScrollConnection)
         }
     }
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = bulkCancelConfirmVisible,
         title = stringResource(Res.string.cancel_all),
         onDismissRequest = { bulkCancelConfirmVisible = false },
@@ -301,27 +368,35 @@ fun DownloadingAppsScreen(
             }
         }
     } }
-}
-
-/** ⋮ 菜单定位：右缘与按钮右缘对齐、紧贴按钮下方弹出（去掉 miuix 默认的 12dp 偏移）。 */
-private val MoreMenuPositionProvider = object : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowBounds: IntRect,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-        popupMargin: IntRect,
-        alignment: PopupPositionProvider.Align,
-    ): IntOffset {
-        val x = (windowBounds.right - popupContentSize.width + popupMargin.left).coerceAtLeast(windowBounds.left)
-        val y = anchorBounds.bottom.coerceIn(
-            windowBounds.top,
-            (windowBounds.bottom - popupContentSize.height).coerceAtLeast(windowBounds.top),
-        )
-        return IntOffset(x, y)
-    }
-
-    override fun getMargins(): PaddingValues = PaddingValues(start = 12.dp)
+    PopupTheme { GlassAwareDialog(
+        show = clearCompletedConfirmVisible,
+        title = stringResource(Res.string.download_section_completed_clear),
+        onDismissRequest = { clearCompletedConfirmVisible = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = stringResource(Res.string.download_section_completed_clear_confirm),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                AppTextButton(
+                    modifier = Modifier.weight(1f),
+                    text = stringResource(Res.string.cancel),
+                    onClick = { clearCompletedConfirmVisible = false },
+                )
+                Spacer(Modifier.width(16.dp))
+                AppTextButton(
+                    modifier = Modifier.weight(1f),
+                    text = stringResource(Res.string.confirm),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        clearCompletedConfirmVisible = false
+                        viewModel.clearCompleted()
+                    },
+                )
+            }
+        }
+    } }
 }
 
 /** 标题栏 ⋮：批量操作菜单，用 miuix 自带的下拉定位（弹在按钮正下方）。 */
@@ -332,28 +407,32 @@ private fun BulkActionsMenu(
     onCancelAll: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val menuAnchor = rememberGlassPopupAnchor()
+    val menuIcon: @Composable () -> Unit = {
+        Icon(
+            imageVector = MiuixIcons.More,
+            contentDescription = stringResource(Res.string.more_options),
+            tint = MiuixTheme.colorScheme.onSecondaryVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
     Box {
         IconButton(
             onClick = { showMenu = true },
-            modifier = Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
+            modifier = Modifier.glassPopupAnchor(menuAnchor, cornerRadius = 16.dp, floating = true),
             backgroundColor = Color.Transparent,
             cornerRadius = 100.dp,
             minHeight = 32.dp,
             minWidth = 32.dp,
         ) {
-            Icon(
-                imageVector = MiuixIcons.More,
-                contentDescription = stringResource(Res.string.more_options),
-                tint = MiuixTheme.colorScheme.onSecondaryVariant,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(Modifier.glassPopupAnchorContent(menuAnchor)) { menuIcon() }
         }
-        // 统一走通用玻璃菜单壳（与其他菜单同一套代码，退场动画一致）
-        AppGlassDropdownMenu(
-            expanded = showMenu,
+        // 统一走图标形变菜单壳（与详情页、InstallerX 记录页动画一致）
+        AppIconDropdownMenu(
+            show = showMenu,
             onDismissRequest = { showMenu = false },
-            anchorBounds = rowBounds,
+            anchor = menuAnchor,
+            anchorContent = menuIcon,
             items = listOf(
                 stringResource(Res.string.start_all) to onResumeAll,
                 stringResource(Res.string.pause_all) to onPauseAll,
@@ -458,17 +537,8 @@ private fun DownloadingAppRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     AppIcon(
-                        // 自更新任务没有网络图标（icon 为空），统一用内置 AppMarket 启动图标；
-                        // LSPosed 模块统一内置图标：仓库里那个字段是作者头像 / README 首图。
-                        // 更新任务里来源有时记录的不是 LSPOSED，所以再看一眼图标是不是 GitHub
-                        // 头像/附件图 —— 是的话同样换成本地图标。
-                        url = when {
-                            state.appId == SELF_UPDATE_APP_ID || state.icon.isBlank() -> SelfAppIconMarker
-                            state.source == AppSource.LSPOSED ||
-                                (state.installedVersionName.isNotBlank() && looksLikeLsposedRepoImage(state.icon)) ->
-                                LsposedModuleIconMarker
-                            else -> state.icon
-                        },
+                        // Prefer the installed icon supplied by the ViewModel; otherwise keep the task icon.
+                        url = if (state.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker else state.icon,
                         contentDescription = appDisplayName(state.displayName, state.source),
                         size = 48.dp,
                     )
@@ -539,6 +609,9 @@ private fun DownloadingAppRow(
                     minHeight = 34.dp,
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 )
+            }
+            if (state.phase == DownloadPhase.FAILED && state.errorMessage.isNotBlank()) {
+                ErrorDetails(raw = state.errorMessage)
             }
             if (state.changeLog.isNotBlank()) {
                 var expanded by remember { mutableStateOf(false) }
@@ -615,14 +688,10 @@ private fun statusText(state: DownloadState): String = when (state.phase) {
         stringResource(Res.string.download_finished)
     }
 
-    DownloadPhase.FAILED -> state.errorMessage.ifBlank { stringResource(Res.string.download_failed) }
+    DownloadPhase.FAILED -> stringResource(Res.string.download_failed)
 }
 
 /** 下载顺序：进行中的排前面，已结束的沉底；同相位按提交顺序（列表即插入顺序）保持稳定。 */
 private val DownloadOrder = compareBy<DownloadState> { PhaseRank[it.phase] ?: Int.MAX_VALUE }
 
-/** LSPosed 模块从仓库拿到的“图标”往往是 GitHub 头像或 README 里的附件图。 */
-private fun looksLikeLsposedRepoImage(url: String): Boolean =
-    url.contains("avatars.githubusercontent.com") ||
-        url.contains("raw.githubusercontent.com") ||
-        url.contains("/user-attachments/")
+// Repository images are used only when an installed icon is unavailable.

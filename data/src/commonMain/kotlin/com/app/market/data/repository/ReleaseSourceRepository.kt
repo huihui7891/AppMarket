@@ -51,8 +51,12 @@ internal class ReleaseSourceRepository(
         val (hits, hasMore) = kotlinx.coroutines.withTimeoutOrNull(30_000) { api.komiPage(option, page) }
             ?: throw MarketException("Komi 列表加载超时，请检查网络后重试")
         mutex.withLock { hits.forEach { rankingHits[it.ref.link] = it } }
-        val items = hits.map { hit ->
-            MarketAppInfo(
+        // Preserve ranking order and fallback cards when a repository cannot be resolved.
+        val results = parallel(hits) { hit ->
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { resolve(hit.ref, hit = hit) }
+        }
+        val items = hits.mapIndexed { index, hit ->
+            results[index].getOrNull()?.detail?.app ?: MarketAppInfo(
                 appId = fdroidStableId(hit.ref.link),
                 packageName = "github-repo:${hit.ref.path}",
                 displayName = hit.ref.path.substringAfterLast('/'),

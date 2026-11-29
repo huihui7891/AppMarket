@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 
 private val PRESET_COLORS = listOf(
     0xFF5B7CFF, 0xFF32ADE6, 0xFF00C8BE, 0xFF34C759, 0xFF7ED321, 0xFFF7B500,
@@ -77,7 +77,7 @@ fun ColorPickerDialog(
     var value by remember(show) { mutableFloatStateOf(initialHsv[2]) }
     val currentColor = hsvToColor(hue, saturation, value)
 
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = show,
         title = title,
         onDismissRequest = onDismissRequest,

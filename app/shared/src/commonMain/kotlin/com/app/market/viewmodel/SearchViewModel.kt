@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** 每个来源独立翻页，各自的结尾位置可能不同。 */
@@ -52,7 +51,11 @@ data class SearchUiState(
     val loadingMore: Boolean = false,
     /** Bumps on every completed search; used to invalidate an in-flight page load and reset scroll. */
     val searchEpoch: Int = 0,
-    val sources: Set<AppSource> = AppSource.Default,
+    val sources: Set<AppSource> = AppSource.SearchSourceOptions.toSet(),
+    /** 设置页持久化的搜索来源集合（快捷切换「全部/聚合」指向它，不被临时单源覆盖）。 */
+    val configuredSources: Set<AppSource> = AppSource.SearchSourceOptions.toSet(),
+    /** 当前是否为快捷切换的临时单源（非设置集合）。 */
+    val temporarySource: Boolean = false,
 ) {
     val hasMore: Boolean get() = paging.values.any { it.hasMore }
 }
@@ -79,6 +82,8 @@ class SearchViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
+    // Event snapshots protect in-flight list resolution from committing an older package scan.
+    private val installedChanges = MutableStateFlow<Map<String, com.app.market.domain.model.installed.PackageChange>>(emptyMap())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
@@ -98,7 +103,8 @@ class SearchViewModel(
 
     private fun enrichLsposedIcons(results: List<SearchResultItem>) {
         val pending = results.filter {
-            it.app.source == AppSource.LSPOSED && it.app.packageName !in iconOverrides.value
+            it.app.source == AppSource.LSPOSED && it.app.installedVersionCode <= 0L &&
+                it.app.packageName !in iconOverrides.value
         }
         if (pending.isEmpty()) return
         viewModelScope.launch {
@@ -119,32 +125,44 @@ class SearchViewModel(
         viewModelScope.launch { reloadHistory() }
         viewModelScope.launch {
             updatePrefs.searchSources.collect { sources ->
+                val changed = _uiState.value.configuredSources != sources
+                // 持久设置始终单独记录；临时单源切换不写回这里
+                _uiState.update { it.copy(configuredSources = sources) }
                 if (sourceOverride != null) return@collect
-                val changed = _uiState.value.sources != sources
-                _uiState.update { it.copy(sources = sources) }
+                _uiState.update { it.copy(sources = sources, temporarySource = false) }
                 // 源变了旧结果就不作数，按当前关键词重搜
                 if (changed) rerunActiveSearch()
             }
         }
         viewModelScope.launch {
+            var previous = updatePrefs.searchPreferHigherVersion.value to updatePrefs.searchShowMultipleSources.value
+            kotlinx.coroutines.flow.combine(updatePrefs.searchPreferHigherVersion, updatePrefs.searchShowMultipleSources) { version, multiple -> version to multiple }
+                .collect { current ->
+                    if (current != previous) {
+                        previous = current
+                        rerunActiveSearch()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            var activePriority = updatePrefs.searchSourcePriority.value
+            updatePrefs.searchSourcePriority.collect { next ->
+                if (next == activePriority) return@collect
+                activePriority = next
+                // 优先级变了，同包名可能该显示另一来源的条目：按当前词重排（不记历史、保留结果由 executeSearch 处理）
+                rerunActiveSearch()
+            }
+        }
+        viewModelScope.launch {
             packages.changes.collect { change ->
+                installedChanges.update { it + (change.packageName to change) }
                 applyInstalledState(
                     change.packageName,
                     change.installedVersionCode ?: 0L,
                     change.installedVersionName,
                 )
-                // 包变化广播里的版本号取自本地缓存快照，刚装完那一刻可能还是 0 或旧值；
-                // 再直查一次 PackageManager 纠正，避免「装完了按钮还写着安装」。
-                viewModelScope.launch {
-                    val fresh = runCatching { packages.freshInstalledVersionCode(change.packageName) }
-                        .getOrNull() ?: 0L
-                    if (fresh != (change.installedVersionCode ?: 0L)) {
-                        val name = runCatching { packages.installedVersionName(change.packageName) }
-                            .getOrNull()
-                            ?: change.installedVersionName
-                        applyInstalledState(change.packageName, fresh, name)
-                    }
-                }
+                // PackageChangeHandler has already read PackageManager and updated the cache.
+                // A detached second query can finish after a newer event and overwrite it.
             }
         }
     }
@@ -194,28 +212,25 @@ class SearchViewModel(
     }
 
     fun selectHistory(keyword: String?) = _uiState.update { it.copy(selectedHistory = keyword) }
-    /** 多选搜索来源：点一下切换勾选，立即按新来源集重搜。 */
-    fun toggleSearchSource(source: AppSource) {
-        val current = _uiState.value.sources
-        val next = if (source in current) {
-            if (current.size == 1) current else current - source
+    /**
+     * 搜索页快捷切换：单选，但**不写回持久设置**。
+     * [source] 为 null 表示恢复「设置里的来源集合」（全部/聚合）。
+     */
+    fun selectQuickSource(source: AppSource?) {
+        val configured = _uiState.value.configuredSources
+        if (source != null) {
+            sourceOverride = setOf(source)
+            _uiState.update { it.copy(sources = setOf(source), temporarySource = true) }
         } else {
-            current + source
+            if (configured.isEmpty()) return
+            sourceOverride = null
+            _uiState.update { it.copy(sources = configured, temporarySource = false) }
         }
-        if (next == current) return
-        setSearchSources(next)
-    }
-    fun setSearchSources(sources: Set<AppSource>) {
-        if (sources.isEmpty()) return
-        viewModelScope.launch {
-            updatePrefs.setSearchSources(sources)
-            // 切换来源后清掉上一次的错误/空结果，并用当前关键词立即重搜，
-            // 否则上一个来源的超时提示会一直挂着不刷新
-            _uiState.update {
-                it.copy(sources = sources, errorMessage = "", showNoResults = false)
-            }
-            if (_uiState.value.keyword.isNotBlank()) runSearch()
-        }
+        _uiState.update { it.copy(errorMessage = "", showNoResults = false) }
+        // 不能走 runSearch()：它在 loading 时直接 return，会导致"加载中切来源"被吞掉。
+        // 直接 executeSearch 取消在途搜索并按当前关键词重搜（不记历史、不保留旧来源结果）。
+        val keyword = _uiState.value.keyword.trim()
+        if (keyword.isNotBlank()) executeSearch(keyword, recordHistory = false, keepResults = false)
     }
 
     fun searchWith(keyword: String, sourcesOverride: Set<AppSource>? = null) {
@@ -269,7 +284,7 @@ class SearchViewModel(
             }
             if (fetched.isNotEmpty()) {
                 val restored = toItems(mergeApps(emptyList(), orderedApps(fetched, keyword)), emptyList())
-                _uiState.update { it.copy(loading = false, results = restored, activeKeyword = keyword, paging = pagingOf(fetched, targetSources.associateWith { 0 })) }
+                _uiState.update { it.copy(loading = false, results = withLatestInstalled(restored), activeKeyword = keyword, paging = pagingOf(fetched, targetSources.associateWith { 0 })) }
             }
             // 各来源独立刷新；失败时保留该来源的旧数据。
             val gate = Mutex()
@@ -291,13 +306,15 @@ class SearchViewModel(
                                     mergeApps(emptyList(), orderedApps(snapshot, keyword)),
                                     emptyList(),
                                 )
-                                _uiState.update {
+                                // 某来源先返回空不代表全局无结果：空流不提交，继续显示加载态，
+                                // 等所有来源跑完统一判定，避免 Google 还在飞就误报「没有结果」。
+                                if (streamed.isNotEmpty()) _uiState.update {
                                     it.copy(
                                         loading = false,
-                                        results = streamed,
+                                        results = withLatestInstalled(streamed),
                                         activeKeyword = keyword,
                                         paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
-                                        showNoResults = streamed.isEmpty(),
+                                        showNoResults = false,
                                     )
                                 }
                             }
@@ -321,13 +338,14 @@ class SearchViewModel(
                         }
                         if (snapshot.values.none { it.isSuccess }) return@launch
                         val streamed = toItems(mergeApps(emptyList(), orderedApps(snapshot, keyword)), emptyList())
-                        _uiState.update {
+                        // 同上：空流不提交，等所有来源跑完统一判定，别让快源空结果误报「没有结果」。
+                        if (streamed.isNotEmpty()) _uiState.update {
                             it.copy(
                                 loading = false,
-                                results = streamed,
+                                results = withLatestInstalled(streamed),
                                 activeKeyword = keyword,
                                 paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
-                                showNoResults = streamed.isEmpty(),
+                                showNoResults = false,
                             )
                         }
                     }
@@ -365,7 +383,7 @@ class SearchViewModel(
                 _uiState.update {
                     it.copy(
                         loading = false,
-                        results = items,
+                        results = withLatestInstalled(items),
                         activeKeyword = keyword,
                         paging = pagingNow,
                     )
@@ -374,7 +392,7 @@ class SearchViewModel(
             _uiState.update {
                 it.copy(
                     loading = false,
-                    results = items,
+                    results = withLatestInstalled(items),
                     activeKeyword = keyword,
                     paging = pagingNow,
                     showNoResults = items.isEmpty(),
@@ -424,7 +442,7 @@ class SearchViewModel(
                 val committedPaging = paging
                 _uiState.update { state ->
                     if (state.activeKeyword != baseKeyword || state.searchEpoch != baseEpoch) state
-                    else state.copy(results = resolved, paging = committedPaging)
+                    else state.copy(results = withLatestInstalled(resolved), paging = committedPaging)
                 }
             }
             val addedAny = addedCount > 0
@@ -475,8 +493,9 @@ class SearchViewModel(
         fetched: Map<AppSource, Result<SearchPage>>,
         keyword: String,
     ): List<MarketAppInfo> =
+        // 按搜索来源优先级展平：高优先级来源的条目在前面（去重时同包名也由 mergeApps 取高优先级来源）
         rankByKeyword(
-            AppSource.entries.flatMap { fetched[it]?.getOrNull()?.items.orEmpty() },
+            fetched.keys.sortedBy(::searchSourceRank).flatMap { fetched[it]?.getOrNull()?.items.orEmpty() },
             keyword,
             exact = updatePrefs.exactSearch.value,
         )
@@ -543,6 +562,16 @@ class SearchViewModel(
             .map { it.first }
     }
 
+    private fun withLatestInstalled(items: List<SearchResultItem>): List<SearchResultItem> {
+        val changes = installedChanges.value
+        return items.map { item ->
+            val change = changes[item.app.packageName] ?: return@map item
+            val code = change.installedVersionCode ?: 0L
+            val app = item.app.copy(installedVersionCode = code, installedVersionName = change.installedVersionName)
+            item.copy(app = app, actionKind = searchActionKind(app, code))
+        }
+    }
+
     /** 把某个包的最新「已安装版本」写回搜索结果，并重算按钮动作（安装/更新/打开）。 */
     private fun applyInstalledState(
         packageName: String,
@@ -580,15 +609,44 @@ class SearchViewModel(
     private fun firstError(fetched: Map<AppSource, Result<SearchPage>>): Throwable? =
         fetched.values.firstNotNullOfOrNull { it.exceptionOrNull() }
 
-    /** 同包名保留高版本；位置由先入者定，避免翻页补进来的条目把列表重排。 */
+    /**
+     * 同包名只保留一个：优先取「搜索来源优先级」更高的来源，同优先级再比版本号；
+     * 位置由先入者定，避免翻页补进来的条目把列表重排。
+     */
     private fun mergeApps(existing: List<MarketAppInfo>, incoming: List<MarketAppInfo>): List<MarketAppInfo> {
-        val byPackage = LinkedHashMap<String, MarketAppInfo>(existing.size + incoming.size)
-        existing.forEach { byPackage[it.packageName] = it }
-        incoming.forEach { app ->
-            val current = byPackage[app.packageName]
-            if (current == null || app.versionCode > current.versionCode) byPackage[app.packageName] = app
+        fun better(candidate: MarketAppInfo, current: MarketAppInfo): Boolean {
+            if (updatePrefs.searchPreferHigherVersion.value && candidate.versionCode > 0 && current.versionCode > 0 && candidate.versionCode != current.versionCode) {
+                return candidate.versionCode > current.versionCode
+            }
+            val byRank = searchSourceRank(candidate.source).compareTo(searchSourceRank(current.source))
+            if (byRank != 0) return byRank < 0
+            return candidate.versionCode > current.versionCode
         }
-        return byPackage.values.toList()
+        fun key(app: MarketAppInfo): Pair<String, AppSource?> =
+            app.packageName to if (updatePrefs.searchShowMultipleSources.value) app.source else null
+        val byPackage = LinkedHashMap<Pair<String, AppSource?>, MarketAppInfo>(existing.size + incoming.size)
+        existing.forEach { byPackage[key(it)] = it }
+        incoming.forEach { app ->
+            val appKey = key(app)
+            val current = byPackage[appKey]
+            if (current == null || better(app, current)) byPackage[appKey] = app
+        }
+        val merged = byPackage.values.toList()
+        if (!updatePrefs.searchShowMultipleSources.value || !updatePrefs.searchPreferHigherVersion.value) return merged
+        val orderedByPackage = merged.groupBy { it.packageName }.mapValues { (_, apps) ->
+            apps.sortedWith(compareByDescending<MarketAppInfo> { it.versionCode.coerceAtLeast(0L) }
+                .thenBy { searchSourceRank(it.source) }).iterator()
+        }
+        return merged.map { orderedByPackage.getValue(it.packageName).next() }
+    }
+
+    /** 来源在「搜索来源优先级」里的名次：越小越靠前；不在自定义优先级里的排在后面。 */
+    private fun searchSourceRank(source: AppSource): Int {
+        val priority = updatePrefs.searchSourcePriority.value
+        val index = priority.indexOf(source)
+        if (index >= 0) return index
+        val default = AppSource.SearchSourceOptions.indexOf(source)
+        return priority.size + if (default >= 0) default else AppSource.SearchSourceOptions.size
     }
 
     /** Resolves each app's install/update/open action off-main (cached PackageManager lookup). */
@@ -597,28 +655,23 @@ class SearchViewModel(
         existing: List<SearchResultItem>,
     ): List<SearchResultItem> {
         if (apps.isEmpty()) return emptyList()
-        val known = existing.associateBy { it.app.packageName }
-        // 只对新增或被替换的条目重查安装状态，翻页不整表重算
-        val changed = apps.filter { known[it.packageName]?.app != it }
-        if (changed.isEmpty()) return apps.mapNotNull { known[it.packageName] }
+        val known = existing.associateBy { it.app.packageName to it.app.source }
+        // 按包名和来源区分，避免同应用不同来源的结果互相覆盖
+        val changed = apps.filter { known[it.packageName to it.source]?.app != it }
+        if (changed.isEmpty()) return apps.mapNotNull { known[it.packageName to it.source] }
         val installed = packages.installedVersionCodes(changed.map { it.packageName })
         val resolved = changed.associate { app ->
             val cachedVersionCode = installed[app.packageName] ?: 0L
-            // A stale package-list cache can make a system app that was just upgraded look older
-            // than the store result. Verify only would-be updates with a direct PackageManager
-            // lookup before exposing the update action.
             val installedVersionCode = if (cachedVersionCode in 1 until app.versionCode) {
                 packages.freshInstalledVersionCode(app.packageName) ?: cachedVersionCode
-            } else {
-                cachedVersionCode
-            }
+            } else cachedVersionCode
             val resolvedApp = app.copy(installedVersionCode = installedVersionCode)
-            app.packageName to SearchResultItem(
+            (app.packageName to app.source) to SearchResultItem(
                 resolvedApp,
                 searchActionKind(resolvedApp, installedVersionCode),
             )
         }
-        return apps.mapNotNull { resolved[it.packageName] ?: known[it.packageName] }
+        return apps.mapNotNull { resolved[it.packageName to it.source] ?: known[it.packageName to it.source] }
     }
 
     private fun searchActionKind(app: MarketAppInfo, installedVersionCode: Long): AppActionKind =

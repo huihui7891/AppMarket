@@ -16,6 +16,8 @@ fun Project.getGitVersionCode(): Int =
  */
 fun Project.resolveVersionCode(): Int {
     val baseline = ProjectConfig.VERSION_CODE
+    // Alpha APKs keep the source versionCode, regardless of the Git commit count.
+    if (providers.gradleProperty("appMarketAlphaBuild").orNull.toBoolean()) return baseline
     val gitCode = getGitVersionCode()
     if (gitCode == GitVersionCodeFallback || gitCode < baseline) return baseline
     if (gitCode > baseline && !isCiBuild()) {

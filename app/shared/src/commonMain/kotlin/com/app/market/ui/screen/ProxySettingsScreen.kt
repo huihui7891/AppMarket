@@ -1,9 +1,11 @@
 package com.app.market.ui.screen
 
+import com.app.market.ui.component.backgroundAwareTextFieldColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +63,7 @@ import com.app.market.domain.repository.ClashState
 import com.app.market.domain.repository.ProxyMode
 import com.app.market.domain.repository.ProxySettingsRepository
 import com.app.market.resources.Res
+import com.app.market.resources.proxy_clash_starting
 import com.app.market.resources.proxy_clash_core
 import com.app.market.resources.proxy_clash_core_summary
 import com.app.market.resources.proxy_clash_nodes_empty
@@ -86,12 +88,15 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
+import com.app.market.ui.component.textFieldCapsuleMaterial
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import com.app.market.ui.component.AppSwitch
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import com.app.market.ui.component.AppSpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -101,7 +106,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 代理设置二级页。
  *
  * 总开关（= 连上远端节点）→ 订阅 / 测速 / 节点 → 生效模式 + 可折叠来源。
- * 流量直接走 AnyTLS 隧道：没有本地端口，也不跑内核进程。
+ * 通过内置 mihomo 本地混合端口代理 App 选中的来源。
  */
 @Composable
 fun ProxySettingsScreen(onBack: () -> Unit) {
@@ -110,6 +115,9 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     val whitelist by repository.whitelist.collectAsStateWithLifecycle()
     val blacklist by repository.blacklist.collectAsStateWithLifecycle()
     val subscriptionUrl by repository.subscriptionUrl.collectAsStateWithLifecycle()
+    val savedPort by repository.mixedPort.collectAsStateWithLifecycle()
+    val randomPort by repository.randomPort.collectAsStateWithLifecycle()
+    var portInput by remember(savedPort) { mutableStateOf(savedPort) }
 
     val clash = koinInject<ClashCoreController>()
     val clashState by clash.state.collectAsStateWithLifecycle()
@@ -145,16 +153,33 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     val availableSources = AppSource.orderLikeUpdateSources(AppSource.entries)
     val orderedSources = availableSources.sortedByDescending { it in activeSources }
 
-    /** 起内核并把系统代理指向它（端口由内核决定，可能随机）。 */
+    /** 启动应用专用的本地混合端口，不修改系统代理。 */
     suspend fun startCore() {
         switchError = ""
         busy = true
         try {
+            val requestedPort = if (randomPort) 0 else {
+                portInput.toIntOrNull()?.takeIf { it in 1024..65535 }
+                    ?: throw IllegalArgumentException("端口必须在 1024 到 65535 之间")
+            }
+            repository.setEnabled(false)
+            clash.setMixedPort(requestedPort)
             clash.start(subscriptionInput.ifBlank { subscriptionUrl })
-            repository.setEnabled(true)
+            val actualPort = clash.mixedPort.value
+            check(actualPort in 1..65535) { "内核端口无效" }
+            repository.setMixedPort(actualPort.toString())
+            repository.setType("http")
+            repository.setHost("127.0.0.1")
+            repository.setPort(actualPort.toString())
             val saved = repository.selectedNode.value
             if (saved.isNotBlank() && clash.nodes.value.contains(saved)) clash.selectNode(saved)
+            repository.setBackend(com.app.market.domain.repository.ProxyBackend.SUBSCRIPTION)
+            repository.setEnabled(true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
+            runCatching { clash.stop() }
+            runCatching { repository.setEnabled(false) }
             switchError = e.message ?: e.toString()
         } finally {
             busy = false
@@ -193,13 +218,14 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     SwitchPreference(
                         title = stringResource(Res.string.proxy_enable),
-                        summary = if (running) {
-                            "已连接 · " + currentNode
-                        } else {
-                            stringResource(Res.string.proxy_enable_summary)
+                        summary = when {
+                            running -> "已连接 · " + currentNode
+                            clashState == ClashState.STARTING -> stringResource(Res.string.proxy_clash_starting)
+                            else -> stringResource(Res.string.proxy_enable_summary)
                         },
                         checked = running,
                         enabled = !busy && clashState != ClashState.STARTING,
+                        keepColorsWhenDisabled = true,
                         onCheckedChange = { on ->
                             scope.launch { if (on) startCore() else stopCore() }
                         },
@@ -240,15 +266,37 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                         summary = stringResource(Res.string.proxy_clash_core_summary),
                     )
                     TextField(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).textFieldCapsuleMaterial(),
                         value = subscriptionInput,
                         label = stringResource(Res.string.proxy_subscription_url),
                         singleLine = true,
                         onValueChange = {
-                            subscriptionInput = it.trim()
+                            subscriptionInput = it
                             scope.launch { repository.setSubscriptionUrl(subscriptionInput) }
                         },
+                        colors = backgroundAwareTextFieldColors(),
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextField(
+                            modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
+                            value = portInput,
+                            label = stringResource(Res.string.proxy_mixed_port),
+                            singleLine = true,
+                            readOnly = randomPort || running || busy,
+                            onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
+                            colors = backgroundAwareTextFieldColors(),
+                        )
+                        Text("随机端口", modifier = Modifier.padding(start = 12.dp, end = 6.dp))
+                        AppSwitch(
+                            checked = randomPort,
+                            enabled = !running && !busy,
+                            keepColorsWhenDisabled = true,
+                            onCheckedChange = { value -> scope.launch { repository.setRandomPort(value) } },
+                        )
+                    }
                     if (running && clashNodes.isNotEmpty()) {
                         // 测速：布局与同页其它行一致（左对齐），进度文本平滑撑开
                         BasicComponent(
@@ -270,7 +318,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
                             AnimatedVisibility(
-                                visible = delays.isNotEmpty(),
+                                visible = delays.isNotEmpty() || timeouts.isNotEmpty(),
                                 enter = expandVertically(
                                     animationSpec = tween(240, easing = FastOutSlowInEasing),
                                 ) + fadeIn(animationSpec = tween(180)),
@@ -279,7 +327,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                                 ) + fadeOut(animationSpec = tween(120)),
                             ) {
                                 Text(
-                                    text = delaySummary(delays, clashNodes.size),
+                                    text = if (delays.isEmpty()) "测速失败 ${timeouts.size}/${clashNodes.size}" else delaySummary(delays, clashNodes.size),
                                     fontSize = MiuixTheme.textStyles.body2.fontSize,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -295,7 +343,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             val ms = delays[name]
                             when {
                                 ms != null -> "${nodeLabelBudget(name, 9.0)} · ${ms}ms"
-                                name in timeouts -> "${nodeLabelBudget(name, 10.0)} · 超时"
+                                name in timeouts -> "${nodeLabelBudget(name, 10.0)} · 失败"
                                 else -> name
                             }
                         }
@@ -325,12 +373,9 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                     // 失败原因只显示短摘要，不把内核整段日志糊到界面上
                     val errorText = switchError.ifBlank { if (clashState == ClashState.FAILED) clashError else "" }
                     if (errorText.isNotBlank()) {
-                        Text(
-                            text = errorText.lineSequence().firstOrNull().orEmpty().take(120),
-                            style = MiuixTheme.textStyles.footnote1,
+                        com.app.market.ui.component.ErrorDetails(
+                            raw = errorText,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
                         )
                     }

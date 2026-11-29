@@ -62,10 +62,12 @@ internal class UpdatePreferencesRepositoryImpl(
     override val filterQuickGames: StateFlow<Boolean> = _filterQuickGames.asStateFlow()
     private val _filterReservationApps = MutableStateFlow(false)
     override val filterReservationApps: StateFlow<Boolean> = _filterReservationApps.asStateFlow()
-    private val _detectClipboardLinks = MutableStateFlow(UpdatePreferenceKeys.DetectClipboardLinks.default)
-    override val detectClipboardLinks: StateFlow<Boolean> = _detectClipboardLinks.asStateFlow()
     private val _exactSearch = MutableStateFlow(UpdatePreferenceKeys.ExactSearch.default)
     override val exactSearch: StateFlow<Boolean> = _exactSearch.asStateFlow()
+    private val _searchPreferHigherVersion = MutableStateFlow(false)
+    override val searchPreferHigherVersion: StateFlow<Boolean> = _searchPreferHigherVersion.asStateFlow()
+    private val _searchShowMultipleSources = MutableStateFlow(false)
+    override val searchShowMultipleSources: StateFlow<Boolean> = _searchShowMultipleSources.asStateFlow()
     private val _includePrereleaseUpdates =
         MutableStateFlow(UpdatePreferenceKeys.IncludePrereleaseUpdates.default)
     override val includePrereleaseUpdates: StateFlow<Boolean> = _includePrereleaseUpdates.asStateFlow()
@@ -91,8 +93,10 @@ internal class UpdatePreferencesRepositoryImpl(
 
     private val _homePage = MutableStateFlow(HomePage.TODAY)
     override val homePage: StateFlow<HomePage> = _homePage.asStateFlow()
-    private val _searchSources = MutableStateFlow(AppSource.Default)
+    private val _searchSources = MutableStateFlow(AppSource.SearchSourceOptions.toSet())
     override val searchSources: StateFlow<Set<AppSource>> = _searchSources.asStateFlow()
+    private val _searchSourcePriority = MutableStateFlow(emptyList<AppSource>())
+    override val searchSourcePriority: StateFlow<List<AppSource>> = _searchSourcePriority.asStateFlow()
     private val _todaySource = MutableStateFlow(AppSource.DefaultTodaySource)
     override val todaySource: StateFlow<AppSource> = _todaySource.asStateFlow()
     private val _commentSource = MutableStateFlow(AppSource.DefaultCommentSource)
@@ -130,11 +134,14 @@ internal class UpdatePreferencesRepositoryImpl(
                 "filterReservationApps",
                 preferences.observe(UpdatePreferenceKeys.FilterReservationApps)
             ) { _filterReservationApps.value = it },
-            observe("detectClipboardLinks", preferences.observe(UpdatePreferenceKeys.DetectClipboardLinks)) {
-                _detectClipboardLinks.value = it
-            },
             observe("exactSearch", preferences.observe(UpdatePreferenceKeys.ExactSearch)) {
                 _exactSearch.value = it
+            },
+            observe("searchPreferHigherVersion", preferences.observe(UpdatePreferenceKeys.SearchPreferHigherVersion)) {
+                _searchPreferHigherVersion.value = it
+            },
+            observe("searchShowMultipleSources", preferences.observe(UpdatePreferenceKeys.SearchShowMultipleSources)) {
+                _searchShowMultipleSources.value = it
             },
             observe(
                 "includePrereleaseUpdates",
@@ -182,10 +189,20 @@ internal class UpdatePreferencesRepositoryImpl(
                 com.app.market.data.remote.google.GoogleDeviceUserOverrides = parsed
             },
             observe("homePage", preferences.observe(UpdatePreferenceKeys.HomePage)) { _homePage.value = HomePage.fromToken(it) },
-            observe("searchSources", preferences.observe(UpdatePreferenceKeys.SearchSources)) {
-                _searchSources.value = AppSource.parse(it)
+            observe("searchSources", preferences.observe(UpdatePreferenceKeys.SearchSources)) { raw ->
+                val selected = raw?.split(',')
+                    ?.mapNotNull { token -> AppSource.fromToken(token.trim()) }
+                    ?.filter { it in AppSource.SearchSourceOptions }
+                    ?.toSet().orEmpty()
+                _searchSources.value = selected.ifEmpty { AppSource.SearchSourceOptions.toSet() }
             },
-            observe("todaySource", preferences.observe(UpdatePreferenceKeys.TodaySource)) {
+            observe("searchSourcePriority", preferences.observe(UpdatePreferenceKeys.SearchSourcePriority)) {
+                // 有序列表：按逗号顺序逐 token 解析，不能用返回 Set 的 AppSource.parse
+                _searchSourcePriority.value = it?.split(',')
+                    ?.mapNotNull { token -> AppSource.fromToken(token.trim()) }
+                    ?: emptyList()
+            },
+             observe("todaySource", preferences.observe(UpdatePreferenceKeys.TodaySource)) {
                 _todaySource.value = AppSource.fromToken(it).todayOrDefault()
             },
             observe("commentSource", preferences.observe(UpdatePreferenceKeys.CommentSource)) {
@@ -328,11 +345,13 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setFilterReservationApps(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.FilterReservationApps, value)
 
-    override suspend fun setDetectClipboardLinks(value: Boolean) =
-        preferences.put(UpdatePreferenceKeys.DetectClipboardLinks, value)
 
     override suspend fun setExactSearch(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.ExactSearch, value)
+    override suspend fun setSearchPreferHigherVersion(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.SearchPreferHigherVersion, value)
+    override suspend fun setSearchShowMultipleSources(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.SearchShowMultipleSources, value)
     override suspend fun setIncludePrereleaseUpdates(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.IncludePrereleaseUpdates, value)
 
@@ -345,11 +364,7 @@ internal class UpdatePreferencesRepositoryImpl(
     override suspend fun setAutoDeletePackage(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.AutoDeletePackage, value)
 
-    override suspend fun lastClipboardLink(): String =
-        preferences.read(UpdatePreferenceKeys.LastClipboardLink).orEmpty()
 
-    override suspend fun setLastClipboardLink(value: String) =
-        preferences.put(UpdatePreferenceKeys.LastClipboardLink, value)
 
     override suspend fun setGoogleDeviceOverride(key: String, value: String) {
         val next = _googleDeviceOverrides.value + (key to value)
@@ -418,7 +433,11 @@ internal class UpdatePreferencesRepositoryImpl(
         preferences.put(UpdatePreferenceKeys.HomePage, value.token)
 
     override suspend fun setSearchSources(value: Set<AppSource>) =
-        preferences.put(UpdatePreferenceKeys.SearchSources, AppSource.serialize(value.ifEmpty { AppSource.Default }))
+        preferences.put(UpdatePreferenceKeys.SearchSources, AppSource.serialize(value.ifEmpty { AppSource.SearchSourceOptions.toSet() }))
+
+    override suspend fun setSearchSourcePriority(value: List<AppSource>) =
+        // 保序写入：次序即列表顺序，不能经 AppSource.serialize（Set）中转丢顺序
+        preferences.put(UpdatePreferenceKeys.SearchSourcePriority, value.joinToString(",") { it.token })
 
     override suspend fun setTodaySource(value: AppSource) =
         preferences.put(UpdatePreferenceKeys.TodaySource, value.todayOrDefault().token)

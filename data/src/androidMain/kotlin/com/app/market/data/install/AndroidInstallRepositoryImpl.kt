@@ -55,8 +55,6 @@ internal class AndroidInstallRepositoryImpl(
         val job = currentCoroutineContext().job
         check(activeJobs.putIfAbsent(request.id, job) == null) { "Install task ${request.id} is already active" }
 
-        var pendingPackage: MediaStorePackageStore.PendingSavedPackage? = null
-        var published = false
         var session: PackageInstaller.Session? = null
         // openSession / prepare 可能在 session 句柄拿到之前抛错，回收必须以 id 为准
         var sessionId: Int? = null
@@ -101,11 +99,11 @@ internal class AndroidInstallRepositoryImpl(
             val canImpersonate = mode != InstallerMode.STANDARD && mode != InstallerMode.SYSTEM
             val desiredInstaller = if (canImpersonate) desiredInstallerFor(request, mode) else null
             access = backends.get(mode).open(desiredInstaller)
-            pendingPackage = request.takeIf {
-                // 安装包总是落位到「安装包保存路径」；安装后是否删除由
-                // 「安装完成后自动删除安装包」决定，与 saveToDownloads 无关
-                it.sourceSavedPackageId == null
-            }?.let { packageStore.createPending(it) }
+// 安装包总是落位到「安装包保存路径」；安装后是否删除由
+            // 「安装完成后自动删除安装包」决定，与 saveToDownloads 无关
+            val downloaded = request.takeIf { it.sourceSavedPackageId == null }
+            // 下载数据已经直接写在保存路径里，这里只登记索引，不再拷贝一份
+            val saved = downloaded?.let { packageStore.registerDownloaded(it, staged) }
 
             val params = createSessionParams(
                 request = request,
@@ -140,43 +138,31 @@ internal class AndroidInstallRepositoryImpl(
             var lastProgressAt = 0L
             request.artifacts.forEachIndexed { index, artifact ->
                 session.openWrite(artifact.name, 0L, artifact.size.takeIf { it > 0L } ?: -1L).use { sessionOutput ->
-                    val savedOutput = pendingPackage?.openOutput(index)
-                    savedOutput.use { savedOutput ->
-                        val outputs = buildList {
-                            add(sessionOutput)
-                            savedOutput?.let(::add)
+                    sourceReader.copyTo(artifact, staged[index], listOf(sessionOutput)) { count ->
+                        completed += count
+                        // 时间节流：固定频率上报，写会话阶段也实时显示进度
+                        val now = System.currentTimeMillis()
+                        if (now - lastProgressAt >= 150L) {
+                            lastProgressAt = now
+                            send(InstallEvent.Progress(completed, total))
                         }
-                        sourceReader.copyTo(artifact, staged[index], outputs) { count ->
-                            completed += count
-                            // 时间节流：固定频率上报，写会话阶段也实时显示进度
-                            val now = System.currentTimeMillis()
-                            if (now - lastProgressAt >= 150L) {
-                                lastProgressAt = now
-                                send(InstallEvent.Progress(completed, total))
-                            }
-                        }
-                        savedOutput?.flush()
-                        session.fsync(sessionOutput)
                     }
+                    session.fsync(sessionOutput)
                 }
             }
 
-            val savedPackage = pendingPackage?.publish()
-            published = savedPackage != null
-            send(InstallEvent.SessionReady(createdSessionId, savedPackage?.id))
+            send(InstallEvent.SessionReady(createdSessionId, saved?.id))
             session.commit(
                 statusIntentFactory.create(request.id, createdSessionId, request.packageName, request.displayName)
             )
             committed = true
-            stagingDownloader.clear(request.id)
-            send(InstallEvent.Committed(createdSessionId, savedPackage?.id))
+            send(InstallEvent.Committed(createdSessionId, saved?.id))
         } finally {
             withContext(NonCancellable) {
                 runCatching { session?.close() }
                 if (!committed) {
                     sessionId?.let { id -> runCatching { access?.packageInstaller?.abandonSession(id) } }
                 }
-                if (!published) runCatching { pendingPackage?.rollback() }
                 runCatching { access?.close() }
                 activeJobs.remove(request.id, job)
             }

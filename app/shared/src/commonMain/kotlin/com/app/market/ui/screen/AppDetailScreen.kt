@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +78,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import com.app.market.ui.component.AppGlassDropdownMenu
+import com.app.market.ui.component.AppIconDropdownMenu
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.glassAccentFill
+import com.app.market.ui.theme.glassNeutralSolid
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
@@ -86,6 +93,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+// 页签切换动画已移除，相关 import 一并清理
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -184,8 +192,14 @@ import com.app.market.ui.component.ProgressButtonWidth
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.ErrorDetails
+import com.app.market.ui.component.LocalPopupGlassBackdrop
+import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppVideoViewer
+import com.app.market.ui.component.backgroundAwareSectionTitleColor
+import com.app.market.ui.component.backgroundAwareTextFieldColors
+import com.app.market.ui.component.textFieldCapsuleMaterial
 import com.app.market.ui.component.CollapsibleMarketScaffold
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
@@ -211,12 +225,18 @@ import kotlinx.datetime.number
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
+import com.app.market.ui.component.HistorySheetDialog
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.CheckboxDefaults
+import androidx.compose.ui.state.ToggleableState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
@@ -237,6 +257,9 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -324,50 +347,51 @@ fun AppDetailScreen(
                 translation = DetailTranslationState(error = "还没有可翻译的内容")
             } else {
                 translation = DetailTranslationState(active = true, loading = true)
+                val translationTab = detailTab
+                val releaseSnapshot = moduleReleases.take(6)
                 translationScope.launch {
-                    runCatching {
-                        if (detailTab == 1) {
-                            // 更新日志是 Markdown：原地翻译，代码块/图片/链接原样保留
-                            if (detail.changeLog.isNotBlank()) {
-                                translation = translation.copy(
-                                    latest = translateMarkdownInPlace(detail.changeLog) { translations.translate(it) },
-                                )
-                            }
-                            val logs = linkedMapOf<String, String>()
-                            moduleReleases.take(6).forEach { release ->
-                                if (release.changeLog.isNotBlank()) {
-                                    logs[release.tagName.ifBlank { release.name }] =
+                    try {
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            if (translationTab == 1) {
+                                val latest = if (detail.changeLog.isNotBlank())
+                                    translateMarkdownInPlace(detail.changeLog) { translations.translate(it) } else ""
+                                val logs = linkedMapOf<String, String>()
+                                releaseSnapshot.forEach { release ->
+                                    if (release.changeLog.isNotBlank()) logs[release.tagName.ifBlank { release.name }] =
                                         translateMarkdownInPlace(release.changeLog) { translations.translate(it) }
-                                    translation = translation.copy(logs = logs.toMap())
                                 }
-                            }
-                        } else if (detail.introductionHtml.isNotBlank() &&
-                            detail.app.source in AppSource.RepositorySources
-                        ) {
-                            // 仓库 README 是 HTML：原地翻译，图片/蓝色链接/排版原样保留
-                            translation = translation.copy(
-                                readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it) },
-                            )
-                        } else {
-                            // 只翻页面上那一块「应用介绍」：不要拼 brief（商店的一句话简介，
-                            // 有时是另一段无关文案）和 changeLog，否则会把没显示在页面上的文字也翻出来
-                            val raw = when {
-                                detail.introductionHtml.isNotBlank() -> detail.introductionHtml
-                                detail.introduction.isNotBlank() -> detail.introduction
-                                else -> detail.brief
-                            }
-                            val src = htmlToPlainText(raw)
-                            if (src.isNotBlank()) {
-                                translation = translation.copy(readme = translations.translate(src))
+                                DetailTranslationState(active = true, latest = latest, logs = logs)
+                            } else if (detail.introductionHtml.isNotBlank() && detail.app.source in AppSource.RepositorySources) {
+                                DetailTranslationState(active = true, readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it) })
+                            } else {
+                                val raw = detail.introductionHtml.ifBlank { detail.introduction.ifBlank { detail.brief } }
+                                val src = htmlToPlainText(raw)
+                                DetailTranslationState(active = true, readme = if (src.isNotBlank()) translations.translate(src) else "")
                             }
                         }
-                    }.onFailure { error ->
-                        // 失败要留下可见痕迹：以前只写 error 没人显示，界面停在「已翻译」骗人
-                        translation = DetailTranslationState(error = error.message ?: "翻译失败")
-                        uiPlatform.showToast(error.message ?: "翻译失败")
+                        translation = result
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (error: Throwable) {
+                        translation = DetailTranslationState(error = error.toString())
                     }
-                    translation = translation.copy(loading = false)
                 }
+            }
+        }
+    }
+    PopupTheme {
+        GlassAwareDialog(
+            show = translation.error.isNotBlank(),
+            title = "翻译失败",
+            onDismissRequest = { translation = translation.copy(error = "") },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ErrorDetails(raw = translation.error)
+                AppTextButton(
+                    text = stringResource(Res.string.confirm),
+                    onClick = { translation = translation.copy(error = "") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -509,6 +533,10 @@ fun AppDetailScreen(
                 },
                 expandedContent = {
                     if (current != null && actionKind != null && current.app.source !in AppSource.RepositorySources) {
+                        // 非仓库来源详情页统一显示「查看历史版本」入口，不再等豌豆荚异步探测：
+                        // 探测只决定数据源（命中走豌豆荚，否则回退 Exodus 按包名查），探测中/失败都不隐藏入口。
+                        val wdjAvailability by viewModel.wandoujiaHistory.collectAsStateWithLifecycle()
+                        val historyWandoujiaAppId = if (current.app.source == AppSource.WANDOUJIA) current.app.appId else wdjAvailability?.appId ?: 0L
                         Box(Modifier.padding(bottom = 12.dp)) {
                             AppDetailHeading(
                                 detail = current,
@@ -545,28 +573,54 @@ fun AppDetailScreen(
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
                                 onSaveImage = saveImage,
-                                canPickVersion = current.app.source == AppSource.GOOGLE,
+                                canPickVersion = true, // 非仓库源恒显示：本 if 分支已排除 RepositorySources
                                 onPickVersion = { showVersionPicker = true },
                             )
+                            val wandoujiaHistory: com.app.market.viewmodel.HistoricalVersionsViewModel = koinViewModel()
+                            val wandoujiaState by wandoujiaHistory.uiState.collectAsStateWithLifecycle()
+                            // 历史版本数据源：Google 走 Exodus；豌豆荚来源用自身 appId；其它来源探测命中才用豌豆荚，否则回退 Exodus。
+                            // 注意 appId 必须 > 0，探测未命中时 historyWandoujiaAppId 为 0L，不能当成有效豌豆荚 id。
+                            val useWandoujiaHistory = current.app.source != AppSource.GOOGLE && historyWandoujiaAppId > 0L
                             if (showVersionPicker) {
-                                LaunchedEffect(current.app.packageName) {
-                                    viewModel.loadHistoricalVersions(current.app.packageName)
+                                LaunchedEffect(current.app.appId, current.app.packageName, useWandoujiaHistory, historyWandoujiaAppId) {
+                                    if (useWandoujiaHistory) wandoujiaHistory.load(historyWandoujiaAppId, current.app.packageName)
+                                    else viewModel.loadHistoricalVersions(current.app.packageName)
                                 }
                             }
                             val historicalVersions by viewModel.historicalVersions.collectAsStateWithLifecycle()
                             PickVersionDialog(
                                 show = showVersionPicker,
-                                versions = historicalVersions.versions,
-                                loading = historicalVersions.loading,
-                                errorMessage = historicalVersions.errorMessage,
-                                onRetry = { viewModel.loadHistoricalVersions(current.app.packageName, force = true) },
-                                onDownload = { versionCode, versionName ->
-                                    showVersionPicker = false
-                                    viewModel.installVersion(current.app, versionCode, versionName)
+                                versions = if (useWandoujiaHistory) wandoujiaState.items.map { version ->
+                                    val timestamp = version.updatedAt.takeIf { it > 0L } ?: version.createdAt
+                                    val date = if (timestamp > 0L) localDateOf(timestamp).toString() else ""
+                                    com.app.market.domain.model.market.AppHistoricalVersion(version.versionCode, version.versionName, date, version.versionCode)
+                                } else historicalVersions.versions,
+                                loading = if (useWandoujiaHistory) wandoujiaState.loading else historicalVersions.loading,
+                                errorMessage = if (useWandoujiaHistory) { if (wandoujiaState.items.isEmpty()) wandoujiaState.errorMessage else "" } else historicalVersions.errorMessage,
+                                onRetry = {
+                                    if (useWandoujiaHistory) wandoujiaHistory.retry(historyWandoujiaAppId, current.app.packageName)
+                                    else viewModel.loadHistoricalVersions(current.app.packageName, force = true)
                                 },
-                                onSaveAs = { versionCode, versionName ->
-                                    showVersionPicker = false
-                                    viewModel.saveVersionAs(current.app, versionCode, versionName)
+                                allowManual = !useWandoujiaHistory,
+                                hasMore = useWandoujiaHistory && wandoujiaState.hasMore,
+                                loadingMore = useWandoujiaHistory && wandoujiaState.loadingMore,
+                                loadMoreError = if (useWandoujiaHistory && wandoujiaState.items.isNotEmpty()) wandoujiaState.errorMessage else "",
+                                onLoadMore = { wandoujiaHistory.loadMore(historyWandoujiaAppId, current.app.packageName) },
+                                onDownload = { targets ->
+                                    targets.forEach { (versionCode, versionName) ->
+                                        if (useWandoujiaHistory) {
+                                            wandoujiaState.items.firstOrNull { it.versionCode == versionCode }?.let { wandoujiaHistory.download(it) }
+                                        } else viewModel.installVersion(current.app, versionCode, versionName)
+                                    }
+                                    if (targets.isNotEmpty()) showVersionPicker = false
+                                },
+                                onSaveAs = { targets ->
+                                    targets.forEach { (versionCode, versionName) ->
+                                        if (useWandoujiaHistory) {
+                                            wandoujiaState.items.firstOrNull { it.versionCode == versionCode }?.let { wandoujiaHistory.saveAs(it) }
+                                        } else viewModel.saveVersionAs(current.app, versionCode, versionName)
+                                    }
+                                    if (targets.isNotEmpty()) showVersionPicker = false
                                 },
                                 onDismiss = { showVersionPicker = false },
                             )
@@ -585,7 +639,7 @@ fun AppDetailScreen(
                     targetState = phase,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.surface)
+                        .background(com.app.market.ui.component.backgroundAwareContainerColor())
                         .then(backdropModifier),
                     label = "detail",
                 ) { target ->
@@ -597,11 +651,9 @@ fun AppDetailScreen(
                                 .padding(horizontal = 32.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = state.errorMessage,
+                            com.app.market.ui.component.ErrorDetails(
+                                raw = state.errorMessage,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                style = MiuixTheme.textStyles.main,
-                                textAlign = TextAlign.Center,
                             )
                         }
 
@@ -715,8 +767,6 @@ private fun AppDetailContent(
     val reserveText = stringResource(Res.string.reserve)
     val previewTitle = stringResource(Res.string.preview)
     val appInfoTitle = stringResource(Res.string.app_info)
-    val historicalVersionsLabel = stringResource(Res.string.historical_versions)
-    val historicalVersionsSummary = stringResource(Res.string.historical_versions_summary)
 
     // 评分/评价：取不到就传空串，空的一方在统计行里隐藏，剩下的居中
     val ratingValue = current.app.ratingScore
@@ -772,7 +822,8 @@ private fun AppDetailContent(
     )
 
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
-
+    var historyExpanded by rememberSaveable(current.app.openLink, current.app.packageName) { mutableStateOf(false) }
+    val releaseHistory by viewModel.moduleReleases.collectAsStateWithLifecycle()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -782,6 +833,7 @@ private fun AppDetailContent(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        // LSPosed 模块没有真实评分
         // LSPosed 模块没有真实评分/下载量（仓库接口不提供），把这一行整体省掉，
         // 大小改到下面「应用信息」最底部显示
         val isRepositorySource = current.app.source in AppSource.RepositorySources
@@ -933,14 +985,6 @@ private fun AppDetailContent(
                                 onValueClick = { uriHandler.openUri(current.privacyUrl) },
                             )
                         }
-                        if (current.app.source == AppSource.WANDOUJIA) {
-                            InfoLine(
-                                label = historicalVersionsLabel,
-                                value = historicalVersionsSummary,
-                                valueColor = MiuixTheme.colorScheme.primary,
-                                onValueClick = { onOpenHistory(current.app) },
-                            )
-                        }
                         if (isRepositorySource) {
                             // 模块详情不显示统计行，包大小放到应用信息最底下
                             InfoLine(appSizeLabel, formatSize(current.app.apkSize).ifBlank { "--" })
@@ -1011,10 +1055,16 @@ private fun AppDetailContent(
         if (isRepositorySource && lspTab == 1) {
             item(key = "lspHistory") {
                 LsposedReleaseHistory(
-                    app = current.app,
                     viewModel = viewModel,
                     showBadges = current.app.source == AppSource.GITHUB,
+                    expanded = historyExpanded,
+                    onToggle = { historyExpanded = !historyExpanded },
                 )
+            }
+            if (historyExpanded) {
+                itemsIndexed(releaseHistory.drop(1), key = { index, release -> "history:$index:${release.tagName}" }) { _, release ->
+                    ReleaseHistoryCard(current.app, release, viewModel, current.app.source == AppSource.GITHUB)
+                }
             }
         }
 
@@ -1253,6 +1303,7 @@ private fun PreviewAndIntroductionSection(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallTitle(
                     text = screenshotsTitle,
+                    textColor = backgroundAwareSectionTitleColor(),
                     insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
                 )
                 val readyPrefix = current.screenshots
@@ -1313,6 +1364,7 @@ private fun PreviewAndIntroductionSection(
                         } else {
                             stringResource(Res.string.introduction)
                         },
+                        textColor = backgroundAwareSectionTitleColor(),
                         insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
                     )
                 }
@@ -1321,35 +1373,44 @@ private fun PreviewAndIntroductionSection(
                     // 按标题/列表/代码块的结构渲染，而不是拍平成一大段纯文本。
                     val translatedReadmeHtml = LocalTranslatedReadmeHtml.current
                     val translatedReadme = LocalTranslatedReadme.current
-                    if (translatedReadmeHtml != null) {
-                        // 原地翻译的 README：HTML 原样渲染，图片/蓝色链接/排版都在
-                        com.app.market.ui.component.ModuleReadmeText(
-                            html = translatedReadmeHtml,
-                            modifier = Modifier.padding(horizontal = 28.dp),
-                            onOpenLink = onOpenReadmeLink,
-                            linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                        )
-                    } else if (translatedReadme != null) {
-                        com.app.market.ui.component.ModuleReadmeText(
-                            html = markdownToHtml(translatedReadme),
-                            modifier = Modifier.padding(horizontal = 28.dp),
-                            onOpenLink = onOpenReadmeLink,
-                            linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                        )
-                    } else if (introductionHtml.isNotBlank()) {
-                        com.app.market.ui.component.ModuleReadmeText(
-                            html = introductionHtml,
-                            modifier = Modifier.padding(horizontal = 28.dp),
-                            onOpenLink = onOpenReadmeLink,
-                            linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                        )
-                    } else {
-                        Text(
-                            text = introduction,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 28.dp),
-                        )
+                    // README 正文和 Releases 一样叠在液态玻璃卡片上（背景模式下由 BackgroundAwareCard 提供材质）
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        cornerRadius = 16.dp,
+                        insideMargin = PaddingValues(16.dp),
+                    ) {
+                        if (translatedReadmeHtml != null) {
+                            // 原地翻译的 README：HTML 原样渲染，图片/蓝色链接/排版都在
+                            com.app.market.ui.component.ModuleReadmeText(
+                                html = translatedReadmeHtml,
+                                modifier = Modifier.fillMaxWidth(),
+                                onOpenLink = onOpenReadmeLink,
+                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
+                            )
+                        } else if (translatedReadme != null) {
+                            com.app.market.ui.component.ModuleReadmeText(
+                                html = markdownToHtml(translatedReadme),
+                                modifier = Modifier.fillMaxWidth(),
+                                onOpenLink = onOpenReadmeLink,
+                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
+                            )
+                        } else if (introductionHtml.isNotBlank()) {
+                            com.app.market.ui.component.ModuleReadmeText(
+                                html = introductionHtml,
+                                modifier = Modifier.fillMaxWidth(),
+                                onOpenLink = onOpenReadmeLink,
+                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
+                            )
+                        } else {
+                            Text(
+                                text = introduction,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 } else {
                     // 普通来源的「应用介绍」：翻译开启时把文字换成译文，
@@ -1494,6 +1555,7 @@ private fun DetailSection(
         // own the vertical rhythm, matching the app-wide SectionTitle look.
         SmallTitle(
             text = title,
+            textColor = backgroundAwareSectionTitleColor(),
             insideMargin = PaddingValues(horizontal = 28.dp, vertical = 0.dp),
         )
         content()
@@ -1566,9 +1628,10 @@ private fun AppDetailHeading(
             Row(
                 // 固定高度 + 顶对齐：点「下载」后按钮下方会多出速度行，高度变化不能顶着按钮上下跳
                 modifier = Modifier.height(60.dp).padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.Top,
             ) {
+                // 下载按钮不再为左侧取消 ✕ 预留位置（与更新页速度行同款：内容按自身宽度靠左/靠右排布）。
                 DetailActionButton(
                     packageName = detail.app.packageName,
                     actionText = actionText,
@@ -1612,27 +1675,32 @@ private fun DetailMoreMenu(
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val menuAnchor = rememberGlassPopupAnchor()
+    val menuIcon: @Composable () -> Unit = {
+        Icon(
+            imageVector = MiuixIcons.More,
+            contentDescription = stringResource(Res.string.more_options),
+            tint = MiuixTheme.colorScheme.onSecondaryVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
     Box(modifier) {
         IconButton(
             onClick = { showMenu = true },
-            modifier = Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
+            modifier = Modifier
+                .glassPopupAnchor(menuAnchor, cornerRadius = 16.dp, floating = true),
             backgroundColor = Color.Transparent,
             cornerRadius = 100.dp,
             minHeight = 32.dp,
             minWidth = 32.dp,
         ) {
-            Icon(
-                imageVector = MiuixIcons.More,
-                contentDescription = stringResource(Res.string.more_options),
-                tint = MiuixTheme.colorScheme.onSecondaryVariant,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(Modifier.glassPopupAnchorContent(menuAnchor)) { menuIcon() }
         }
-        AppGlassDropdownMenu(
-            expanded = showMenu,
+        AppIconDropdownMenu(
+            show = showMenu,
             onDismissRequest = { showMenu = false },
-            anchorBounds = rowBounds,
+            anchor = menuAnchor,
+            anchorContent = menuIcon,
             items = buildList {
                 add(stringResource(Res.string.share) to onShare)
                 if (canOpenOtherAppStore) {
@@ -1649,6 +1717,8 @@ private fun DetailMoreMenu(
     }
 }
 
+// 历史版本按钮与弹窗统一：复用 AppButton 的共享玻璃胶囊材质。
+
 /** Google Play 详情页「下载指定版本」：历史版本目录（可搜索过滤）+ 手动输入版本号下载。 */
 @Composable
 private fun PickVersionDialog(
@@ -1657,29 +1727,42 @@ private fun PickVersionDialog(
     loading: Boolean,
     errorMessage: String = "",
     onRetry: () -> Unit = {},
-    onDownload: (Long, String) -> Unit,
-    onSaveAs: (Long, String) -> Unit,
+    allowManual: Boolean = true,
+    hasMore: Boolean = false,
+    loadingMore: Boolean = false,
+    loadMoreError: String = "",
+    onLoadMore: () -> Unit = {},
+    onDownload: (List<Pair<Long, String>>) -> Unit,
+    onSaveAs: (List<Pair<Long, String>>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var filter by remember(show) { mutableStateOf("") }
-    // 点击历史版本只是选中（高亮），不自动下载；点「下载」/「另存」才动作
-    var selected by remember(show) { mutableStateOf<Long?>(null) }
+    // 默认多选：每行勾选框 + 另存/下载，底部批量另存/下载常显。
+    var multiSelected by remember(show) { mutableStateOf<Set<Long>>(emptySet()) }
     val filtered = remember(filter, versions) {
         if (filter.isBlank()) versions
         else versions.filter {
-            it.versionCode.toString().startsWith(filter) || it.versionName.contains(filter, ignoreCase = true)
+            it.displayVersionCode.toString().startsWith(filter) || it.versionName.contains(filter, ignoreCase = true)
         }
     }
-    val targetVersion = selected ?: filter.toLongOrNull()
-    // 目标版本名：列表选中用条目版本名；手输版本号时用版本号本身
-    val targetVersionName = targetVersion?.let { code ->
+    // 多选模式下底部按钮的目标 = 勾选集合；非多选模式每个版本行自己带按钮，用不到这里。
+    val targetVersionCodes: List<Long> = multiSelected.toList()
+    // 版本名映射：用于下游下载/另存显示
+    fun versionNameOf(code: Long): String =
         versions.firstOrNull { it.versionCode == code }?.versionName ?: code.toString()
+    // 列表高度上限：给标题/搜索框/底部批量按钮留足空间，避免列表把底部按钮挤出可视区。
+    val listMaxHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height.toDp() - 280.dp).coerceAtLeast(240.dp)
     }
-    PopupTheme { WindowDialog(
+    HistorySheetDialog(
         show = show,
         title = stringResource(Res.string.manual_pick_version),
-        onDismissRequest = onDismiss,
+        onDismiss = {
+            multiSelected = emptySet()
+            onDismiss()
+        },
     ) {
+        val glass = LocalAppBackgroundImage.current != null
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(
                 value = filter,
@@ -1687,7 +1770,8 @@ private fun PickVersionDialog(
                 label = stringResource(Res.string.manual_update_version_code),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
+                colors = backgroundAwareTextFieldColors(),
             )
             when {
                 loading -> Row(
@@ -1700,89 +1784,146 @@ private fun PickVersionDialog(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = errorMessage,
+                    com.app.market.ui.component.ErrorDetails(
+                        raw = errorMessage,
                         color = MiuixTheme.colorScheme.onErrorContainer,
-                        style = MiuixTheme.textStyles.body2,
                     )
                     AppTextButton(
+                        glassCapsule = true,
                         text = stringResource(Res.string.retry),
                         onClick = onRetry,
                         textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                filtered.isEmpty() -> Text(
+                filtered.isEmpty() && !hasMore -> Text(
                     text = stringResource(Res.string.no_historical_versions),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     style = MiuixTheme.textStyles.body2,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
                 else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     itemsIndexed(filtered) { _, entry ->
-                        val isSelected = selected == entry.versionCode
+                        val isChecked = entry.versionCode in multiSelected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isSelected) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                    else MiuixTheme.colorScheme.primary.copy(alpha = 0f)
-                                )
-                                .clickable { selected = entry.versionCode }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f, fill = false)) {
+                            // 版本信息占满剩余空间
+                            Column(Modifier.weight(1f)) {
                                 Text(
                                     text = entry.versionName.ifBlank { "-" },
                                     style = MiuixTheme.textStyles.body2,
-                                    color = if (isSelected) MiuixTheme.colorScheme.primary
-                                    else MiuixTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    color = MiuixTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "${entry.versionCode} · ${entry.date}",
+                                    text = "${entry.displayVersionCode} · ${entry.date}",
                                     style = MiuixTheme.textStyles.body2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
+                            Spacer(Modifier.width(8.dp))
+                            // 默认多选：版本行右侧勾选圆（未选中空玻璃、选中玻璃+半透明蓝+对勾），紧贴右侧，整个圆可点。
+                            val checkGlass = LocalAppBackgroundImage.current != null
+                            val checkColors = if (isChecked) {
+                                if (checkGlass) {
+                                    ButtonDefaults.buttonColors(
+                                        color = glassAccentFill(),
+                                        contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+                                    )
+                                } else {
+                                    ButtonDefaults.buttonColorsPrimary()
+                                }
+                            } else {
+                                ButtonDefaults.buttonColors(color = Color.Transparent)
+                            }
+                            AppButton(
+                                onClick = {
+                                    multiSelected = if (isChecked) {
+                                        multiSelected - entry.versionCode
+                                    } else {
+                                        multiSelected + entry.versionCode
+                                    }
+                                },
+                                modifier = Modifier.padding(end = 16.dp).size(26.dp),
+                                minWidth = 26.dp,
+                                minHeight = 26.dp,
+                                cornerRadius = 100.dp,
+                                insideMargin = PaddingValues(0.dp),
+                                colors = checkColors,
+                                glassCapsule = checkGlass,
+                                glassPreserveContainer = true,
+                                glassCornerRadius = 13.dp,
+                                glassShowShadow = false,
+                                glassBackdrop = LocalPageGlassBackdrop.current,
+                            ) {
+                                if (isChecked) {
+                                    com.app.market.ui.component.AppButtonText(
+                                        text = "✓",
+                                        textAlign = TextAlign.Center,
+                                        autoSize = false,
+                                        textStyle = MiuixTheme.textStyles.body1.copy(
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                    }
             }
+            // 底部左下角「另存」、右下角「下载」批量操作（默认多选，常显）。
             Row(modifier = Modifier.fillMaxWidth()) {
-                AppTextButton(
+                AppButton(
                     text = stringResource(Res.string.save_as),
-                    enabled = targetVersion != null,
-                    onClick = {
-                        val code = targetVersion
-                        val name = targetVersionName
-                        if (code != null && name != null) onSaveAs(code, name)
-                    },
-                    textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
                     modifier = Modifier.weight(1f),
+                    cornerRadius = 100.dp,
+                    minHeight = 40.dp,
+                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                    colors = if (glass) ButtonDefaults.buttonColors(
+                        color = glassNeutralSolid(),
+                        contentColor = ButtonDefaults.buttonColors().contentColor,
+                    ) else ButtonDefaults.buttonColors(),
+                    glassCapsule = true,
+                    glassPreserveContainer = true,
+                    glassCornerRadius = 50.dp,
+                    glassShowShadow = false,
+                    onClick = {
+                        val targets = targetVersionCodes.map { it to versionNameOf(it) }
+                        if (targets.isNotEmpty()) onSaveAs(targets)
+                    },
                 )
                 Spacer(Modifier.width(12.dp))
-                AppTextButton(
+                AppButton(
                     text = stringResource(Res.string.download),
-                    enabled = targetVersion != null,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    onClick = {
-                        val code = targetVersion
-                        val name = targetVersionName
-                        if (code != null && name != null) onDownload(code, name)
-                    },
-                    textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
                     modifier = Modifier.weight(1f),
+                    cornerRadius = 100.dp,
+                    minHeight = 40.dp,
+                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                    colors = if (glass) ButtonDefaults.buttonColors(
+                        color = glassAccentFill(),
+                        contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+                    ) else ButtonDefaults.buttonColorsPrimary(),
+                    glassCapsule = true,
+                    glassPreserveContainer = true,
+                    glassCornerRadius = 50.dp,
+                    glassShowShadow = false,
+                    onClick = {
+                        val targets = targetVersionCodes.map { it to versionNameOf(it) }
+                        if (targets.isNotEmpty()) onDownload(targets)
+                    },
                 )
             }
         }
-    } }
+    }
 }
 
 @Composable
@@ -1800,7 +1941,8 @@ private fun DetailActionButton(
     modifier: Modifier = Modifier,
 ) {
     val downloadState = downloadStateProvider.value
-    if (downloadState == null) {
+    // 背景模式复用应用卡片的液态胶囊；无背景模式保留详情页原有按钮样式。
+    if (downloadState == null && (LocalAppBackgroundImage.current == null || actionKind == AppActionKind.RESERVE)) {
         AppButton(
             // 「安装」入口统一显示「下载」（与 AppActionButton 的文案一致）
             text = if (actionKind == AppActionKind.INSTALL) stringResource(Res.string.download) else actionText,
@@ -2189,17 +2331,26 @@ private fun LsposedModuleHeader(current: AppDetail) {
 @Composable
 private fun LsposedChip(text: String, highlight: Boolean) {
     val shape = RoundedCornerShape(10.dp)
+    val backgroundMode = LocalAppBackgroundImage.current != null
     Text(
         text = text,
         style = MiuixTheme.textStyles.footnote1,
         color = if (highlight) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
         modifier = Modifier
-            .clip(shape)
             .then(
-                if (highlight) {
-                    Modifier.border(1.dp, MiuixTheme.colorScheme.primary, shape)
+                if (backgroundMode) {
+                    Modifier.backgroundCapsuleMaterial()
                 } else {
+                    Modifier.clip(shape)
+                }
+            )
+            .then(
+                if (highlight && !backgroundMode) {
+                    Modifier.border(1.dp, MiuixTheme.colorScheme.primary, shape)
+                } else if (!backgroundMode) {
                     Modifier.background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                } else {
+                    Modifier
                 },
             )
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -2219,17 +2370,26 @@ private fun LsposedModuleTabRow(
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // 背景模式与榜单子标签一致：液态胶囊材质，选中项加粗、主色文字
+        val backgroundMode = LocalAppBackgroundImage.current != null
         titles.forEachIndexed { index, title ->
             val isSelected = index == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSelected) {
-                            MiuixTheme.colorScheme.secondaryVariant
+                    .then(
+                        if (backgroundMode) {
+                            Modifier.backgroundCapsuleMaterial()
                         } else {
-                            MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) {
+                                        MiuixTheme.colorScheme.secondaryVariant
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                                    },
+                                )
                         },
                     )
                     .clickable { onSelect(index) }
@@ -2240,10 +2400,10 @@ private fun LsposedModuleTabRow(
                     text = title,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    color = when {
+                        backgroundMode && isSelected -> MiuixTheme.colorScheme.primary
+                        isSelected -> MiuixTheme.colorScheme.onSurface
+                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },
                 )
             }
@@ -2570,9 +2730,7 @@ private fun LsposedModuleVersions(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            // 页签行与卡片之间的间距比上面大一截：往上收 6dp 对齐
-            .offset(y = (-6).dp),
+            .padding(horizontal = 12.dp),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(16.dp),
     ) {
@@ -2683,9 +2841,10 @@ private fun LsposedModuleVersions(
 /** 历史版本：默认折叠，点「显示历史版本」展开成紧凑卡片。 */
 @Composable
 private fun LsposedReleaseHistory(
-    app: MarketAppInfo,
     viewModel: AppDetailViewModel,
     showBadges: Boolean = false,
+    expanded: Boolean,
+    onToggle: () -> Unit,
 ) {
     val releases by viewModel.moduleReleases.collectAsStateWithLifecycle()
     val releasesLoading by viewModel.moduleReleasesLoading.collectAsStateWithLifecycle()
@@ -2693,7 +2852,6 @@ private fun LsposedReleaseHistory(
     if (older.isEmpty()) {
         if (releasesLoading) return
         if (showBadges) {
-            // 仓库有多条 release 时这里本该有「显示历史版本」；为空说明这次没取到，给个重试
             RetryHintCard(
                 text = if (releases.isEmpty()) "历史版本没取到（GitHub 接口偶发失败）· 点此重试" else "暂无更早版本",
                 onClick = if (releases.isEmpty()) viewModel::retryLoad else null,
@@ -2701,7 +2859,6 @@ private fun LsposedReleaseHistory(
         }
         return
     }
-    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2721,56 +2878,69 @@ private fun LsposedReleaseHistory(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(100.dp))
-                    .clickable { expanded = !expanded }
+                    .clickable { onToggle() }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        if (expanded) {
-            older.forEach { release ->
+    }
+}
+
+@Composable
+private fun ReleaseHistoryCard(
+    app: MarketAppInfo,
+    release: com.app.market.domain.model.market.ModuleRelease,
+    viewModel: AppDetailViewModel,
+    showBadges: Boolean,
+) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     cornerRadius = 16.dp,
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "v" + release.name.ifBlank { release.tagName }.removePrefix("v"),
-                                style = MiuixTheme.textStyles.title3,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                            if (showBadges) {
-                                Spacer(Modifier.width(8.dp))
-                                ReleaseBadge(
-                                    text = if (isPrereleaseTag(release.tagName.ifBlank { release.name })) {
-                                        "Pre-release"
-                                    } else {
-                                        "Latest"
-                                    },
-                                    prerelease = isPrereleaseTag(release.tagName.ifBlank { release.name }),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "v" + release.name.ifBlank { release.tagName }.removePrefix("v"),
+                                    style = MiuixTheme.textStyles.title3,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.onSurface,
                                 )
+                                if (showBadges) {
+                                    ReleaseBadge(
+                                        text = if (isPrereleaseTag(release.tagName.ifBlank { release.name })) {
+                                            "Pre-release"
+                                        } else {
+                                            "Latest"
+                                        },
+                                        prerelease = isPrereleaseTag(release.tagName.ifBlank { release.name }),
+                                    )
+                                }
                             }
-                            Spacer(Modifier.weight(1f))
                             if (release.publishedAt > 0L) {
                                 val date = localDateOf(release.publishedAt)
-                                Text(
-                                    text = stringResource(
-                                        Res.string.date_full,
-                                        date.year,
-                                        date.month.number,
-                                        date.day,
-                                    ),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    listOf("${date.year}", "${date.month.number}", "${date.day}").forEach { part ->
+                                        Text(
+                                            text = part,
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
                             }
                         }
                         val releaseLog = LocalTranslatedLogs.current[release.tagName.ifBlank { release.name }]
                             ?: release.changeLog
                         if (releaseLog.isNotBlank()) {
                             com.app.market.ui.component.ModuleReadmeText(
-                                html = markdownToHtml(releaseLog),
+                                html = remember(releaseLog) { markdownToHtml(releaseLog) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -2821,9 +2991,6 @@ private fun LsposedReleaseHistory(
                         }
                     }
                 }
-            }
-        }
-    }
 }
 
 /** 信息页签：对齐 LSPosed Manager（主页链接 + 协作者）。 */

@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.download.DownloadTaskKey
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.HistoricalVersion
 import com.app.market.domain.repository.DownloadRepository
+import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.domain.repository.WandoujiaRepository
 import com.app.market.platform.UiPlatform
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ data class HistoricalVersionsUiState(
 class HistoricalVersionsViewModel(
     private val wandoujia: WandoujiaRepository,
     private val downloads: DownloadRepository,
+    private val prefs: UpdatePreferencesRepository,
     private val uiPlatform: UiPlatform,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HistoricalVersionsUiState())
@@ -37,20 +40,48 @@ class HistoricalVersionsViewModel(
 
     private var loadedKey: Pair<Long, String>? = null
 
-    fun load(appId: Long, packageName: String) {
+    fun load(appId: Long, packageName: String, force: Boolean = false) {
         val key = appId to packageName
-        if (loadedKey == key || _uiState.value.loading && loadedKey != null) return
+        // 只拦截「正在加载同一个 key」的重复请求；切到别的 app 允许发起新请求。
+        if (_uiState.value.loading && loadedKey == key) return
         loadedKey = key
-        _uiState.value = HistoricalVersionsUiState()
+        val cacheKey = "wandoujia_history_v1:$appId:$packageName"
         viewModelScope.launch {
+            // 先读持久缓存（受「页面缓存」开关控制且非强制刷新时；关闭时 readPageCache 返回 null）。
+            val cached = if (force) null else runCatchingCancellable {
+                prefs.readPageCache(cacheKey)?.let(PageCacheCodec::decodeWandoujiaHistory)
+            }.getOrNull()
+            if (!cached.isNullOrEmpty()) {
+                _uiState.value = HistoricalVersionsUiState(loading = false, items = cached, nextOffset = null)
+                return@launch
+            }
+            _uiState.value = HistoricalVersionsUiState()
             runCatchingCancellable { wandoujia.historicalVersions(appId, packageName, offset = 0) }
-                .onSuccess { page ->
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            items = page.items,
-                            nextOffset = page.nextOffset,
-                        )
+                .onSuccess { first ->
+                    if (first.items.isEmpty()) {
+                        _uiState.update { it.copy(loading = false) }
+                        return@onSuccess
+                    }
+                    // 逐页流式上屏：抓到一页就显示一页，不再攒满 50 页后一次性灌入（那是「先一点点→一堆→卡死」的根源）。
+                    val all = ArrayList(first.items)
+                    _uiState.update { it.copy(loading = false, loadingMore = first.nextOffset != null, items = all.toList(), nextOffset = first.nextOffset) }
+                    var offset = first.nextOffset
+                    var guard = 0
+                    while (offset != null && guard < 50) {
+                        guard++
+                        val page = runCatchingCancellable {
+                            wandoujia.historicalVersions(appId, packageName, offset)
+                        }.getOrNull() ?: break
+                        if (page.items.isEmpty()) break
+                        val known = all.asSequence().map { it.versionId }.toHashSet()
+                        all.addAll(page.items.filterNot { it.versionId in known })
+                        _uiState.update { it.copy(items = all.toList(), nextOffset = page.nextOffset) }
+                        offset = page.nextOffset
+                    }
+                    // 补页结束，清除「后台补页中」标记，避免 loadMore 守卫一直拦截。
+                    _uiState.update { it.copy(loadingMore = false, nextOffset = null) }
+                    runCatchingCancellable {
+                        prefs.writePageCache(cacheKey, PageCacheCodec.encodeWandoujiaHistory(all))
                     }
                 }
                 .onFailure { error ->
@@ -93,7 +124,7 @@ class HistoricalVersionsViewModel(
         if (_uiState.value.loading || _uiState.value.loadingMore) return
         if (_uiState.value.items.isEmpty()) {
             loadedKey = null
-            load(appId, packageName)
+            load(appId, packageName, force = true)
         } else {
             loadMore(appId, packageName)
         }
@@ -105,7 +136,16 @@ class HistoricalVersionsViewModel(
             .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
     }
 
+    fun saveAs(version: HistoricalVersion) {
+        viewModelScope.launch {
+            val uri = uiPlatform.pickSaveUri("${version.displayName}-${version.versionName}.apk", "application/vnd.android.package-archive") ?: return@launch
+            runCatchingCancellable { wandoujia.historicalDownloadMeta(version) }
+                .onSuccess { downloads.start(it, installAfterDownload = false, saveUri = uri) }
+                .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
+        }
+    }
+
     fun pause(version: HistoricalVersion) {
-        downloads.cancel(version.packageName, version.versionCode)
+        downloads.cancel(DownloadTaskKey(version.packageName, version.versionCode, AppSource.WANDOUJIA))
     }
 }

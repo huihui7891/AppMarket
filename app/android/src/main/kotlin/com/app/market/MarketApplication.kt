@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,10 +73,15 @@ class MarketApplication : Application(), KoinComponent {
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                 updatePrefs.logMaxSize.collect { CrashLogger.maxBytes = it }
             }
-            // 「安装包保存路径」：log 日志跟随安装包落位目录
+            // 「安装包保存路径」：log 日志跟随安装包落位目录；设置页改路径或开关后要立刻跟上，不能只在启动时读一次
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                 runCatching {
-                    CrashLogger.setBaseDirectory(installerPrefs.packageSaveDirectory())
+                    installerPrefs.observePackageSavePathEnabled()
+                        .catch { error -> CrashLogger.log("observe packageSavePath failed: ${error.message}") }
+                        .collect { (customPath, enabled) ->
+                            val directory = if (!enabled) null else customPath
+                            CrashLogger.setBaseDirectory(directory)
+                        }
                 }
             }
         }
@@ -137,12 +143,7 @@ class MarketApplication : Application(), KoinComponent {
         CrashLogger.log("Application.onCreate done")
     }
 
-    /**
-     * 每次冷启动都重新拉一次订阅，把节点列表刷新到最新。
-     *
-     * 只在用户已经配过订阅地址时执行；内核起来后会把代理指向本地混合端口。
-     * 全程后台、失败静默（失败原因会在代理页显示），不影响启动速度。
-     */
+    /** Restore the previously enabled subscription without changing manual proxy settings. */
     private fun autoStartProxyCore() {
         Thread {
             runCatching {
@@ -150,28 +151,32 @@ class MarketApplication : Application(), KoinComponent {
                 val repository = koin.get<com.app.market.domain.repository.ProxySettingsRepository>()
                 val clash = koin.get<com.app.market.domain.repository.ClashCoreController>()
                 runBlocking {
-                    // 等持久化设置加载完，避免读到空订阅地址
-                    withTimeoutOrNull(8_000) {
+                    val loaded = withTimeoutOrNull(8_000) {
                         repository.loaded.first { it }
-                    }
+                    } ?: false
+                    if (!loaded) return@runBlocking
                     val url = repository.subscriptionUrl.value
-                    // 记录代理状态：上次开着才自动恢复内核；用户手动关过就保持关闭
+                    if (repository.backend.value == com.app.market.domain.repository.ProxyBackend.HTTP) {
+                        // Preserve manual proxy settings; do not replace the user's backend.
+                        return@runBlocking
+                    }
                     if (url.isNotBlank() && repository.enabled.value) {
-                        CrashLogger.log("auto proxy core: start with saved subscription")
-                        // 随机端口开关：开=内核随机分配；关=固定用保存的端口
-                        if (!repository.randomPort.value) {
-                            clash.setMixedPort(repository.mixedPort.value.toIntOrNull() ?: 0)
-                        }
+                        CrashLogger.log("auto proxy: restore saved subscription")
+                        repository.setEnabled(false)
+                        clash.setMixedPort(if (repository.randomPort.value) 0 else repository.mixedPort.value.toIntOrNull() ?: 0)
                         clash.start(url)
-                        // 端口留空时内核会随机分配，必须写回设置，否则代理页看到的端口与内核实际不一致
                         val actualPort = clash.mixedPort.value
-                        if (actualPort > 0) repository.setMixedPort(actualPort.toString())
+                        val savedNode = repository.selectedNode.value
+                        if (savedNode.isNotBlank() && savedNode in clash.nodes.value) clash.selectNode(savedNode)
+                        check(actualPort in 1..65535) { "内核端口无效" }
+                        repository.setMixedPort(actualPort.toString())
                         repository.setType("http")
                         repository.setHost("127.0.0.1")
                         repository.setPort(actualPort.toString())
+                        repository.setEnabled(true)
                     }
                 }
-            }.onFailure { CrashLogger.log("auto proxy core failed: $it") }
+            }.onFailure { CrashLogger.log("auto proxy restore failed: $it") }
         }.apply { isDaemon = true }.start()
     }
 

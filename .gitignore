@@ -43,3 +43,6 @@ debug/
 
 # macOS
 .DS_Store
+
+# Local Alpha build counter and lock
+/.alpha-build/

@@ -44,8 +44,6 @@ import com.app.market.resources.receive_prerelease
 import com.app.market.resources.receive_prerelease_summary
 import com.app.market.resources.about
 import com.app.market.resources.about_summary
-import com.app.market.resources.clipboard_link_detect
-import com.app.market.resources.clipboard_link_detect_summary
 import com.app.market.resources.device_profile
 import com.app.market.resources.device_profile_summary
 import com.app.market.resources.download_connections
@@ -86,6 +84,8 @@ import com.app.market.resources.saved_packages
 import com.app.market.resources.saved_packages_summary
 import com.app.market.resources.search_source
 import com.app.market.resources.search_source_summary
+import com.app.market.resources.search_source_priority
+import com.app.market.resources.search_source_priority_summary
 import com.app.market.resources.app_category_source
 import com.app.market.resources.app_category_source_summary
 import com.app.market.resources.game_category_source
@@ -127,11 +127,12 @@ import com.app.market.viewmodel.UpdatesViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import com.app.market.ui.component.AppPreferenceRow
 import com.app.market.ui.component.AppSpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -178,13 +179,12 @@ fun SettingsCategoryScreen(
     val installerState by installerSettingsViewModel.uiState.collectAsStateWithLifecycle()
     val homePage by updatesViewModel.homePage.collectAsStateWithLifecycle()
     val searchSources by updatesViewModel.searchSources.collectAsStateWithLifecycle()
+    val searchSourcePriority by updatesViewModel.searchSourcePriority.collectAsStateWithLifecycle()
     val exactSearch by updatesViewModel.exactSearch.collectAsStateWithLifecycle()
     val googlePlayEngine by updatesViewModel.googlePlayEngine.collectAsStateWithLifecycle()
     val categorySource by updatesViewModel.categorySource.collectAsStateWithLifecycle()
     val appCategorySource by updatesViewModel.appCategorySource.collectAsStateWithLifecycle()
     val todaySource by updatesViewModel.todaySource.collectAsStateWithLifecycle()
-    // 名称精简/剪贴板识别/精确搜索/日志 四个开关已挪到「杂项」二级页
-    val selectedSource = AppSource.entries.firstOrNull { it in searchSources } ?: AppSource.Default.first()
     val selectedUpdateSources by updatesViewModel.updateSources.collectAsStateWithLifecycle()
     val showUpdateSource by updatesViewModel.showUpdateSource.collectAsStateWithLifecycle()
     // 多选：勾选的来源里任一命中增量能力即展示对应开关；一个都没勾时按全部支持更新的来源判断
@@ -221,6 +221,7 @@ fun SettingsCategoryScreen(
                                 AppSource.UpdateSourceOptions
                             // 更新来源是多选：点行弹出勾选面板，勾中的来源并发参与检查
                             var updateSourcesPickerVisible by remember { mutableStateOf(false) }
+                            val updateSourcesAnchor = rememberGlassPopupAnchor()
                             var updateSourcesRowBounds by remember {
                                 mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
                             }
@@ -248,8 +249,6 @@ fun SettingsCategoryScreen(
                                 // 只保留支持今日内容的来源
                                 .filter { it.capabilities.supportsTodayFeed && it !in AppSource.ExtraSources })
                             val categorySourceOptions = AppSource.CategorySourceOptions
-                            val searchSourceOptions =
-                                AppSource.SearchSourceOptions
                             AppSpinnerPreference(
                                 title = stringResource(Res.string.today_source),
                                 summary = stringResource(Res.string.today_source_summary),
@@ -282,12 +281,14 @@ fun SettingsCategoryScreen(
                                     },
                                     onRowClick = { updateSourcesPickerVisible = true },
                                     onBoundsChanged = { updateSourcesRowBounds = it },
+                                    popupAnchor = updateSourcesAnchor,
                                 )
                                 UpdateSourceSelectionPicker(
                                     show = updateSourcesPickerVisible,
                                     options = updateSourceOptions,
                                     selected = selectedUpdateSources,
                                     anchorBounds = updateSourcesRowBounds,
+                                    anchor = updateSourcesAnchor,
                                     onCommit = updatesViewModel::setUpdateSources,
                                     onDismissRequest = { updateSourcesPickerVisible = false },
                                 )
@@ -310,6 +311,7 @@ fun SettingsCategoryScreen(
                                                 it !in selectedUpdateSources && it !in updateSourcePriority
                                             }
                                     var priorityPickerVisible by remember { mutableStateOf(false) }
+                                    val priorityAnchor = rememberGlassPopupAnchor()
                                     var priorityRowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
                                     // 与其他下拉设置行共用同一组件（AppPreferenceRow）：排版逐像素一致
                                     AppPreferenceRow(
@@ -318,11 +320,13 @@ fun SettingsCategoryScreen(
                                         value = priorityOrder.firstOrNull()?.let { appSourceLabel(it) }.orEmpty(),
                                         onRowClick = { priorityPickerVisible = true },
                                         onBoundsChanged = { priorityRowBounds = it },
+                                        popupAnchor = priorityAnchor,
                                     )
                                     UpdateSourcePriorityPicker(
                                         show = priorityPickerVisible,
                                         order = priorityOrder,
                                         anchorBounds = priorityRowBounds,
+                                        anchor = priorityAnchor,
                                         onCommit = { newOrder ->
                                             updatesViewModel.setUpdateSourcePriority(newOrder + unselectedPriorityOrder)
                                         },
@@ -330,15 +334,75 @@ fun SettingsCategoryScreen(
                                     )
                                 }
                             }
-                            AppSpinnerPreference(
+                            // 搜索来源：多选并发搜索，同包名按搜索来源优先级取更高优先级的那一个
+                            val searchSourceOptions = AppSource.SearchSourceOptions
+                            var searchSourcesPickerVisible by remember { mutableStateOf(false) }
+                            val searchSourcesAnchor = rememberGlassPopupAnchor()
+                            var searchSourcesRowBounds by remember {
+                                mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+                            }
+                            val orderedSelectedSearchSources =
+                                searchSourceOptions.filter { it in searchSources }
+                            val orderedSelectedSearchLabels = orderedSelectedSearchSources.map { appSourceLabel(it) }
+                            AppPreferenceRow(
                                 title = stringResource(Res.string.search_source),
                                 summary = stringResource(Res.string.search_source_summary),
-                                items = searchSourceOptions.map { appSourceLabel(it) },
-                                selectedIndex = searchSourceOptions.indexOf(selectedSource).coerceAtLeast(0),
-                                onSelectedIndexChange = {
-                                    updatesViewModel.setSearchSource(searchSourceOptions[it])
+                                value = when {
+                                    orderedSelectedSearchSources.size == searchSourceOptions.size ->
+                                        stringResource(Res.string.update_source_all)
+                                    orderedSelectedSearchSources.size > 1 ->
+                                        stringResource(Res.string.update_source_aggregate)
+                                    else -> orderedSelectedSearchLabels.joinToString("、")
                                 },
+                                onRowClick = { searchSourcesPickerVisible = true },
+                                onBoundsChanged = { searchSourcesRowBounds = it },
+                                popupAnchor = searchSourcesAnchor,
                             )
+                            UpdateSourceSelectionPicker(
+                                show = searchSourcesPickerVisible,
+                                options = searchSourceOptions,
+                                selected = searchSources,
+                                anchorBounds = searchSourcesRowBounds,
+                                anchor = searchSourcesAnchor,
+                                onCommit = updatesViewModel::setSearchSources,
+                                onDismissRequest = { searchSourcesPickerVisible = false },
+                            )
+                            // 勾了多个来源时可设优先级：同包名命中多来源时取更前的那个
+                            if (searchSources.size > 1) {
+                                val searchPriorityOrder =
+                                    searchSourcePriority.filter { it in searchSourceOptions && it in searchSources } +
+                                        searchSourceOptions.filter {
+                                            it in searchSources && it !in searchSourcePriority
+                                        }
+                                val unselectedSearchPriorityOrder =
+                                    searchSourcePriority.filter { it !in searchSources } +
+                                        searchSourceOptions.filter {
+                                            it !in searchSources && it !in searchSourcePriority
+                                        }
+                                var searchPriorityPickerVisible by remember { mutableStateOf(false) }
+                                val searchPriorityAnchor = rememberGlassPopupAnchor()
+                                var searchPriorityRowBounds by remember {
+                                    mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+                                }
+                                AppPreferenceRow(
+                                    title = stringResource(Res.string.search_source_priority),
+                                    summary = stringResource(Res.string.search_source_priority_summary),
+                                    value = searchPriorityOrder.firstOrNull()?.let { appSourceLabel(it) }.orEmpty(),
+                                    onRowClick = { searchPriorityPickerVisible = true },
+                                    onBoundsChanged = { searchPriorityRowBounds = it },
+                                    popupAnchor = searchPriorityAnchor,
+                                )
+                                UpdateSourcePriorityPicker(
+                                    show = searchPriorityPickerVisible,
+                                    order = searchPriorityOrder,
+                                    anchorBounds = searchPriorityRowBounds,
+                                    anchor = searchPriorityAnchor,
+                                    onCommit = { newOrder ->
+                                        updatesViewModel.setSearchSourcePriority(newOrder + unselectedSearchPriorityOrder)
+                                    },
+                                    onDismissRequest = { searchPriorityPickerVisible = false },
+                                )
+                            }
                             AppSpinnerPreference(
                                 title = stringResource(Res.string.comment_source),
                                 summary = stringResource(Res.string.comment_source_summary),
@@ -412,7 +476,7 @@ fun SettingsCategoryScreen(
                                         checked = installerState.deltaFallbackNoticeEnabled,
                                         onCheckedChange = installerSettingsViewModel::setDeltaFallbackNoticeEnabled,
                                     )
-                                
+
                                 }
                             }
                             ArrowPreference(
@@ -427,6 +491,21 @@ fun SettingsCategoryScreen(
                             )
                         }
                         SettingsCategories.SEARCH -> {
+                            val preferHigherVersion by updatesViewModel.searchPreferHigherVersion.collectAsStateWithLifecycle()
+                            val showMultipleSources by updatesViewModel.searchShowMultipleSources.collectAsStateWithLifecycle()
+                            SwitchPreference(
+                                title = "优先显示较新版本",
+                                summary = "同一应用来自多个来源时，优先选择版本号较高的结果；版本相同或未知时按来源优先级选择",
+                                checked = preferHigherVersion,
+                                onCheckedChange = updatesViewModel::setSearchPreferHigherVersion,
+                            )
+                            SwitchPreference(
+                                title = "显示同应用的多个来源",
+                                summary = "同一应用在不同来源的搜索结果分别显示",
+                                checked = showMultipleSources,
+                                onCheckedChange = updatesViewModel::setSearchShowMultipleSources,
+                            )
+                            // 精确搜索等搜索过滤设置保留在「搜索」分类；来源多选在「来源」分类（与更新来源同处）
                             SwitchPreference(
                                 title = "精确搜索",
                                 summary = "只保留标题或包名命中的结果，去掉商店推荐的无关项",
@@ -562,13 +641,12 @@ fun SettingsCategoryScreen(
                 }
             }
         }
+        GitHubLoginDialog(
+            show = githubLogin,
+            repository = releaseToken,
+            onDismissRequest = { githubLogin = false },
+        )
     }
-    // miuix 的 OverlayDialog 需常驻挂载、由 show 控制显隐，条件式挂载会导致弹不出来
-    GitHubLoginDialog(
-        show = githubLogin,
-        repository = releaseToken,
-        onDismissRequest = { githubLogin = false },
-    )
 }
 
 /**

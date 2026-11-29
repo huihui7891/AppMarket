@@ -1,6 +1,5 @@
 package com.app.market.ui.component
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.app.market.ui.theme.LocalAppBackgroundImage
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 
@@ -47,19 +45,10 @@ fun CardSegmentContainer(
     val baseColor = containerColor ?: if (LocalAppBackgroundImage.current != null) Color.Transparent else colors.color
     val topCorner = if (isFirst) CardDefaults.CornerRadius else 0.dp
     val bottomCorner = if (isLast) CardDefaults.CornerRadius else 0.dp
+    val useGlass = LocalAppBackgroundImage.current != null
     val surfaceModifier = when {
-        topCorner == 0.dp && bottomCorner == 0.dp ->
-            if (containerBrush != null) Modifier.background(containerBrush)
-            else Modifier.background(baseColor)
-
-        containerBrush != null ->
-            // 渐变走 clip + 画刷铺底：squircle 系列只吃单色
-            Modifier
-                .squircleClip(topCorner, topCorner, bottomCorner, bottomCorner)
-                .background(containerBrush)
-
-        else ->
-            Modifier.squircleSurface(baseColor, topCorner, topCorner, bottomCorner, bottomCorner)
+        useGlass -> Modifier.backgroundCardMaterial(topCorner, bottomCorner, segmented = !(isFirst && isLast))
+        else -> Modifier.plainSegmentMaterial(topCorner, bottomCorner, baseColor, containerBrush)
     }
     CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
         Column(

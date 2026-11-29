@@ -3,9 +3,11 @@ package com.app.market.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.app.market.domain.model.download.mergedPackageDownloadStates
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.download.DownloadTaskKey
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppSource
@@ -17,15 +19,19 @@ import com.app.market.domain.repository.MarketRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
+import com.app.market.domain.repository.WandoujiaRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.actionKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -48,6 +54,7 @@ class AppDetailViewModel(
     private val prefs: UpdatePreferencesRepository,
     private val uiPlatform: UiPlatform,
     private val google: com.app.market.domain.repository.GooglePlayRepository,
+    private val wandoujia: WandoujiaRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AppDetailUiState())
@@ -66,15 +73,61 @@ class AppDetailViewModel(
     val historicalVersions: StateFlow<HistoricalVersionsState> = _historicalVersions.asStateFlow()
     private var historyJob: Job? = null
 
+    /**
+     * 豌豆荚是否收录当前应用：非豌豆荚来源的详情页也能显示历史版本的前提。
+     * 进入详情页时按包名向豌豆荚搜索，精确命中包名才拿到 appId；null = 未命中/未查，不显示入口。
+     */
+    data class WandoujiaHistoryAvailability(val appId: Long, val packageName: String)
+
+    private val _wandoujiaHistory =
+        MutableStateFlow<WandoujiaHistoryAvailability?>(null)
+    val wandoujiaHistory: StateFlow<WandoujiaHistoryAvailability?> = _wandoujiaHistory.asStateFlow()
+    private var wandoujiaProbeJob: Job? = null
+
+    /** 进入详情页时探测：豌豆荚收录了这个包就有历史版本入口，否则没有。失败静默当未收录。 */
+    fun probeWandoujiaHistory(packageName: String, displayName: String) {
+        wandoujiaProbeJob?.cancel()
+        _wandoujiaHistory.value = null
+        wandoujiaProbeJob = viewModelScope.launch {
+            val query = displayName.ifBlank { packageName.substringAfterLast('.') }
+            val hit = runCatchingCancellable { wandoujia.search(query) }
+                .getOrNull()?.items
+                ?.firstOrNull { it.packageName.equals(packageName, ignoreCase = true) && it.appId > 0L }
+            if (hit != null) {
+                _wandoujiaHistory.value = WandoujiaHistoryAvailability(hit.appId, packageName)
+            }
+        }
+    }
+
     fun loadHistoricalVersions(packageName: String, force: Boolean = false) {
         val state = _historicalVersions.value
         if (state.loading && state.packageName == packageName) return
         // 同一应用已成功取过就复用；失败过的允许重取（重新打开面板或点重试）
         if (!force && state.loaded && state.errorMessage.isEmpty() && state.packageName == packageName) return
         historyJob?.cancel()
+        val cacheKey = "historical_versions_v1:$packageName"
+        // 先落持久缓存（受「页面缓存」开关控制，关闭时 readPageCache 返回 null）。
+        if (!force) {
+            viewModelScope.launch {
+                val cached = runCatchingCancellable {
+                    prefs.readPageCache(cacheKey)?.let(PageCacheCodec::decodeHistoricalVersions)
+                }.getOrNull()
+                if (cached != null && _historicalVersions.value.packageName == packageName &&
+                    _historicalVersions.value.versions.isEmpty()) {
+                    _historicalVersions.update {
+                        it.copy(loading = false, loaded = true, errorMessage = "", versions = cached)
+                    }
+                }
+            }
+        }
         historyJob = viewModelScope.launch {
             _historicalVersions.update { it.copy(packageName = packageName, loading = true, errorMessage = "") }
             val result = runCatchingCancellable { google.historicalVersions(packageName) }
+            result.getOrNull()?.let { versions ->
+                runCatchingCancellable {
+                    prefs.writePageCache(cacheKey, PageCacheCodec.encodeHistoricalVersions(versions))
+                }
+            }
             _historicalVersions.update {
                 it.copy(
                     loading = false,
@@ -86,7 +139,15 @@ class AppDetailViewModel(
         }
     }
 
-    val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
+    /** 单版本用底层按包名状态；同应用多版本并发时用按版本任务派生出「一条 + 总进度」。 */
+    val downloadStates: StateFlow<Map<String, DownloadState>> =
+        combine(downloads.states, downloads.taskStates) { byPackage, byTask ->
+            mergedPackageDownloadStates(byPackage, byTask)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = downloads.states.value,
+        )
 
     /** LSPosed 一版多附件：当前正式版可下载的 APK 列表（其余来源为空）。 */
     private val _moduleAssets = MutableStateFlow<List<com.app.market.domain.model.market.ModuleAsset>>(emptyList())
@@ -140,7 +201,7 @@ class AppDetailViewModel(
     private var releasesJob: Job? = null
     private var moduleReleasesGeneration = 0L
     private var moduleCacheIdentity: String? = null
-    private val pendingDownloads = mutableSetOf<String>()
+    private val pendingDownloads = mutableSetOf<Any>()
 
     init {
         viewModelScope.launch {
@@ -161,6 +222,14 @@ class AppDetailViewModel(
         _uiState.update { it.copy(loading = true, errorMessage = "") }
         loadJob = viewModelScope.launch {
             val cacheKey = "detail_v1:${source.token}:$appId:$packageName:${externalQuery.orEmpty()}"
+            // 榜单仓库标识可直接用于请求发布记录，不必等待详情、README 或 APK 解析。
+            if (source == AppSource.GITHUB && packageName.startsWith("github-repo:")) {
+                val path = packageName.removePrefix("github-repo:")
+                loadModuleAssets(MarketAppInfo(appId = appId, packageName = packageName,
+                    displayName = path.substringAfterLast('/'), publisherName = path.substringBeforeLast('/'),
+                    versionName = "", versionCode = 0L, icon = "", apkSize = 0L,
+                    ratingScore = 0.0, openLink = "https://github.com/$path", source = source))
+            }
             val cached = runCatchingCancellable { prefs.readPageCache(cacheKey) }.getOrNull()
                 ?.let(PageCacheCodec::decodeDetail)
             if (cached != null) {
@@ -182,6 +251,10 @@ class AppDetailViewModel(
                 }
                 loadOptionalSections(source, detail)
                 loadModuleAssets(detail.app)
+                // 非 Google/豌豆荚来源：探测豌豆荚是否收录此包，决定详情页是否显示历史版本入口
+                if (source != AppSource.GOOGLE && source != AppSource.WANDOUJIA) {
+                    probeWandoujiaHistory(detail.app.packageName, detail.app.displayName)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -257,6 +330,7 @@ class AppDetailViewModel(
         }
         val identity = "${app.source.token}:${app.openLink.ifBlank { app.packageName }}"
         val cacheKey = "module_releases_v1:$identity"
+        if (moduleCacheIdentity == identity && releasesJob?.isActive == true) return
         if (moduleCacheIdentity != identity) {
             moduleCacheIdentity = identity
             _moduleReleases.value = emptyList()
@@ -278,16 +352,26 @@ class AppDetailViewModel(
         _moduleReleasesLoading.value = true
         releasesJob = viewModelScope.launch {
             try {
-                val cachedReleases = runCatchingCancellable { prefs.readPageCache(cacheKey) }
-                    .getOrNull()?.let(PageCacheCodec::decodeModuleReleases)
+                val cachedReleases = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatchingCancellable { prefs.readPageCache(cacheKey) }
+                        .getOrNull()?.let(PageCacheCodec::decodeModuleReleases)
+                }
                 if (releasesGeneration == moduleReleasesGeneration && _moduleReleases.value.isEmpty() && cachedReleases != null) {
                     _moduleReleases.value = cachedReleases
                 }
-                val result = runCatchingCancellable { sources.moduleReleases(app.source, app) }
+                val result = runCatchingCancellable {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        sources.moduleReleases(app.source, app)
+                    }
+                }
                 result.onSuccess { releases ->
                     if (releasesGeneration == moduleReleasesGeneration) {
                         _moduleReleases.value = releases
-                        runCatchingCancellable { prefs.writePageCache(cacheKey, PageCacheCodec.encodeModuleReleases(releases)) }
+                        runCatchingCancellable {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                prefs.writePageCache(cacheKey, PageCacheCodec.encodeModuleReleases(releases))
+                            }
+                        }
                     }
                 }.onFailure { uiPlatform.showToast(it.message ?: "获取历史版本失败") }
             } finally {
@@ -337,7 +421,9 @@ class AppDetailViewModel(
     /** 下载指定 versionCode（Google Play 历史版本）：按用户输入的版本号取包，不做新旧比较。仅下载不安装。 */
     fun installVersion(app: MarketAppInfo, versionCode: Long, versionName: String) {
         if (app.isReservation() || app.isDownloadBlocked()) return
-        if (!pendingDownloads.add(app.packageName)) return
+        // 历史版本多选：直接用任务的天然身份（来源+版本+包名）去重，不另造字符串 ID。
+        val dedupeKey = DownloadTaskKey(app.packageName, versionCode, app.source)
+        if (!pendingDownloads.add(dedupeKey)) return
         viewModelScope.launch {
             try {
                 runCatchingCancellable {
@@ -346,7 +432,7 @@ class AppDetailViewModel(
                     .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
-                pendingDownloads.remove(app.packageName)
+                pendingDownloads.remove(dedupeKey)
             }
         }
     }
@@ -354,7 +440,9 @@ class AppDetailViewModel(
     /** 「另存」历史版本：弹系统文档创建器选保存位置，下载完成后把安装包写到所选位置（仅下载不安装）。 */
     fun saveVersionAs(app: MarketAppInfo, versionCode: Long, versionName: String) {
         if (app.isReservation() || app.isDownloadBlocked()) return
-        if (!pendingDownloads.add(app.packageName)) return
+        // 历史版本多选另存：直接用任务的天然身份（来源+版本+包名）去重，不另造字符串 ID。
+        val dedupeKey = DownloadTaskKey(app.packageName, versionCode, app.source)
+        if (!pendingDownloads.add(dedupeKey)) return
         viewModelScope.launch {
             try {
                 val fileName = "${app.displayName}-$versionCode.apk"
@@ -366,7 +454,7 @@ class AppDetailViewModel(
                     .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false, saveUri = uri) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
-                pendingDownloads.remove(app.packageName)
+                pendingDownloads.remove(dedupeKey)
             }
         }
     }

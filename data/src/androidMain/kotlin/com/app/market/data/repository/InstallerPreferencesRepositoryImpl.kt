@@ -50,6 +50,25 @@ internal class InstallerPreferencesRepositoryImpl(
         preferences.put(InstallerPreferenceKeys.PackageSaveDirectory, normalized)
     }
 
+    override suspend fun customPackageSavePath(): Boolean =
+        preferences.read(InstallerPreferenceKeys.CustomPackageSavePath)
+
+    override suspend fun setCustomPackageSavePath(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.CustomPackageSavePath, enabled)
+        if (!enabled) preferences.put(InstallerPreferenceKeys.DeletePackageAfterInstall, true)
+    }
+
+    override fun observePackageSavePathEnabled(): kotlinx.coroutines.flow.Flow<Pair<String, Boolean>> =
+        kotlinx.coroutines.flow.combine(
+            preferences.observe(InstallerPreferenceKeys.PackageSaveDirectory),
+            preferences.observe(InstallerPreferenceKeys.CustomPackageSavePath),
+        ) { directory, enabled ->
+            val normalized = directory.orEmpty()
+                .ifBlank { com.app.market.domain.repository.InstallerPreferencesRepository.DEFAULT_PACKAGE_SAVE_DIRECTORY }
+                .let { if (it.endsWith("/")) it else "$it/" }
+            normalized to enabled
+        }
+
     override suspend fun privilegeCommand(): String {
         val stored = preferences.read(InstallerPreferenceKeys.PrivilegeCommand).orEmpty().ifBlank { "su" }
         com.app.market.data.install.RootPrivilegeCommand.command = stored
@@ -158,9 +177,9 @@ internal class InstallerPreferencesRepositoryImpl(
         preferences.put(InstallerPreferenceKeys.PrivilegeCommand, value)
     }
 
-    override suspend fun deletePackageAfterInstall(): Boolean = runCatching {
-        preferences.read(InstallerPreferenceKeys.DeletePackageAfterInstall)
-    }.getOrDefault(true)
+    override suspend fun deletePackageAfterInstall(): Boolean =
+        if (!customPackageSavePath()) true
+        else preferences.read(InstallerPreferenceKeys.DeletePackageAfterInstall)
 
     override suspend fun setDeletePackageAfterInstall(value: Boolean) {
         preferences.put(InstallerPreferenceKeys.DeletePackageAfterInstall, value)

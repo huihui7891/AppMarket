@@ -1,6 +1,6 @@
 package com.app.market.platform
 
-import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
@@ -14,7 +14,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.widget.Toast
+import com.app.market.domain.repository.InstallerPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -27,29 +29,9 @@ class AndroidUiPlatform(
     private val context: Context,
     private val permissions: AndroidPermissionCoordinator,
     private val saveLocations: AndroidSaveLocationCoordinator,
+    private val installerPreferences: InstallerPreferencesRepository,
 ) : UiPlatform {
     override val packageInstallationSupported: Boolean = true
-
-    // 仅比较剪贴板描述的时间戳：读描述不会触发系统「已粘贴」提示，内容没变就不读正文
-    private var lastClipTimestamp = -1L
-
-    override suspend fun readNewClipboardText(): String? {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-        val description = clipboard.primaryClipDescription ?: return null
-        if (!description.hasMimeType("text/*")) return null
-        if (description.timestamp == lastClipTimestamp) return null
-        lastClipTimestamp = description.timestamp
-        return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-    }
-    override suspend fun readClipboardText(): String? {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-        val description = clipboard.primaryClipDescription
-        if (description != null && description.hasMimeType("text/*")) {
-            // 同步时间戳：主动读过之后，链接识别提示不再对同一份内容重复弹
-            lastClipTimestamp = description.timestamp
-        }
-        return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-    }
 
     override fun shareText(text: String): ShareResult {
         val send = Intent(Intent.ACTION_SEND)
@@ -57,6 +39,32 @@ class AndroidUiPlatform(
             .putExtra(Intent.EXTRA_TEXT, text)
         val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return if (runCatching { context.startActivity(chooser) }.isSuccess) ShareResult.Shared else ShareResult.Failed
+    }
+
+    override fun copyText(text: String): Boolean = runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+        true
+    }.getOrDefault(false)
+
+    override suspend fun shareLogFile(): ShareResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val custom = installerPreferences.customPackageSavePath()
+            val logFile = if (custom) {
+                File(installerPreferences.packageSaveDirectory(), "appmarket.log")
+            } else {
+                File(File(context.filesDir, InstallerPreferencesRepository.PRIVATE_LOG_DIRECTORY), "appmarket.log")
+            }
+            if (!logFile.isFile) return@runCatching ShareResult.Failed
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", logFile)
+            val send = Intent(Intent.ACTION_SEND)
+            send.type = "text/plain"
+            send.putExtra(Intent.EXTRA_STREAM, uri)
+            send.clipData = ClipData.newRawUri(null, uri)
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(chooser) }.isSuccess) ShareResult.Shared else ShareResult.Failed
+        }.getOrDefault(ShareResult.Failed)
     }
 
     override suspend fun exportLogFile(fileName: String, content: String): String? =

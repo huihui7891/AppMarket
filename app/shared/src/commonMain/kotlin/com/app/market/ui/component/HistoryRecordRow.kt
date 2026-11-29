@@ -147,10 +147,11 @@ fun HistoryRecordRow(
 
 /** 全局「来源显示」设置：关闭 / 普通 / 品牌卡片。更新、下载、历史等页面共用。 */
 @Composable
-fun rememberDownloadSourceBadge(): DownloadSourceBadge = koinInject<ThemePreferencesRepository>()
-    .downloadSourceBadge
-    .collectAsStateWithLifecycle()
-    .value
+fun rememberDownloadSourceBadge(): DownloadSourceBadge =
+    koinInject<ThemePreferencesRepository>()
+        .downloadSourceBadge
+        .collectAsStateWithLifecycle()
+        .value
 
 /**
  * 应用名右侧的「来源」小标签（普通模式）：浅主题色胶囊，不跟随来源品牌色。

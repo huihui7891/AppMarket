@@ -23,10 +23,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.EaseInOutCubic
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.Path
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.glassAccentFill
+import kotlin.math.sin
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -77,13 +86,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -135,6 +142,7 @@ import com.app.market.resources.updates_title
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.component.OceanProgressFill
 import com.app.market.ui.component.SourceTag
 import com.app.market.ui.component.rememberDownloadSourceBadge
 import com.app.market.ui.component.AppButton
@@ -161,7 +169,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -173,12 +181,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.state.ToggleableState
-import top.yukonga.miuix.kmp.basic.Checkbox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateDpAsState
 
 @Composable
 fun UpdatesTab(
@@ -226,7 +231,7 @@ fun UpdatesTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(com.app.market.ui.component.backgroundAwareContainerColor())
                     .then(backdropModifier), label = "updates"
             ) { target ->
             when (target) {
@@ -328,10 +333,14 @@ private fun UpdatesCardList(
         item(key = "summary") {
             var cardLeftX by remember { mutableStateOf(0f) }
             // 与刚进更新页弹出的检测进度条同一口径：已拉取到的更新来源 / 更新来源总数
-            val batchProgress = if (checkTotal > 0) checkDone.toFloat() / checkTotal else 0f
-            // 进度色块：检测期间蓝色铺底，满了回到白卡
-            val filling = batchProgress > 0f && batchProgress < 1f
-            Card(
+            val targetProgress = if (checkTotal > 0) (checkDone.toFloat() / checkTotal).coerceIn(0f, 1f) else 0f
+            val batchProgress by animateFloatAsState(targetProgress, tween(450), label = "updateSummaryProgress")
+            val checking = checkTotal > 0 && checkDone < checkTotal
+            val filling = checkTotal > 0 && (checking || batchProgress < 0.999f)
+            val glassMode = LocalAppBackgroundImage.current != null
+            val progressFill = if (glassMode) MiuixTheme.colorScheme.primary.copy(alpha = 0.65f) else AppMarketBrandColor
+            SummaryProgressCard(
+                useSwitchGlass = glassMode && filling,
                 modifier = Modifier
                     .padding(bottom = 20.dp)
                     .fillMaxWidth(),
@@ -342,21 +351,13 @@ BoxWithConstraints(
                     // 进度块只从左侧铺到 batchProgress 位置：这个宽度就是「蓝色已经盖到哪里」
                     val barWidth = maxWidth * batchProgress.coerceIn(0f, 1f)
                     if (filling) {
-                        Box(
-                            Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        0f to AppMarketBrandColor,
-                                        batchProgress to AppMarketBrandColor,
-                                        batchProgress to Color.Transparent,
-                                        1f to Color.Transparent,
-                                    )
-                                ),
+                        OceanProgressFill(
+                            progress = batchProgress,
+                            color = progressFill,
+                            modifier = Modifier.matchParentSize(),
                         )
                     }
-                    val checking = checkTotal > 0 && checkDone < checkTotal
-                    // 检查完成：标题「向下 + 变大 + 平移居中」一个连续动画；检查中保持原样
+                    // 检查完成后保留标题原有的过渡。
                     val titleAnim by animateFloatAsState(
                         targetValue = if (checking) 0f else 1f,
                         animationSpec = tween(durationMillis = 400, easing = EaseInOutCubic),
@@ -418,7 +419,13 @@ BoxWithConstraints(
                                 cornerRadius = 100.dp,
                                 minHeight = 34.dp,
                                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                colors = if (glassMode) ButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                    contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+                                ) else ButtonDefaults.buttonColorsPrimary(),
+                                glassCapsule = true,
+                                glassPreserveContainer = true,
+                                glassCornerRadius = 50.dp,
                             )
                             // 更新总大小：常显在「全部更新」下方（原来挂在检查进度里，检查完会消失）
                             if (totalUpdateSize > 0L) {
@@ -560,13 +567,13 @@ private fun UpdatesHeader(onBack: () -> Unit) {
 }
 
 // 也被更新历史页复用：折叠态把日志空白压平成单行
-/** 更新卡片展开动画：正文高度变化与操作行出入场共用一个时长。 */
-private val changeLogExpandSpec = tween<IntSize>(durationMillis = 200)
-private val changeLogFadeSpec = tween<Float>(durationMillis = 200)
+// 更新卡片展开动画：正文高度变化与操作行出入场共用一个弹簧（单一动画驱动，避免逐帧重排卡顿）。
+private val changeLogExpandSpec = spring<IntSize>(stiffness = 420f, dampingRatio = 1f)
+private val changeLogFadeSpec = spring<Float>(stiffness = 420f, dampingRatio = 1f)
 
-/** 收起只有一段：卡片高度从「忽略」那一行起平滑向上收缩，不再有第二次跳变。 */
-private val changeLogCollapseSpec = tween<IntSize>(durationMillis = 260, easing = FastOutSlowInEasing)
-private val changeLogCollapseFadeSpec = tween<Float>(durationMillis = 200)
+/** 收起：卡片高度从「忽略」那一行起平滑向上收缩，与展开同款弹簧、只一段。 */
+private val changeLogCollapseSpec = spring<IntSize>(stiffness = 420f, dampingRatio = 1f)
+private val changeLogCollapseFadeSpec = spring<Float>(stiffness = 420f, dampingRatio = 1f)
 
 internal val WhitespaceRegex = Regex("\\s+")
 
@@ -624,7 +631,9 @@ private fun UpdateItemRow(
     val letterColors = if (sourceBranded) appSourceLetterColors(app.source, dark) else null
     val isGooglePlay = sourceBranded && app.appId != SELF_UPDATE_APP_ID && app.source == AppSource.GOOGLE
     // 彩色（渐变/逐字母）比单色更容易被底色吃掉，透明度给得更高一档
-    val brandAlpha = if (isGooglePlay || letterColors != null) 0.30f else 0.14f
+    val brandAlpha = if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) {
+        if (isGooglePlay || letterColors != null) 0.48f else 0.32f
+    } else if (isGooglePlay || letterColors != null) 0.30f else 0.14f
     val brandTextLayout = remember(brandText, letterColors) {
         if (brandText.isEmpty()) null
         else textMeasurer.measure(
@@ -685,11 +694,13 @@ private fun UpdateItemRow(
             }
         }
         }
-    // 多选模式下收紧行内边距：卡片本体缩小时卡片间距也一起缩
-    val rowPadding by animateDpAsState(
-        targetValue = if (multiSelectMode) 10.dp else 16.dp,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "rowPadding",
+    // 多选模式只上下收紧行距：弹簧动画，左右不动，不缩放。
+    // 刚度调高（临界阻尼不过冲）：列表里每张卡同时跑这个 padding 动画，
+    // 低刚度会拖出几十帧、每帧触发 LazyColumn 重排，观感就是「卡、掉帧」。
+    val rowVerticalPadding by animateDpAsState(
+        targetValue = if (multiSelectMode) 6.dp else 16.dp,
+        animationSpec = spring(stiffness = 1400f, dampingRatio = 1f),
+        label = "rowVerticalPadding",
     )
     Column(
         modifier = Modifier
@@ -699,7 +710,7 @@ private fun UpdateItemRow(
                 onClick = { if (multiSelectMode) onToggleSelect() else onOpenDetail() },
                 onLongClick = onLongPress,
             )
-            .padding(rowPadding)
+            .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
             // 整张卡的高度统一由这一处动画驱动：正文与操作行不再各自动高度互相抢
             .animateContentSize(
                 animationSpec = if (expanded) changeLogExpandSpec else changeLogCollapseSpec,
@@ -781,18 +792,53 @@ private fun UpdateItemRow(
                 }
             }
             if (multiSelectMode) {
-                // 多选模式：更新按钮变成勾选框
-                Checkbox(
-                    state = if (multiSelected) ToggleableState.On else ToggleableState.Off,
-                    onClick = { onToggleSelect() },
-                    modifier = Modifier.padding(end = 16.dp),
-                )
+                // 未选中=空液态玻璃；选中=更新按钮同款玻璃+半透明蓝填充+同款前景色勾。
+                val glassMode = LocalAppBackgroundImage.current != null
+                val checkColors = if (multiSelected) {
+                    if (glassMode) {
+                        ButtonDefaults.buttonColors(
+                            color = glassAccentFill(),
+                            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+                        )
+                    } else {
+                        ButtonDefaults.buttonColorsPrimary()
+                    }
+                } else {
+                    ButtonDefaults.buttonColors(color = Color.Transparent)
+                }
+                AppButton(
+                    onClick = onToggleSelect,
+                    modifier = Modifier.padding(end = 16.dp).size(30.dp),
+                    minWidth = 30.dp,
+                    minHeight = 30.dp,
+                    cornerRadius = 100.dp,
+                    insideMargin = PaddingValues(0.dp),
+                    colors = checkColors,
+                    glassCapsule = glassMode,
+                    glassPreserveContainer = true,
+                    glassCornerRadius = 15.dp,
+                    glassShowShadow = false,
+                    glassBackdrop = LocalPageGlassBackdrop.current,
+                ) {
+                    if (multiSelected) {
+                        com.app.market.ui.component.AppButtonText(
+                            text = "✓",
+                            textAlign = TextAlign.Center,
+                            autoSize = false,
+                            textStyle = MiuixTheme.textStyles.body1.copy(
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                }
             } else {
                 AppActionButton(
                     packageName = app.packageName,
                     actionText = actionText,
                     actionKind = AppActionKind.UPDATE,
                     downloadState = downloadState,
+                    // 列表内嵌控件不使用弹窗投影；其他页面和全部更新保持原有外观。
+                    showCapsuleShadow = false,
                     onAction = onAction,
                     onResumeDownload = onAction,
                     onInstallDownloaded = onInstallDownloaded,
@@ -920,15 +966,42 @@ internal fun updateSizeText(app: MarketAppInfo) = buildAnnotatedString {
     )
 }
 
+@Composable
+private fun SummaryProgressCard(
+    useSwitchGlass: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (useSwitchGlass) {
+        val shape = RoundedCornerShape(CardDefaults.CornerRadius)
+        top.yukonga.miuix.kmp.basic.Card(
+            modifier = modifier.clip(shape).backgroundCapsuleMaterial(LocalPageGlassBackdrop.current, CardDefaults.CornerRadius),
+            colors = CardDefaults.defaultColors().copy(color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+            content = content,
+        )
+    } else {
+        Card(modifier = modifier, content = content)
+    }
+}
+
+
 /** 更新检查进度条：确定态进度 + 「检查更新中 x/y」。total<=0 时无进度可报，不显示。 */
 @Composable
 private fun UpdateCheckProgressBar(done: Int, total: Int, modifier: Modifier = Modifier) {
-    val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val targetProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val progress by animateFloatAsState(targetProgress, tween(450), label = "updateCheckProgress")
+    val glassMode = LocalAppBackgroundImage.current != null
+    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    val fill = MiuixTheme.colorScheme.primary.copy(alpha = if (glassMode) 0.65f else 1f)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LinearProgressIndicator(
-            progress = progress,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Box(
+            modifier = Modifier.fillMaxWidth().height(12.dp)
+                .clip(RoundedCornerShape(50))
+                .then(if (glassMode) Modifier.backgroundCapsuleMaterial() else Modifier)
+                .background(track),
+        ) {
+            OceanProgressFill(progress, fill, Modifier.matchParentSize())
+        }
         Text(
             text = stringResource(Res.string.update_check_progress, done, total),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

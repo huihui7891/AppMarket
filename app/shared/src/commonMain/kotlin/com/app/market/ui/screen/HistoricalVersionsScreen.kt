@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.download.DownloadTaskKey
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.HistoricalVersion
 import com.app.market.resources.Res
 import com.app.market.resources.date_full
@@ -123,11 +124,9 @@ fun HistoricalVersionsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = state.errorMessage,
+                        com.app.market.ui.component.ErrorDetails(
+                            raw = state.errorMessage,
                             color = MiuixTheme.colorScheme.onErrorContainer,
-                            style = MiuixTheme.textStyles.main,
-                            textAlign = TextAlign.Center,
                         )
                         AppTextButton(
                             text = stringResource(Res.string.retry),
@@ -142,7 +141,7 @@ fun HistoricalVersionsScreen(
                 key = { _, version -> version.versionId },
             ) { index, version ->
                 val downloadState = downloadStates[
-                    DownloadTaskKey(version.packageName, version.versionCode)
+                    DownloadTaskKey(version.packageName, version.versionCode, AppSource.WANDOUJIA)
                 ]
                 CardSegmentContainer(
                     isFirst = index == 0,

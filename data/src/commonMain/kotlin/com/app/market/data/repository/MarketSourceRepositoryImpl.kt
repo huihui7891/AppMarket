@@ -90,7 +90,8 @@ internal class MarketSourceRepositoryImpl(
         keyword: String,
         page: Int,
     ): kotlinx.coroutines.flow.Flow<SearchPage>? =
-        if (source == AppSource.GITHUB) releaseSource.searchIncremental(source, keyword, page) else null
+        if (source == AppSource.GITHUB) releaseSource.searchIncremental(source, keyword, page)
+            .map { it.withRealNames() } else null
 
     override suspend fun lsposedIcon(packageName: String): String? = lsposed.readmeIcon(packageName)
 
@@ -100,10 +101,26 @@ internal class MarketSourceRepositoryImpl(
         // 「获取真实应用名」开关只决定显示选用；查询能力始终提供（历史记录等要随开关实时切换）
         com.app.market.data.platform.installedAppLabel(packageName)
 
-    /** 已装应用补本地真实 label；显示层按「获取真实应用名」开关即时选用（切换立即生效）。 */
+    /** Prefer the installed application icon; retain the source icon when unavailable. */
     private suspend fun MarketAppInfo.withRealName(): MarketAppInfo {
-        val label = runCatching { com.app.market.data.platform.installedAppLabel(packageName) }.getOrNull()
-        return if (label.isNullOrBlank()) this else copy(localLabel = label)
+        val label = try {
+            com.app.market.data.platform.installedAppLabel(packageName)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        val localIcon = try {
+            com.app.market.data.platform.installedAppIconUrl(packageName)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+        return copy(
+            localLabel = label?.takeIf { it.isNotBlank() } ?: localLabel,
+            icon = localIcon ?: icon,
+        )
     }
     private suspend fun List<MarketAppInfo>.withRealNames(): List<MarketAppInfo> = map { it.withRealName() }
     private suspend fun SearchPage.withRealNames(): SearchPage = copy(items = items.withRealNames())

@@ -19,6 +19,8 @@ interface DownloadRepository {
     fun install(packageName: String)
     fun cancel(packageName: String)
     fun cancel(packageName: String, versionCode: Long)
+    /** 按来源+版本精确暂停（同包同版本不同来源互不干扰）。 */
+    fun cancel(key: DownloadTaskKey)
     fun clear(packageName: String)
     fun consumePendingUserAction()
 }

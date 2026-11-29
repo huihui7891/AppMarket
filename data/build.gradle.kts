@@ -37,6 +37,7 @@ kotlin {
                 implementation(libs.dhizuku.api)
                 implementation(libs.rikka.shizuku.provider)
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.snakeyaml)
             }
         }
         named("desktopMain") {

@@ -51,6 +51,9 @@ import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.CollapsibleMarketScaffold
+import com.app.market.ui.component.backgroundCardMaterial
+import com.app.market.ui.component.backgroundAwareContainerColor
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.RelatedAppsList
 import com.app.market.ui.util.allowColorSampling
@@ -200,7 +203,7 @@ fun TodayArticleScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface)
+                .background(if (LocalAppBackgroundImage.current != null) backgroundAwareContainerColor() else MiuixTheme.colorScheme.surface)
                 .then(backdropModifier),
         ) {
             when {
@@ -269,10 +272,9 @@ private fun ArticleErrorState(message: String, safePadding: PaddingValues) {
                 bottom = safePadding.calculateBottomPadding(),
             ),
     ) {
-        Text(
-            text = message,
+        com.app.market.ui.component.ErrorDetails(
+            raw = message,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.main,
             modifier = Modifier.align(Alignment.Center).padding(24.dp),
         )
     }
@@ -287,12 +289,14 @@ private fun ArticleContent(
     onOpenApp: (MarketAppInfo) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    val hasBackground = LocalAppBackgroundImage.current != null
+    val containerColor = if (hasBackground) backgroundAwareContainerColor() else MiuixTheme.colorScheme.background
 
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.background)
+            .then(if (hasBackground) Modifier.backgroundCardMaterial(0.dp) else Modifier.background(containerColor))
             .scrollEndHaptic()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),

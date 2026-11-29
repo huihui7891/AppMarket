@@ -5,31 +5,35 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.app.market.data.install.network.ArtifactSourceReader
 import com.app.market.data.install.storage.ArtifactStagingStore
+import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import java.io.File
 
-/** 把请求的全部远端 artifact 断点续传暂存到本地，返回与 artifacts 对齐的暂存文件（本地源为 null）。 */
+/** 把请求的全部远端 artifact 断点续传到安装包保存路径，返回与 artifacts 对齐的成品文件（本地源为 null）。 */
 internal class PackageStagingDownloader(
     private val context: Context,
     private val sourceReader: ArtifactSourceReader,
     private val staging: ArtifactStagingStore,
+    private val packageStore: MediaStorePackageStore,
 ) {
     suspend fun stage(
         request: InstallRequest,
         onProgress: suspend (completed: Long, total: Long) -> Unit,
     ): List<File?> {
         val remoteBytes = request.artifacts.filter { it.source !is InstallSource.Local }.sumOf { it.size }
-        staging.ensureSpaceFor(request.id, remoteBytes)
+        val directory = staging.directory(request)
+        staging.ensureSpaceFor(directory, remoteBytes)
         // 分母按 artifact 维护而非一次算死：增量降级为全量时对应项会从补丁大小切到整包大小
         val totals = LongArray(request.artifacts.size) { request.artifacts[it].transferSize }
         val transferred = LongArray(request.artifacts.size)
         var lastProgressAt = 0L
         val staged = request.artifacts.mapIndexed { index, artifact ->
             if (artifact.source is InstallSource.Local) return@mapIndexed null
-            val target = staging.artifactFile(request.id, index, artifact.name)
-            sourceReader.stage(artifact, target, staging.patchFile(request.id, index)) { bytes, artifactTotal ->
+            val part = staging.partFile(directory, request.id, index, artifact.name)
+            val patch = staging.patchFile(directory, request.id, index)
+            sourceReader.stage(artifact, part, patch) { bytes, artifactTotal ->
                 transferred[index] = bytes
                 totals[index] = artifactTotal
                 val completed = transferred.sum()
@@ -42,7 +46,14 @@ internal class PackageStagingDownloader(
                     onProgress(completed, total)
                 }
             }
-            target
+            // 下载完成：半成品原地改名成成品，文件名由保存路径规则决定
+            staging.finalize(part, packageStore.displayName(request, index, artifact.name))
+        }
+        // 节流会丢掉满额那一帧：必须补发一次最终进度，否则界面停在 99%
+        val finalCompleted = transferred.sum()
+        val finalTotal = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
+        if (finalCompleted > 0L && finalCompleted == finalTotal) {
+            onProgress(finalCompleted, finalTotal)
         }
         verifyBaseApk(request, staged)
         return staged
@@ -81,11 +92,5 @@ internal class PackageStagingDownloader(
                 "InstallVerify: version differs (expected ${request.versionCode}, got $actualVersion), continue",
             )
         }
-    }
-
-    fun clear(taskId: String) = staging.clear(taskId)
-
-    private companion object {
-        const val PROGRESS_STEP_BYTES = 1024L * 1024L
     }
 }

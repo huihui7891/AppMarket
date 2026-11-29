@@ -25,6 +25,10 @@ data class InstallerSettingsUiState(
     val apkCopyEnabled: Boolean = false,
     val apkCopyDirectory: String = "",
     val packageSaveDirectory: String = "/storage/emulated/0/Download/AppMarket/",
+    /** 自定义安装包保存路径开关；关闭时安装包与日志存到应用私有目录。 */
+    val customPackageSavePath: Boolean = true,
+    /** 安装完成后自动删除安装包；关闭自定义保存路径时强制为 true。 */
+    val deletePackageAfterInstall: Boolean = true,
     val userActionNotRequiredConfigurable: Boolean = false,
     val userActionNotRequiredEnabled: Boolean = false,
     val deltaUpdateSupported: Boolean = false,
@@ -106,12 +110,19 @@ class InstallerSettingsViewModel(
         if (persistedPackage.isNotBlank() && selectedPackage.isBlank()) {
             controller.setThirdPartyInstallerPackage("")
         }
+        val customSavePath = controller.customPackageSavePath()
         _uiState.value = InstallerSettingsUiState(
             mode = mode,
             saveToDownloads = controller.saveToDownloads(),
             apkCopyEnabled = controller.apkCopyEnabled(),
             apkCopyDirectory = controller.apkCopyDirectory(),
             packageSaveDirectory = controller.packageSaveDirectory(),
+            customPackageSavePath = customSavePath,
+            deletePackageAfterInstall = if (customSavePath) {
+                controller.deletePackageAfterInstall()
+            } else {
+                true
+            },
             userActionNotRequiredConfigurable = controller.userActionNotRequiredConfigurable(),
             userActionNotRequiredEnabled = controller.userActionNotRequiredEnabled(),
             deltaUpdateSupported = controller.deltaUpdateSupported(),
@@ -152,6 +163,8 @@ class InstallerSettingsViewModel(
         runCatching { controller.deletePackageAfterInstall() }.getOrDefault(true)
 
     fun setDeletePackageAfterInstall(value: Boolean) {
+        if (!_uiState.value.customPackageSavePath) return
+        _uiState.update { it.copy(deletePackageAfterInstall = value) }
         viewModelScope.launch { controller.setDeletePackageAfterInstall(value) }
     }
 
@@ -227,6 +240,16 @@ class InstallerSettingsViewModel(
         _uiState.update { it.copy(packageSaveDirectory = value) }
         // 日志跟随安装包路径（应用启动时按此配置落位）
         viewModelScope.launch { controller.setPackageSaveDirectory(value) }
+    }
+    /** 自定义安装包保存路径开关：关闭后安装包与日志回到应用私有目录。 */
+    fun setCustomPackageSavePath(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                customPackageSavePath = enabled,
+                deletePackageAfterInstall = if (enabled) it.deletePackageAfterInstall else true,
+            )
+        }
+        viewModelScope.launch { controller.setCustomPackageSavePath(enabled) }
     }
     /** 📂：弹系统文件管理选目录，回填到安装包保存路径。 */
     fun pickSaveDirectory() {

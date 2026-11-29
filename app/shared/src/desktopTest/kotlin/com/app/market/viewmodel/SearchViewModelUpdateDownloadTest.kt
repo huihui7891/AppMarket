@@ -188,6 +188,7 @@ private class RecordingDownloads : DownloadRepository {
     override fun install(packageName: String) = Unit
     override fun cancel(packageName: String) = Unit
     override fun cancel(packageName: String, versionCode: Long) = Unit
+    override fun cancel(key: DownloadTaskKey) = Unit
     override fun clear(packageName: String) = Unit
     override fun consumePendingUserAction() = Unit
 }
@@ -226,7 +227,6 @@ private class SearchPreferences : UpdatePreferencesRepository {
     override val filterQuickGames = MutableStateFlow(false)
     override val filterReservationApps = MutableStateFlow(false)
     override val stripAppNameSubtitle = MutableStateFlow(false)
-    override val detectClipboardLinks = MutableStateFlow(false)
     override val homePage = MutableStateFlow(HomePage.SEARCH)
     override val searchSources = MutableStateFlow(setOf(AppSource.HONOR))
     override val showUpdateSource = MutableStateFlow(true)
@@ -257,15 +257,7 @@ private class SearchPreferences : UpdatePreferencesRepository {
 
 
 
-    override suspend fun setDetectClipboardLinks(value: Boolean) {
-        detectClipboardLinks.value = value
-    }
 
-    private var clipboardLink = ""
-    override suspend fun lastClipboardLink(): String = clipboardLink
-    override suspend fun setLastClipboardLink(value: String) {
-        clipboardLink = value
-    }
 
     override suspend fun setStripAppNameSubtitle(value: Boolean) {
         stripAppNameSubtitle.value = value

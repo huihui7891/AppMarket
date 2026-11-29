@@ -25,6 +25,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
+import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.blur.Backdrop
 import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -62,6 +68,7 @@ fun AppPreferenceRow(
     insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
     onBoundsChanged: ((Rect) -> Unit)? = null,
     anchorModifier: Modifier = Modifier,
+    popupAnchor: GlassPopupAnchor? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     BasicComponent(
@@ -75,7 +82,7 @@ fun AppPreferenceRow(
         insideMargin = insideMargin,
         endActions = {
             Row(
-                modifier = anchorModifier,
+                modifier = anchorModifier.then(if (popupAnchor != null) Modifier.glassPopupAnchorValue(popupAnchor) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (value.isNotEmpty()) {
@@ -113,6 +120,8 @@ fun AppSpinnerPreference(
     startAction: @Composable (() -> Unit)? = null,
 ) {
     val isDark = isSystemInDarkTheme()
+    val backgroundBackdrop = if (LocalAppBackgroundImage.current != null) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    val backgroundStyle = LocalLiquidBottomBarStyle.current
     // 展开期间冻结选项快照：外部列表实时刷新（如测速延迟陆续写入）不会重建面板导致它自动关闭
     var expanded by remember { mutableStateOf(false) }
     val displayItems = remember(expanded) { items }
@@ -122,16 +131,17 @@ fun AppSpinnerPreference(
         items = displayItems,
         selectedIndex = selectedIndex,
         title = title,
-        backdrop = backdrop,
+        backdrop = backdrop ?: backgroundBackdrop,
         modifier = modifier,
         enabled = enabled,
         showValue = showValue,
+        renderInRootScaffold = true,
         summary = summary,
         insideMargin = insideMargin,
         startAction = startAction,
         sizing = if (maxHeight != null) GlassPopupSizing(maxHeight = maxHeight) else GlassPopupSizing(),
         // 照抄 InstallerX：style 决定玻璃材质与阴影调校，缺了阴影覆盖不全
-        visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
+        visuals = backgroundAwarePopupVisuals(isDark),
         onExpandedChange = { expanded = it },
     )
     }

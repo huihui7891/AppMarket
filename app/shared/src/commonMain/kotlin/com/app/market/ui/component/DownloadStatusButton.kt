@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.app.market.domain.model.download.DownloadPhase
-import com.app.market.domain.model.market.AppSource
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
@@ -53,6 +52,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun DownloadStatusButton(
     states: Collection<DownloadState>,
+    iconOverrides: Map<String, String> = emptyMap(),
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -68,20 +68,7 @@ fun DownloadStatusButton(
     // 进度环统一用主题色，不再按应用图标取色
     val ringColor = MiuixTheme.colorScheme.primary
 
-    Column(
-        modifier = modifier
-            // 点击时不出现灰色水波纹遮罩
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            // 宽度固定：速度文字出现/消失时图标不会左右漂移
-            .width(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    TopRightActionShell(onClick = onClick, modifier = modifier) {
         if (active == null) {
             Icon(
                 imageVector = MiuixIcons.Download,
@@ -108,14 +95,10 @@ fun DownloadStatusButton(
                         )
                     }
                 }
-                // 与下载管理页同一套图标规则：自更新/LSPosed 模块没有可用网络图标，
-                // 统一换成内置图标（用户看到的就是下载管理里那个缩略图）
+                val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
+                    else iconOverrides[active.packageName] ?: active.icon
                 AppIcon(
-                    url = when {
-                        active.appId == SELF_UPDATE_APP_ID || active.icon.isBlank() -> SelfAppIconMarker
-                        active.source == AppSource.LSPOSED -> LsposedModuleIconMarker
-                        else -> active.icon
-                    },
+                    url = icon,
                     contentDescription = active.displayName,
                     size = 20.dp,
                     modifier = Modifier.size(20.dp),
@@ -165,19 +148,7 @@ fun TopRightSearchButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            // 点击时不出现灰色水波纹遮罩，与下载入口一致
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .width(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    TopRightActionShell(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = MiuixIcons.Search,
             contentDescription = "搜索",
@@ -197,6 +168,23 @@ fun TopRightSelectAllButton(
     modifier: Modifier = Modifier,
     active: Boolean = false,
 ) {
+    TopRightActionShell(onClick = onClick, modifier = modifier) {
+        Icon(
+            imageVector = MiuixIcons.SelectAll,
+            contentDescription = "全选",
+            // 未全选用普通色，全部选中后才变主题蓝
+            tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+/** Shared top-bar touch target; callers own their icon and status content. */
+@Composable
+private fun TopRightActionShell(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
     Column(
         modifier = modifier
             .clickable(
@@ -208,13 +196,6 @@ fun TopRightSelectAllButton(
             .clip(RoundedCornerShape(12.dp))
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = MiuixIcons.SelectAll,
-            contentDescription = "全选",
-            // 未全选用普通色，全部选中后才变主题蓝
-            tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
-            modifier = Modifier.size(28.dp),
-        )
-    }
+        content = content,
+    )
 }

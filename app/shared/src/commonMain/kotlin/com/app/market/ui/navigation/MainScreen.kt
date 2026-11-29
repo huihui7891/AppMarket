@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import com.app.market.ui.component.backgroundAwarePage
+import com.app.market.ui.component.backgroundAwareContainerColor
 import com.app.market.ui.component.DownloadStatusButton
 import com.app.market.ui.component.FloatingBottomBar
 import com.app.market.ui.component.FloatingBottomBarItem
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -210,7 +213,7 @@ fun MainPage(
     val themePreferences = koinInject<ThemePreferencesRepository>()
     val preferencesInitialized by themePreferences.initialized.collectAsStateWithLifecycle()
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val liquidBottomBarStyle = LocalLiquidBottomBarStyle.current
+    val liquidBottomBarStyle = if (LocalAppBackgroundImage.current != null) "classic" else LocalLiquidBottomBarStyle.current
     // 底栏外观：OS4 与「经典」各存一份（设置 → 主题 → 底栏自定义）
     val bottomBarScaleOs4 by themePreferences.bottomBarScaleOs4.collectAsStateWithLifecycle()
     val bottomBarHeightOs4 by themePreferences.bottomBarHeightOs4.collectAsStateWithLifecycle()
@@ -433,7 +436,7 @@ fun MainPage(
     }
 
     if (isWideScreen) {
-        Scaffold(modifier = Modifier.fillMaxSize()) { _ ->
+        Scaffold(modifier = Modifier.fillMaxSize().backgroundAwarePage(), containerColor = backgroundAwareContainerColor()) { _ ->
             Row(Modifier.fillMaxSize()) {
                 if (preferencesInitialized) {
                     val railState = rememberNavigationRailState(
@@ -478,12 +481,14 @@ fun MainPage(
     } else {
         val blurBackdrop = rememberBlurBackdrop()
         val blurActive = blurBackdrop != null
-        val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
+        val barColor = if (blurActive) Color.Transparent else backgroundAwareContainerColor()
         val surfaceColor = LocalOpaqueSurface.current
         val backgroundImage = LocalAppBackgroundImage.current
         val glassBackdrop = rememberLayerBackdrop {
-            drawRect(surfaceColor)
-            if (backgroundImage != null && size.width > 0f && size.height > 0f) {
+            if (backgroundImage == null) {
+                drawRect(surfaceColor)
+                drawContent()
+            } else if (size.width > 0f && size.height > 0f) {
                 val scale = maxOf(size.width / backgroundImage.width, size.height / backgroundImage.height)
                 val width = (backgroundImage.width * scale).roundToInt()
                 val height = (backgroundImage.height * scale).roundToInt()
@@ -492,11 +497,13 @@ fun MainPage(
                     dstOffset = IntOffset(((size.width - width) / 2f).roundToInt(), ((size.height - height) / 2f).roundToInt()),
                     dstSize = IntSize(width, height),
                 )
+                // 底栏采样包括壁纸上方的页面内容，恢复滚动内容映射。
+                drawContent()
             }
-            drawContent()
         }
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().backgroundAwarePage(),
+            containerColor = backgroundAwareContainerColor(),
             bottomBar = {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     val classicBar: @Composable () -> Unit = {
@@ -517,10 +524,11 @@ fun MainPage(
                     }
                     // 多选模式：底栏变成「忽略本次 / 永久忽略」操作栏
                     if (multiSelectMode) {
+                        val glassMode = LocalAppBackgroundImage.current != null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MiuixTheme.colorScheme.surface)
+                                .background(if (glassMode) Color.Transparent else MiuixTheme.colorScheme.surface)
                                 .navigationBarsPadding()
                                 // 与悬浮底栏同高：底部再抬 12dp
                                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
@@ -530,12 +538,29 @@ fun MainPage(
                                 text = stringResource(Res.string.ignore_once),
                                 onClick = { updatesViewModel.ignoreSelectedOnce() },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                glassCapsule = true,
+                                glassPreserveContainer = true,
+                                glassCornerRadius = 50.dp,
+                                glassBackdrop = glassBackdrop,
+                                cornerRadius = if (glassMode) 100.dp else ButtonDefaults.CornerRadius,
+                                colors = if (glassMode) ButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                    contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+                                ) else ButtonDefaults.buttonColorsPrimary(),
                             )
                             AppButton(
                                 text = stringResource(Res.string.ignore_permanent),
                                 onClick = { updatesViewModel.ignoreSelectedPermanent() },
                                 modifier = Modifier.weight(1f),
+                                glassCapsule = true,
+                                glassPreserveContainer = true,
+                                glassCornerRadius = 50.dp,
+                                glassBackdrop = glassBackdrop,
+                                cornerRadius = if (glassMode) 100.dp else ButtonDefaults.CornerRadius,
+                                colors = if (glassMode) ButtonDefaults.buttonColors(
+                                    color = Color.Transparent,
+                                    contentColor = MiuixTheme.colorScheme.onSurface,
+                                ) else ButtonDefaults.buttonColors(),
                             )
                         }
                     } else if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
@@ -683,7 +708,7 @@ fun MainPage(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (enableFloatingBottomBar && liquidBottomBarStyle != "off") {
+                            if ((enableFloatingBottomBar && liquidBottomBarStyle != "off") || (multiSelectMode && backgroundImage != null)) {
                                 Modifier.layerBackdrop(glassBackdrop)
                             } else {
                                 Modifier
@@ -718,6 +743,7 @@ fun MainPage(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
+                            .zIndex(1f)
                             .statusBarsPadding()
                             // 整体再往上挪一点；右侧多留一点空间给速度文字
                             .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
@@ -726,8 +752,10 @@ fun MainPage(
                             TopRightSearchButton(onClick = { navigator.push(Route.Search) })
                         } else {
                             val downloadStates by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
+                            val downloadIcons by downloadViewModel.iconOverrides.collectAsStateWithLifecycle()
                             DownloadStatusButton(
                                 states = downloadStates.values,
+                                iconOverrides = downloadIcons,
                                 onClick = { navigator.push(Route.DownloadingApps) },
                             )
                         }

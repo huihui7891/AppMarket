@@ -51,7 +51,7 @@ private suspend fun translateSegs(segs: List<TransSeg>, translate: suspend (Stri
             if (seg.keep || !hasTranslatableText(seg.text)) null
             else async {
                 gate.withPermit {
-                    val out = runCatching { translate(seg.text) }.getOrNull()
+                    val out = try { translate(seg.text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
                     if (!out.isNullOrBlank()) seg.text = out
                 }
             }

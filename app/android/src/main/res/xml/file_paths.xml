@@ -1,7 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- 外部存储：下载的安装包落在用户配置的保存路径（默认 Download/AppMarket），
+         第三方安装器需要读这个位置，因此映射整块外部存储 -->
+    <external-path
+        name="external_storage"
+        path="." />
     <external-files-path
         name="downloads"
         path="Download/" />
+    <files-path
+        name="logs"
+        path="logs/" />
     <cache-path
         name="installer"
         path="installer/" />

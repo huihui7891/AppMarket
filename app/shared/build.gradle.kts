@@ -56,6 +56,7 @@ kotlin {
         }
 
         androidMain.dependencies {
+            implementation(project(":kyant-backdrop"))
             implementation(libs.androidx.activity)
             implementation(libs.androidx.core.ktx)
         }

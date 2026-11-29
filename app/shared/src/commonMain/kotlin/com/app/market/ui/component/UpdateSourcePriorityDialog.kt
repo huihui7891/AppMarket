@@ -20,8 +20,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.delay
 import com.app.market.ui.theme.PopupTheme
+import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.material.GlassStyles
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import androidx.compose.foundation.isSystemInDarkTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,11 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.appSourceLabel
+import com.app.market.ui.widget.MiuixDropdown
 import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
@@ -61,11 +71,14 @@ import kotlin.math.roundToInt
 private fun GlassWindowListPopup(
     show: Boolean,
     anchorBounds: Rect,
+    anchor: GlassPopupAnchor,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val mounted = remember { mutableStateOf(false) }
-    val anchor = rememberGlassPopupAnchor()
+    val pageBackdrop = if (LocalAppBackgroundImage.current != null) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    val style = LocalLiquidBottomBarStyle.current
+    val dark = isSystemInDarkTheme()
     LaunchedEffect(show) {
         if (show) {
             mounted.value = true
@@ -82,14 +95,15 @@ private fun GlassWindowListPopup(
             enableBackHandler = true,
             enterTransition = EnterTransition.None,
             exitTransition = ExitTransition.None,
-            renderInRootScaffold = false,
+            renderInRootScaffold = true,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 GlassDropdownPopup(
                     show = show,
                     onDismissRequest = onDismissRequest,
                     anchorBounds = anchorBounds,
-                    backdrop = null,
+                    backdrop = pageBackdrop,
+                    visuals = backgroundAwarePopupVisuals(dark),
                     anchor = anchor,
                 ) {
                     content()
@@ -105,10 +119,12 @@ fun UpdateSourcePriorityPicker(
     show: Boolean,
     order: List<AppSource>,
     anchorBounds: Rect,
+    anchor: GlassPopupAnchor,
     onCommit: (List<AppSource>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val glassBackground = LocalAppBackgroundImage.current != null
     val localOrder = remember(show) { mutableStateListOf<AppSource>().apply { addAll(order) } }
     var draggingSource by remember(show) { mutableStateOf<AppSource?>(null) }
     var dragOffset by remember(show) { mutableFloatStateOf(0f) }
@@ -146,6 +162,7 @@ fun UpdateSourcePriorityPicker(
     GlassWindowListPopup(
         show = show,
         anchorBounds = anchorBounds,
+        anchor = anchor,
         onDismissRequest = {
             onCommit(localOrder.toList())
             onDismissRequest()
@@ -179,7 +196,7 @@ fun UpdateSourcePriorityPicker(
                                     },
                                 )
                             }
-                            .drawBehind { drawRect(colors.containerColor) }
+                            .drawBehind { if (!glassBackground) drawRect(colors.containerColor) }
                             .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
                             .padding(top = topPadding, bottom = bottomPadding),
                     ) {
@@ -240,14 +257,17 @@ fun UpdateSourceSelectionPicker(
     options: List<AppSource>,
     selected: Set<AppSource>,
     anchorBounds: Rect,
+    anchor: GlassPopupAnchor,
     onCommit: (Set<AppSource>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val glassBackground = LocalAppBackgroundImage.current != null
     val localSelected = remember(show) { mutableStateListOf<AppSource>().apply { addAll(selected) } }
     GlassWindowListPopup(
         show = show,
         anchorBounds = anchorBounds,
+        anchor = anchor,
         onDismissRequest = {
             // 至少保留一个来源，否则更新检查没有可跑的源
             onCommit(localSelected.toSet().ifEmpty { selected })
@@ -273,7 +293,7 @@ fun UpdateSourceSelectionPicker(
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 if (checked) localSelected.remove(source) else localSelected.add(source)
                             }
-                            .drawBehind { drawRect(colors.containerColor) }
+                            .drawBehind { if (!glassBackground) drawRect(colors.containerColor) }
                             .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
                             .padding(top = topPadding, bottom = bottomPadding),
                     ) {
@@ -327,4 +347,64 @@ fun UpdateSourceSelectionPicker(
             }
         }
     }
+}
+/**
+ * 搜索页的来源快捷切换：就是原本的单选下拉框（[MiuixDropdown]），
+ * 仅在「设置里的多选来源」超过一个时，于**首位**多出一项「聚合/全部」——
+ * 全选显示 allLabel，部分多选显示 aggregateLabel；只选一个或没选则不显示该项。
+ * 选中某个来源为临时单源切换，不写回持久设置；选中首项为恢复设置里的集合。
+ */
+@Composable
+fun SearchSourceSwitch(
+    options: List<AppSource>,
+    configuredSources: Set<AppSource>,
+    temporarySource: Boolean,
+    currentSources: Set<AppSource>,
+    onSelectSingle: (AppSource) -> Unit,
+    onSelectAggregate: () -> Unit,
+    modifier: Modifier = Modifier,
+    invertOnBackground: Boolean = false,
+    allLabel: String,
+    aggregateLabel: String,
+) {
+    val orderedConfigured = options.filter { it in configuredSources }
+    val showAggregate = orderedConfigured.size > 1
+    val aggregateText = if (orderedConfigured.size == options.size && options.isNotEmpty()) allLabel else aggregateLabel
+
+    // appSourceLabel 是 @Composable，必须在 composable 上下文先算好，
+    // 不能塞进 buildList / joinToString 这类非 composable lambda。
+    val optionLabels = options.map { appSourceLabel(it) }
+    val items = buildList {
+        if (showAggregate) add(aggregateText)
+        addAll(optionLabels)
+    }
+
+    // 当前选中索引：临时单源→对应来源；否则→聚合项（若显示）
+    val selectedIndex = when {
+        temporarySource && currentSources.size == 1 -> {
+            val idx = options.indexOf(currentSources.first())
+            if (idx >= 0) idx + if (showAggregate) 1 else 0 else 0
+        }
+        showAggregate -> 0
+        else -> {
+            val first = orderedConfigured.firstOrNull() ?: options.firstOrNull()
+            val idx = first?.let { options.indexOf(it) } ?: 0
+            idx.coerceAtLeast(0)
+        }
+    }
+
+    MiuixDropdown(
+        items = items,
+        selectedIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+        onSelectedIndexChange = { index ->
+            if (showAggregate && index == 0) {
+                onSelectAggregate()
+            } else {
+                val sourceIndex = index - if (showAggregate) 1 else 0
+                options.getOrNull(sourceIndex)?.let(onSelectSingle)
+            }
+        },
+        modifier = modifier,
+        invertOnBackground = invertOnBackground,
+    )
 }

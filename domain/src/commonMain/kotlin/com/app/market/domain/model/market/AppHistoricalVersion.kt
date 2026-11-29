@@ -5,4 +5,5 @@ data class AppHistoricalVersion(
     val versionCode: Long,
     val versionName: String,
     val date: String,
+    val displayVersionCode: Long = versionCode,
 )

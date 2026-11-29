@@ -84,6 +84,7 @@
     <string name="search_failed">Search failed</string>
     <string name="search_history">Search history</string>
     <string name="clear_history">Clear</string>
+    <string name="search_history_clear_confirm">Clear all search history?</string>
 
     <!-- Settings -->
     <string name="settings">Settings</string>
@@ -150,11 +151,6 @@
     <string name="filter_reservation_apps_summary">Applies to the current search source. Hide unreleased pre-order apps.</string>
     <string name="strip_name_subtitle">Use real app names</string>
     <string name="strip_name_subtitle_summary">Prefer the real name of installed apps; promo taglines in other names are trimmed in place.</string>
-    <string name="clipboard_link_detect">Detect store links in clipboard</string>
-    <string name="clipboard_link_detect_summary">Offer to open a store link found in the clipboard when you launch the app</string>
-    <string name="clipboard_link_title">Open this store link?</string>
-    <string name="clipboard_link_message">Your clipboard has a link to an app on %1$s: %2$s</string>
-    <string name="clipboard_link_generic_source">another store</string>
     <string name="search_ad_tag">Promoted</string>
     <string name="search_quickapp_tag">Quick app</string>
     <string name="search_sources">Search sources</string>
@@ -214,7 +210,9 @@
     <string name="source_huawei">Huawei</string>
     <string name="source_taptap">TapTap</string>
     <string name="search_source">Search source</string>
-    <string name="search_source_summary">Source used by the search page</string>
+    <string name="search_source_summary">Sources used by the search page (multiple allowed)</string>
+    <string name="search_source_priority">Search source priority</string>
+    <string name="search_source_priority_summary">When the same package is found in several sources, the earlier-ranked one is shown</string>
     <string name="app_category_source">App source</string>
     <string name="app_category_source_summary">Source used by the Apps page</string>
     <string name="game_category_source">Game source</string>
@@ -307,6 +305,14 @@
     <string name="installer_delete_after_install">Delete APK after installation</string>
     <string name="installer_delete_after_install_summary">Delete the package from Download only after installation succeeds</string>
     <string name="installer_package_save_dir">Package save path</string>
+    <string name="installer_custom_save_path">Custom package save path</string>
+    <string name="installer_custom_save_path_summary">Save downloaded packages to the folder you pick; otherwise to the app private folder</string>
+    <string name="installer_custom_save_path_disabled">Using the app private folder</string>
+    <string name="installer_delete_package_after_install">Delete package after installation</string>
+    <string name="installer_delete_package_after_install_summary_custom">Packages stay in the selected folder; turn this off to keep them after installation</string>
+    <string name="installer_delete_package_after_install_summary_private">Packages stay in the app private folder; turn this off to keep them after installation</string>
+    <string name="misc_share_log">Share log</string>
+    <string name="misc_share_log_summary">Share the current log file</string>
     <string name="installer_apk_copy_enabled">Save APK copy</string>
     <string name="installer_apk_copy_enabled_summary">Also save a copy of the APK to a chosen folder after download (including older versions)</string>
     <string name="installer_apk_copy_dir">Save folder (absolute path)</string>
@@ -389,6 +395,10 @@
     <string name="comment_source_off">Off</string>
     <string name="download_queue_title">Download manager</string>
     <string name="downloading_apps_empty">No download tasks at the moment</string>
+    <string name="download_section_active">Downloading</string>
+    <string name="download_section_completed">Downloaded</string>
+    <string name="download_section_completed_clear">Clear</string>
+    <string name="download_section_completed_clear_confirm">Remove all completed downloads from the list?</string>
     <string name="download_ready">Ready to install</string>
     <string name="download_finished">Completed</string>
     <string name="saved_package_delete_confirm">Delete "%1$s"?</string>
@@ -397,6 +407,9 @@
     <string name="update_history_clear_confirm">Clear all update history?</string>
     <string name="update_history_first_install">Installed %1$s</string>
     <string name="confirm">OK</string>
+    <string name="copy">Copy</string>
+    <string name="error_copied">Copied to clipboard</string>
+    <string name="error_copy_failed">Copy failed</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
     <string name="date_full">%2$d/%3$d/%1$d</string>
@@ -406,6 +419,7 @@
     <string name="about_fork_source">Fork source</string>
     <string name="about_original_upstream">Original upstream</string>
     <string name="about_license_intro_miuix">HyperOS-style Compose UI component library</string>
+    <string name="about_license_intro_kyant">Compose liquid glass effect implementation</string>
     <string name="about_license_intro_cmp">Cross-platform Compose UI runtime</string>
     <string name="about_license_intro_ktor">Async HTTP client and networking framework</string>
     <string name="about_license_intro_kotlinx">Coroutines / serialization / datetime base libraries</string>
@@ -422,6 +436,7 @@
     <string name="about_license_intro_composemedia">Media player component integration</string>
     <string name="about_license_intro_installerx">Reference for UI design, animations and install logic</string>
     <string name="about_license_intro_appharbor">Sibling fork, source settings reference</string>
+    <string name="about_license_intro_mihomo">Built-in Clash core for multi-protocol proxy</string>
     <string name="update_source_skipped">%1$s timed out and was skipped</string>
     <string name="check_update">Check for updates</string>
     <string name="check_update_summary">Check whether a new version is available</string>
@@ -474,7 +489,7 @@
     <string name="proxy_node">Node</string>
     <string name="proxy_node_manual">Manual</string>
     <string name="proxy_clash_core">Proxy node</string>
-    <string name="proxy_clash_core_summary">In-house Kotlin AnyTLS client</string>
+    <string name="proxy_clash_core_summary">Built-in mihomo core</string>
     <string name="proxy_clash_start">Start core</string>
     <string name="proxy_clash_stop">Stop core</string>
     <string name="proxy_clash_starting">Starting…</string>

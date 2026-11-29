@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,14 +51,17 @@ import com.app.market.resources.update_history
 import com.app.market.resources.update_history_clear
 import com.app.market.resources.update_history_clear_confirm
 import com.app.market.resources.update_history_first_install
+import com.app.market.ui.component.UpdateChangeLogText
 import com.app.market.ui.component.AppIcon
-import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.DialogActions
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.LocalPopupGlassBackdrop
+import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.HistoryRecordRow
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.component.HistoryDetailDialog
-import com.app.market.ui.component.LsposedModuleIconMarker
 import com.app.market.ui.component.SelfAppIconMarker
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.ui.component.SectionTitle
@@ -76,9 +78,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Delete
@@ -86,7 +86,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.component.GlassAwareDialog
 
 /** 同一天的历史记录分组（[entries] 保持新→旧）。 */
 private data class HistoryDayGroup(val date: LocalDate, val entries: List<UpdateHistoryEntry>)
@@ -107,9 +107,11 @@ fun UpdateHistoryScreen(
         onBack = onBack,
         actions = {
             if (entries.isNotEmpty()) {
-                IconButton(
-                    onClick = { showClearDialog = true },
-                    holdDownState = showClearDialog,
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable { showClearDialog = true },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = MiuixIcons.Delete,
@@ -174,32 +176,22 @@ fun UpdateHistoryScreen(
                 }
             }
         }
-    }
 
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = showClearDialog,
         title = stringResource(Res.string.update_history_clear),
         summary = stringResource(Res.string.update_history_clear_confirm),
         onDismissRequest = { showClearDialog = false },
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = stringResource(Res.string.cancel),
-                onClick = { showClearDialog = false },
-            )
-            Spacer(Modifier.width(16.dp))
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = stringResource(Res.string.confirm),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = {
-                    viewModel.clear()
-                    showClearDialog = false
-                },
-            )
-        }
+        val confirmAction = { viewModel.clear(); showClearDialog = false }
+        DialogActions(
+            secondaryText = stringResource(Res.string.cancel),
+            onSecondary = { showClearDialog = false },
+            primaryText = stringResource(Res.string.confirm),
+            onPrimary = confirmAction,
+        )
     } }
+    }
 
     detailEntry?.let { entry ->
         HistoryDetailDialog(
@@ -220,7 +212,6 @@ fun UpdateHistoryScreen(
                 detailEntry = null
                 onOpenDetail(entry)
             },
-            exportPrefix = "update",
         )
     }
 }
@@ -247,11 +238,9 @@ private fun HistoryRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HistoryRecordRow(
-            // LSPosed 模块统一内置图标，不显示作者头像 / README 首图
             icon = when {
             // AppMarket 自己的记录（自更新）没有网络图标，用内置启动图标
             entry.appId == SELF_UPDATE_APP_ID -> SelfAppIconMarker
-            entry.source == AppSource.LSPOSED -> LsposedModuleIconMarker
             else -> entry.icon
         },
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
@@ -267,70 +256,13 @@ private fun HistoryRow(
         val entryLog = entry.changeLog.toPlainStoreText()
     if (entryLog.isNotBlank()) {
             var expanded by rememberSaveable(entry.packageName, entry.installedAt) { mutableStateOf(false) }
-            // 三态：null 表示尚未完成首次文本测量，避免「展开」在测量前闪现
-            var hasVisualOverflow by remember(entry.packageName, entry.installedAt) {
-                mutableStateOf<Boolean?>(null)
-            }
-            val collapsedChangeLog = remember(entry.changeLog) {
-                entryLog.replace(WhitespaceRegex, " ").trim()
-            }
-            val changeLogStyle = MiuixTheme.textStyles.body2
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .animateContentSize(),
-            ) {
-                Text(
-                    text = if (expanded) entryLog else collapsedChangeLog,
-                    style = changeLogStyle,
-                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                    maxLines = if (expanded) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Clip,
-                    onTextLayout = { result ->
-                        if (!expanded) hasVisualOverflow = result.hasVisualOverflow
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!expanded && hasVisualOverflow == true) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .height(IntrinsicSize.Min)
-                            .clickable(interactionSource = null, indication = null) {
-                                expanded = true
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.width(58.dp).fillMaxHeight().background(
-                                Brush.horizontalGradient(
-                                    0f to Color.Transparent,
-                                    1f to MiuixTheme.colorScheme.surfaceContainer,
-                                ),
-                            ),
-                        )
-                        Text(
-                            text = stringResource(Res.string.expand_change_log),
-                            modifier = Modifier.background(MiuixTheme.colorScheme.surfaceContainer),
-                            color = MiuixTheme.colorScheme.primary,
-                            style = changeLogStyle,
-                        )
-                    }
-                }
-            }
-            if (expanded) {
-                Text(
-                    text = stringResource(Res.string.collapse_change_log),
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 12.dp)
-                        .clickable(interactionSource = null, indication = null) {
-                            expanded = false
-                        },
-                    color = MiuixTheme.colorScheme.primary,
-                    style = changeLogStyle,
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize()) {
+                UpdateChangeLogText(
+                    text = entryLog,
+                    expanded = expanded,
+                    onExpandedChange = { expanded = it },
+                    onOpenDetail = { onShowDetail(entry) },
+                    onLongPress = null,
                 )
             }
         }

@@ -80,7 +80,7 @@ internal actual val platformDataModule: Module = module {
     }
     // 内置 Clash 内核：延迟取 client，避免与全局 client 形成依赖环
     single<com.app.market.domain.repository.ClashCoreController> {
-        com.app.market.data.clash.AndroidAnyTlsProxyController(get(), { get() })
+        com.app.market.data.clash.AndroidClashCoreController(get(), { get() })
     }
     singleOf(::PreferencesDataSourceImpl) { bind<PreferencesDataSource>() }
     singleOf(::AndroidThemePlatformPreferences) { bind<ThemePlatformPreferences>() }

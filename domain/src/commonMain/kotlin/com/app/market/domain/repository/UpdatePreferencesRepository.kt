@@ -20,9 +20,12 @@ interface UpdatePreferencesRepository {
     val filterReservationApps: StateFlow<Boolean>
 
     /** 进入应用时识别剪贴板中的商店链接并询问是否打开。 */
-    val detectClipboardLinks: StateFlow<Boolean>
     /** 精确搜索：只保留标题/包名命中的条目，丢掉商店返回的无关推荐。 */
     val exactSearch: StateFlow<Boolean>
+    val searchPreferHigherVersion: StateFlow<Boolean> get() = MutableStateFlow(false)
+    val searchShowMultipleSources: StateFlow<Boolean> get() = MutableStateFlow(false)
+    suspend fun setSearchPreferHigherVersion(value: Boolean) = Unit
+    suspend fun setSearchShowMultipleSources(value: Boolean) = Unit
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val logEnabled: StateFlow<Boolean>
     /** 日志文件体积上限（字节）；0 = 不限制。超限时截断旧内容，只保留最新日志。 */
@@ -50,6 +53,9 @@ interface UpdatePreferencesRepository {
     suspend fun removeGoogleDeviceOverride(key: String) = Unit
     val homePage: StateFlow<HomePage>
     val searchSources: StateFlow<Set<AppSource>>
+    /** 搜索来源优先级列表：同包名命中多来源时，排更前的来源胜出展示（空列表回退默认顺序）。 */
+    val searchSourcePriority: StateFlow<List<AppSource>>
+        get() = MutableStateFlow(emptyList())
     /** 评论来源：关闭 / 跟随应用来源 / 指定来源。 */
     val commentSource: StateFlow<CommentSourceSetting>
     val todaySource: StateFlow<AppSource>
@@ -76,7 +82,6 @@ interface UpdatePreferencesRepository {
     suspend fun setRemoveSearchAds(value: Boolean)
     suspend fun setFilterQuickGames(value: Boolean)
     suspend fun setFilterReservationApps(value: Boolean)
-    suspend fun setDetectClipboardLinks(value: Boolean)
     suspend fun setExactSearch(value: Boolean)
     /** Release 来源是否包含预发布版本（GitHub/GitLab 的 prerelease、tag 带 beta/rc 等）。 */
     val includePrereleaseUpdates: StateFlow<Boolean>
@@ -87,8 +92,6 @@ interface UpdatePreferencesRepository {
     suspend fun setAutoDeletePackage(value: Boolean)
 
     /** 上次已询问过的剪贴板链接（统一格式），同一链接只询问一次。 */
-    suspend fun lastClipboardLink(): String
-    suspend fun setLastClipboardLink(value: String)
     suspend fun setStripAppNameSubtitle(value: Boolean)
     suspend fun setGooglePlayEngine(value: String)
     suspend fun setGoogleDeviceSource(value: Boolean)
@@ -106,6 +109,7 @@ interface UpdatePreferencesRepository {
     suspend fun setReceivePrerelease(value: Boolean) = Unit
     suspend fun setCheckTimeoutSeconds(value: Int)
     suspend fun setUpdateSourcePriority(value: List<AppSource>)
+    suspend fun setSearchSourcePriority(value: List<AppSource>) = Unit
     /** 手动检查更新的最近查询（包名 → 版本号，最新在前，最多 8 条）。 */
     val manualUpdateRecent: StateFlow<List<Pair<String, String>>>
         get() = MutableStateFlow(emptyList())

@@ -121,7 +121,11 @@ internal class DesktopDownloadDataSource(
     }
 
     override fun cancel(packageName: String, versionCode: Long) {
-        activeJobs[DownloadTaskKey(packageName, versionCode)]?.cancel()
+        cancel(DownloadTaskKey(packageName, versionCode))
+    }
+
+    override fun cancel(key: DownloadTaskKey) {
+        activeJobs[key]?.cancel()
     }
 
     override fun clear(packageName: String) {

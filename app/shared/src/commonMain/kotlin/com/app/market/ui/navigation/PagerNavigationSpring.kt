@@ -8,3 +8,10 @@ internal val PagerNavigationSpringSpec: SpringSpec<Float> = spring(
     dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
     visibilityThreshold = 0.5f,
 )
+
+/** 与 [PagerNavigationSpringSpec] 同参数的位移版本，供 AnimatedContent 的横向滑动复用。 */
+internal val PagerNavigationOffsetSpec: SpringSpec<androidx.compose.ui.unit.IntOffset> = spring(
+    stiffness = 322.2f,
+    dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
+    visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
+)

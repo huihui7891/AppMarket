@@ -67,6 +67,9 @@ import com.app.market.resources.profile_template_name
 import com.app.market.resources.save
 import com.app.market.resources.saved
 import com.app.market.ui.component.AppButton
+import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.textFieldCapsuleMaterial
+import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MarketScaffold
@@ -78,27 +81,86 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import com.app.market.ui.component.backgroundAwareTextFieldColors
 import com.app.market.ui.component.AppSpinnerPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.app.market.ui.theme.glassAccentFill
+import com.app.market.ui.theme.glassNeutralSolid
+import com.app.market.ui.theme.isGlassMode
+import com.app.market.ui.component.GlassAwareDialog
+import top.yukonga.miuix.kmp.basic.TextButtonColors
+
+@Composable
+private fun TextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+) {
+    MiuixTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        modifier = modifier.textFieldCapsuleMaterial(),
+        colors = backgroundAwareTextFieldColors(),
+        singleLine = singleLine,
+    )
+}
+
+@Composable
+private fun DeviceGlassTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, colors: TextButtonColors = ButtonDefaults.textButtonColors()) {
+    AppTextButton(
+        text = text,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        colors = colors,
+        glassCapsule = true,
+        glassBackdrop = LocalPageGlassBackdrop.current,
+    )
+}
+
+@Composable
+private fun DeviceProfileSaveButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+) {
+    val glass = isGlassMode()
+    val colors = if (primary) {
+        if (glass) ButtonDefaults.buttonColors(
+            color = glassAccentFill(),
+            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
+        ) else ButtonDefaults.buttonColorsPrimary()
+    } else {
+        if (glass) ButtonDefaults.buttonColors(
+            color = glassNeutralSolid(),
+            contentColor = ButtonDefaults.buttonColors().contentColor,
+        ) else ButtonDefaults.buttonColors()
+    }
+    AppButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        colors = colors,
+        glassCapsule = true,
+        glassPreserveContainer = true,
+        glassCornerRadius = 50.dp,
+        glassShowShadow = false,
+    )
+}
 
 private val TabRowBottomPadding = 6.dp
 
@@ -203,7 +265,6 @@ fun DeviceProfileScreen(
                     modifier = backdropModifier,
                     innerPadding = innerPadding,
                     scrollBehavior = scrollBehavior,
-                    onSave = { uiPlatform.showToast(savedMsg) },
                     onSaveTemplate = { showGoogleTemplateDialog = true },
                     onRequestDeleteTemplate = { name ->
                         viewModel.deleteGoogleTemplate(name)
@@ -319,7 +380,6 @@ private fun GoogleIdentityPage(
     modifier: Modifier,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
-    onSave: () -> Unit,
     onSaveTemplate: () -> Unit,
     onRequestDeleteTemplate: (String) -> Unit,
 ) {
@@ -412,19 +472,19 @@ private fun GoogleIdentityPage(
                         modifier = Modifier.weight(1f),
                     )
                     val loading = viewModel.googleGsfIdLoading.value
-                    Text(
-                        text = if (loading) "获取中…" else "重新获取",
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !loading) { viewModel.resetGoogleIdentity() }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        style = MiuixTheme.textStyles.body2,
-                        color = if (loading) {
-                            MiuixTheme.colorScheme.onSurfaceSecondary
-                        } else {
-                            MiuixTheme.colorScheme.primary
-                        },
-                    )
+                    Box(
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                            .backgroundCapsuleMaterial(LocalPageGlassBackdrop.current, 50.dp, showShadow = false)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = !loading) { viewModel.resetGoogleIdentity() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (loading) "获取中…" else "重新获取",
+                            style = MiuixTheme.textStyles.body1,
+                            color = if (loading) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 val gsfError = viewModel.googleGsfIdError.value
                 if (gsfError.isNotBlank()) {
@@ -448,13 +508,13 @@ private fun GoogleIdentityPage(
         }
         item(key = "google-save") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTextButton(
+                DeviceProfileSaveButton(
                     text = stringResource(Res.string.profile_save_template),
                     onClick = onSaveTemplate,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (matchedTemplate != null) {
-                    AppTextButton(
+                    DeviceGlassTextButton(
                         text = stringResource(Res.string.delete),
                         colors = ButtonDefaults.textButtonColors(
                             textColor = MiuixTheme.colorScheme.error,
@@ -605,19 +665,32 @@ private fun DeviceProfileSourcePage(
         }
         item(key = "save") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppButton(
-                    text = stringResource(Res.string.save),
-                    onClick = onSave,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                AppTextButton(
-                    text = stringResource(Res.string.profile_save_template),
-                    onClick = onSaveTemplate,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (source == ProfileSource.DEVICE) {
+                    DeviceProfileSaveButton(
+                        text = stringResource(Res.string.profile_save_template),
+                        onClick = onSaveTemplate,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DeviceProfileSaveButton(
+                            text = stringResource(Res.string.save),
+                            onClick = onSave,
+                            modifier = Modifier.weight(1f),
+                            primary = false,
+                        )
+                        DeviceProfileSaveButton(
+                            text = stringResource(Res.string.profile_save_template),
+                            onClick = onSaveTemplate,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 if (selectedTemplate != null) {
-                    AppTextButton(
+                    DeviceGlassTextButton(
                         text = stringResource(Res.string.delete),
                         colors = ButtonDefaults.textButtonColors(
                             textColor = MiuixTheme.colorScheme.error,
@@ -648,7 +721,7 @@ private fun SaveTemplateDialog(
     onSave: (String) -> Unit,
 ) {
     var name by remember(show, defaultName) { mutableStateOf(defaultName) }
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = show,
         title = stringResource(Res.string.profile_save_template),
         onDismissRequest = onDismiss,
@@ -665,13 +738,13 @@ private fun SaveTemplateDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
-                AppTextButton(
+                DeviceGlassTextButton(
                     text = stringResource(Res.string.cancel),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(12.dp))
-                AppTextButton(
+                DeviceGlassTextButton(
                     text = stringResource(Res.string.save),
                     enabled = name.isNotBlank(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -690,7 +763,7 @@ private fun DeleteTemplateDialog(
     onDismiss: () -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    PopupTheme { WindowDialog(
+    PopupTheme { GlassAwareDialog(
         show = show,
         title = stringResource(Res.string.delete),
         onDismissRequest = onDismiss,
@@ -701,13 +774,13 @@ private fun DeleteTemplateDialog(
                 color = MiuixTheme.colorScheme.onSurface,
             )
             Row(modifier = Modifier.fillMaxWidth()) {
-                AppTextButton(
+                DeviceGlassTextButton(
                     text = stringResource(Res.string.cancel),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(12.dp))
-                AppTextButton(
+                DeviceGlassTextButton(
                     text = stringResource(Res.string.delete),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = { onDelete(templateName) },
