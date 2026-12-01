@@ -35,8 +35,8 @@ internal class ThirdPartyInstallEngine(
             )
         }
         val savedPackage = existingPackage ?: run {
-            val staged = stagingDownloader.stage(request) { completed, total ->
-                send(InstallEvent.Progress(completed, total))
+            val staged = stagingDownloader.stage(request) { completed, total, parts ->
+                send(InstallEvent.Progress(completed, total, parts))
             }
             // 「另存应用安装包」：用户另选位置时额外写一份
             ApkCopySaver.save(context, request, staged, preferences)

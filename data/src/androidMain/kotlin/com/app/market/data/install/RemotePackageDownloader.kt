@@ -22,8 +22,8 @@ internal class RemotePackageDownloader(
     fun download(request: InstallRequest): Flow<InstallEvent> = channelFlow {
         send(InstallEvent.Preparing)
         // 下载：断点续传，数据直接写进安装包保存路径；取消保留已下载数据，恢复后继续传
-        val staged = stagingDownloader.stage(request) { completed, total ->
-            send(InstallEvent.Progress(completed, total))
+        val staged = stagingDownloader.stage(request) { completed, total, parts ->
+            send(InstallEvent.Progress(completed, total, parts))
         }
         // 「另存应用安装包」：用户另选位置时额外写一份，不另选就不复制
         ApkCopySaver.save(context, request, staged, preferences)

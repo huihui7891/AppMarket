@@ -1,8 +1,15 @@
 package com.app.market.domain.model.install
 
+import com.app.market.domain.model.download.DownloadPartState
+
 sealed interface InstallEvent {
     data object Preparing : InstallEvent
-    data class Progress(val completed: Long, val total: Long) : InstallEvent
+    data class Progress(
+        val completed: Long,
+        val total: Long,
+        /** 分片分布快照；非分片下载时为空表。 */
+        val parts: List<DownloadPartState> = emptyList(),
+    ) : InstallEvent
     data class Downloaded(val savedPackageId: String) : InstallEvent
     data class SessionReady(val sessionId: Int, val savedPackageId: String?) : InstallEvent
     data class Committed(val sessionId: Int, val savedPackageId: String?) : InstallEvent

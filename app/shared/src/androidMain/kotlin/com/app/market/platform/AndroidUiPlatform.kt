@@ -16,7 +16,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import android.widget.Toast
-import com.app.market.domain.repository.InstallerPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -29,7 +28,6 @@ class AndroidUiPlatform(
     private val context: Context,
     private val permissions: AndroidPermissionCoordinator,
     private val saveLocations: AndroidSaveLocationCoordinator,
-    private val installerPreferences: InstallerPreferencesRepository,
 ) : UiPlatform {
     override val packageInstallationSupported: Boolean = true
 
@@ -49,12 +47,8 @@ class AndroidUiPlatform(
 
     override suspend fun shareLogFile(): ShareResult = withContext(Dispatchers.IO) {
         runCatching {
-            val custom = installerPreferences.customPackageSavePath()
-            val logFile = if (custom) {
-                File(installerPreferences.packageSaveDirectory(), "appmarket.log")
-            } else {
-                File(File(context.filesDir, InstallerPreferencesRepository.PRIVATE_LOG_DIRECTORY), "appmarket.log")
-            }
+            // 日志主文件在私有目录 files/appmarket.log，与 CrashLogger 一致。
+            val logFile = File(context.filesDir, "appmarket.log")
             if (!logFile.isFile) return@runCatching ShareResult.Failed
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", logFile)
             val send = Intent(Intent.ACTION_SEND)

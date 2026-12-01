@@ -9,8 +9,8 @@
         name="downloads"
         path="Download/" />
     <files-path
-        name="logs"
-        path="logs/" />
+        name="app_files"
+        path="." />
     <cache-path
         name="installer"
         path="installer/" />

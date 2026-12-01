@@ -79,7 +79,7 @@ fun MiscSettingsScreen(
                     )
                     SwitchPreference(
                         title = "日志",
-                        summary = "关闭后不再生成日志，也不在 Download 目录创建文件",
+                        summary = "记录运行日志到应用私有目录，可通过下方「日志分享」导出",
                         checked = logEnabled,
                         onCheckedChange = updatesViewModel::setLogEnabled,
                     )
@@ -89,7 +89,6 @@ fun MiscSettingsScreen(
                         title = "日志限制",
                         summary = "超过上限时截断旧日志，只保留最新内容",
                         onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
-                        enabled = logEnabled,
                     )
                     ArrowPreference(
                         title = stringResource(Res.string.misc_share_log),

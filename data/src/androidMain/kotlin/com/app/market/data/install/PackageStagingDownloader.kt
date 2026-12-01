@@ -4,12 +4,17 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import com.app.market.data.install.network.ArtifactSourceReader
+import com.app.market.data.install.storage.ApkCopySaver
 import com.app.market.data.install.storage.ArtifactStagingStore
 import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.domain.model.install.InstallFailureCode
+import com.app.market.domain.model.download.DownloadPartState
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import java.io.File
+
+/** 进度上报的最小时间间隔：节流后仍要保证任何大小的包都能实时看到进度。 */
+private const val PROGRESS_INTERVAL_MS = 150L
 
 /** 把请求的全部远端 artifact 断点续传到安装包保存路径，返回与 artifacts 对齐的成品文件（本地源为 null）。 */
 internal class PackageStagingDownloader(
@@ -20,7 +25,7 @@ internal class PackageStagingDownloader(
 ) {
     suspend fun stage(
         request: InstallRequest,
-        onProgress: suspend (completed: Long, total: Long) -> Unit,
+        onProgress: suspend (completed: Long, total: Long, parts: List<DownloadPartState>) -> Unit,
     ): List<File?> {
         val remoteBytes = request.artifacts.filter { it.source !is InstallSource.Local }.sumOf { it.size }
         val directory = staging.directory(request)
@@ -29,11 +34,28 @@ internal class PackageStagingDownloader(
         val totals = LongArray(request.artifacts.size) { request.artifacts[it].transferSize }
         val transferred = LongArray(request.artifacts.size)
         var lastProgressAt = 0L
+        // 每次拿到新的分片快照就记下来，随下一个进度节流帧一起发出
+        var latestParts: List<DownloadPartState> = emptyList()
+        // 另存：选的是文件夹，文件由 App 自己建。单包时下载直接写进目标文件，
+        // 不再先写 part、完成再复制，全程只有一个文件。父目录不存在则创建。
+        val saveTarget = if (request.artifacts.size == 1) {
+            request.saveUri?.let { ApkCopySaver.saveTargetFile(context, it) }?.let { target ->
+                val parent = target.parentFile
+                if (parent != null && (parent.isDirectory || parent.mkdirs()) && parent.canWrite()) target else null
+            }
+        } else null
         val staged = request.artifacts.mapIndexed { index, artifact ->
             if (artifact.source is InstallSource.Local) return@mapIndexed null
-            val part = staging.partFile(directory, request.id, index, artifact.name)
+            latestParts = emptyList()
+            val direct = saveTarget?.takeIf { index == 0 }
+            val part = direct ?: staging.partFile(directory, request.id, index, artifact.name)
             val patch = staging.patchFile(directory, request.id, index)
-            sourceReader.stage(artifact, part, patch) { bytes, artifactTotal ->
+            sourceReader.stage(
+                artifact = artifact,
+                target = part,
+                patchTarget = patch,
+                onParts = { parts -> latestParts = parts },
+            ) { bytes, artifactTotal ->
                 transferred[index] = bytes
                 totals[index] = artifactTotal
                 val completed = transferred.sum()
@@ -41,19 +63,19 @@ internal class PackageStagingDownloader(
                 val total = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
                 // 时间节流：固定频率上报，任何大小的包都实时显示进度
                 val now = System.currentTimeMillis()
-                if (now - lastProgressAt >= 150L) {
+                if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
                     lastProgressAt = now
-                    onProgress(completed, total)
+                    onProgress(completed, total, latestParts)
                 }
             }
-            // 下载完成：半成品原地改名成成品，文件名由保存路径规则决定
-            staging.finalize(part, packageStore.displayName(request, index, artifact.name))
+            // 下载完成：直接写进另存占位的不再改名/复制，uri 仍指向它；其余半成品原地改名成成品
+            if (direct != null) part else staging.finalize(part, packageStore.displayName(request, index, artifact.name))
         }
         // 节流会丢掉满额那一帧：必须补发一次最终进度，否则界面停在 99%
         val finalCompleted = transferred.sum()
         val finalTotal = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
         if (finalCompleted > 0L && finalCompleted == finalTotal) {
-            onProgress(finalCompleted, finalTotal)
+            onProgress(finalCompleted, finalTotal, latestParts)
         }
         verifyBaseApk(request, staged)
         return staged

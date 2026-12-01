@@ -143,11 +143,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ColorFilter
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import com.app.market.resources.liquid_style_off
 import com.app.market.resources.liquid_style_classic
 import com.app.market.resources.liquid_style_os4
+import com.app.market.ui.component.AppIcons
 
 private const val DEFAULT_SEED_COLOR = 0xFF4285F4L
 
@@ -886,7 +885,7 @@ private fun BottomBarCustomizeBlock(
                     .size(width = 10.dp, height = 16.dp)
                     .rotate(arrowRotation)
                     .align(Alignment.CenterVertically),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = AppIcons.Basic.ArrowRight,
                 colorFilter = colorFilter,
                 contentDescription = null,
             )

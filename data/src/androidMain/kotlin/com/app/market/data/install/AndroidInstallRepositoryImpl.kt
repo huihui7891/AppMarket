@@ -81,8 +81,8 @@ internal class AndroidInstallRepositoryImpl(
             }
             send(InstallEvent.Preparing)
             // 第一阶段：远端 artifact 断点续传暂存；取消保留数据，恢复后继续传
-            val staged = stagingDownloader.stage(request) { completed, total ->
-                send(InstallEvent.Progress(completed, total))
+            val staged = stagingDownloader.stage(request) { completed, total, parts ->
+                send(InstallEvent.Progress(completed, total, parts))
             }
             // 「另存应用安装包」：下载一完成就把副本写到用户指定文件夹
             ApkCopySaver.save(context, request, staged, preferences)

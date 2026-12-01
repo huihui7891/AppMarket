@@ -37,9 +37,11 @@ internal class ArtifactStagingStore(
             )
         }
         val probe = File(target, PROBE_NAME)
+        // 只以写入成功判定：并发任务可能已抢先删掉探针，delete 返回 false 不代表目录不可写
         val writable = runCatching {
             probe.writeBytes(ByteArray(0))
-            probe.delete()
+            runCatching { probe.delete() }
+            true
         }.getOrDefault(false)
         if (!writable) {
             throw InstallPipelineException(
@@ -50,9 +52,9 @@ internal class ArtifactStagingStore(
         target
     }
 
-    /** 下载中的半成品。 */
+    /** 下载中的半成品：直接以 .apk 结尾（预创建、边下边写），靠任务标记与成品区分。 */
     fun partFile(directory: File, taskId: String, index: Int, name: String): File =
-        File(directory, "${sanitize(name)}.${marker(taskId)}$index$PART_SUFFIX")
+        File(directory, "${sanitize(name)}.${marker(taskId)}$index.apk")
 
     /** 增量补丁的半成品，与成品同目录。 */
     fun patchFile(directory: File, taskId: String, index: Int): File =
@@ -100,21 +102,26 @@ internal class ArtifactStagingStore(
     }
 
     /**
-     * 清掉不属于 [taskIds] 的残留：只删带 [PART_SUFFIX] 的下载中文件，
-     * 已改名的成品文件仍被「已下载」索引引用，不能在这里删。
+     * 清掉不属于 [taskIds] 的下载中残留：半成品 .apk、分片状态 .segments、补丁 .part
+     * 都带任务标记；已改名的成品文件不带标记，不能在这里删。
      */
     suspend fun retainOnly(taskIds: Collection<String>) = withContext(Dispatchers.IO) {
         val keep = taskIds.map { marker(it) }
         searchRoots().forEach { root ->
             root.walkTopDown().forEach { file ->
-                if (!file.isFile || !file.name.contains(PART_SUFFIX)) return@forEach
+                if (!file.isFile || !isStagingArtifact(file.name)) return@forEach
                 if (keep.none { file.name.contains(it) }) runCatching { file.delete() }
             }
         }
     }
 
+    /** 下载中产物：带任务标记的半成品，或分片续传状态。成品文件名不含这些特征。 */
+    private fun isStagingArtifact(name: String): Boolean =
+        name.contains(".dl-") || name.contains("-dl-") || name.endsWith(".segments")
+
     private suspend fun searchRoots(): List<File> = listOf(
         privateDirectory(),
+        File(context.filesDir, "segment_states"),
         runCatching { File(preferences.packageSaveDirectory()) }.getOrNull(),
     ).filterNotNull().distinct()
 

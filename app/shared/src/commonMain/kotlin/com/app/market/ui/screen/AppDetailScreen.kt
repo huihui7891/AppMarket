@@ -45,9 +45,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.border
-import top.yukonga.miuix.kmp.icon.extended.Back
 import com.app.market.ui.component.AppCompactButton
-import top.yukonga.miuix.kmp.icon.extended.Link
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.window.Dialog
@@ -246,9 +244,6 @@ import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -263,6 +258,7 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import com.app.market.ui.component.AppIcons
 
 private val PREVIEW_ITEM_HEIGHT = 200.dp
 private const val PORTRAIT_SCREENSHOT_RATIO = 5f / 9f
@@ -523,7 +519,7 @@ fun AppDetailScreen(
                                     .onFailure { uiPlatform.showToast(openFailedText) }
                             }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Link,
+                                    imageVector = AppIcons.Link,
                                     contentDescription = "打开来源链接",
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
@@ -1469,7 +1465,7 @@ private fun VideoPreviewCard(
         ) {
             Icon(
                 modifier = Modifier.padding(start = 2.dp),
-                imageVector = MiuixIcons.Play,
+                imageVector = AppIcons.Play,
                 contentDescription = stringResource(Res.string.video_play),
                 tint = Color.White,
             )
@@ -1678,7 +1674,7 @@ private fun DetailMoreMenu(
     val menuAnchor = rememberGlassPopupAnchor()
     val menuIcon: @Composable () -> Unit = {
         Icon(
-            imageVector = MiuixIcons.More,
+            imageVector = AppIcons.More,
             contentDescription = stringResource(Res.string.more_options),
             tint = MiuixTheme.colorScheme.onSecondaryVariant,
             modifier = Modifier.size(20.dp),
@@ -3095,7 +3091,7 @@ private fun LsposedReadmeDoc(
                 .padding(vertical = 4.dp, horizontal = 4.dp),
         ) {
             Icon(
-                imageVector = MiuixIcons.Back,
+                imageVector = AppIcons.Back,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),

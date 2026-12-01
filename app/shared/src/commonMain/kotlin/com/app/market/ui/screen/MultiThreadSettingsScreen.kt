@@ -69,7 +69,8 @@ fun MultiThreadSettingsScreen(
             item(key = "multi-thread") {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     if (state.multiThreadDownloadSupported) {
-                        val downloadConnectionOptions = listOf(2, 4, 8, 16)
+                        // 与 AB 的 Thread Count 一致：1 即单连接，最高 256
+                        val downloadConnectionOptions = listOf(1, 2, 4, 8, 16, 32, 64, 128, 256)
                         SwitchPreference(
                             title = stringResource(Res.string.download_multi_thread),
                             summary = stringResource(Res.string.download_multi_thread_summary),
@@ -96,12 +97,18 @@ fun MultiThreadSettingsScreen(
                                 )
                                 // 以下三项对应 AB Download Manager 的 dynamicPartCreationMode / minPartSize / PART_MAX_TRIES
                                 SwitchPreference(
+                                    title = "显示分片进度",
+                                    summary = "在下载任务中显示各分片的下载进度",
+                                    checked = state.showPartProgress,
+                                    onCheckedChange = viewModel::setShowPartProgress,
+                                )
+                                SwitchPreference(
                                     title = "动态分段",
                                     summary = "分片下完后把最大的剩余分片对半劈开，交给空闲连接继续下载",
                                     checked = state.dynamicPartCreationEnabled,
                                     onCheckedChange = viewModel::setDynamicPartCreationEnabled,
                                 )
-                                val minPartSizeOptions = listOf(256L, 512L, 1024L, 2048L).map { it * 1024 }
+                                val minPartSizeOptions = listOf(64L, 128L, 256L, 512L, 1024L, 2048L, 4096L, 8192L).map { it * 1024 }
                                 AppSpinnerPreference(
                                     title = "最小分片大小",
                                     summary = "剩余量小于该值就不再继续劈分",

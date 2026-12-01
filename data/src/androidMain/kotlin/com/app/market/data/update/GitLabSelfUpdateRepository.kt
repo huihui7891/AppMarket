@@ -13,13 +13,14 @@ import io.ktor.http.isSuccess
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 仓库为私有仓库，请求需携带访问令牌；令牌随客户端分发仅适用于个人自用场景。 */
+/** 通过 GitLab Releases 的公开接口匿名读取应用自身的发布信息。 */
 internal class GitLabSelfUpdateRepository(
     private val http: InstallHttpClient,
     private val preferences: UpdatePreferencesRepository,
 ) : SelfUpdateRepository {
     override val projectUrl: String = PROJECT_URL
-    override val authHeaders: Map<String, String> = mapOf("PRIVATE-TOKEN" to ACCESS_TOKEN)
+    // 公开仓库的资产匿名可下，不带令牌；令牌过期会把下载打成 401
+    override val authHeaders: Map<String, String> = emptyMap()
 
     override suspend fun latestRelease(): SelfUpdate? {
         val includePrerelease = runCatching { preferences.receivePrerelease.value }.getOrDefault(false)
@@ -61,11 +62,12 @@ internal class GitLabSelfUpdateRepository(
      * 所以两个开关状态统一走列表 + 显式过滤。
      */
     private suspend fun latestReleaseJson(includePrerelease: Boolean): JSONObject? {
-        val response = http.client.get("$API_BASE/releases?per_page=20") {
-            header("PRIVATE-TOKEN", ACCESS_TOKEN)
-        }
+        // 仓库公开，匿名读取即可；不附带令牌，避免令牌过期后整个自更新查询被拒
+        val response = runCatching { http.client.get("$API_BASE/releases?per_page=20") }.getOrNull()
+            ?: return null
         if (!response.status.isSuccess()) return null
-        val array = runCatching { JSONArray(response.bodyAsText()) }.getOrNull() ?: return null
+        val array = runCatching { JSONArray(response.bodyAsText()) }
+            .getOrNull() ?: return null
         return (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
             .filter { it.optString("released_at").isNotBlank() }
@@ -82,14 +84,13 @@ internal class GitLabSelfUpdateRepository(
      */
     private suspend fun probeSize(url: String): Long {
         val headSize = runCatching {
-            val head = http.client.head(url) { header("PRIVATE-TOKEN", ACCESS_TOKEN) }
+            val head = http.client.head(url)
             head.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
         }.getOrDefault(0L)
         if (headSize > 0L) return headSize
 
         return runCatching {
             val ranged = http.client.get(url) {
-                header("PRIVATE-TOKEN", ACCESS_TOKEN)
                 header(HttpHeaders.Range, "bytes=0-0")
             }
             ranged.headers[HttpHeaders.ContentRange]
@@ -105,7 +106,6 @@ internal class GitLabSelfUpdateRepository(
     private companion object {
         const val PROJECT_URL = "https://gitlab.com/FengGuan/AppMarket"
         const val API_BASE = "https://gitlab.com/api/v4/projects/88215952"
-        const val ACCESS_TOKEN = "glpat-HNPIgff86imG1hZP0zKBUWM6MQpvOjEKdTpxM3R6aA8.01.170itqhu2"
         val ASSET_VERSION_REGEX = Regex("""\((\d+)\)""")
     }
 }

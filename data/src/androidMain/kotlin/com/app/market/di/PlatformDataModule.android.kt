@@ -101,7 +101,13 @@ internal actual val platformDataModule: Module = module {
     singleOf(::ArtifactStagingStore)
     singleOf(::InstallHttpClient)
     singleOf(::DeltaFallbackBus)
-    singleOf(::SegmentedDownloader)
+    single {
+        SegmentedDownloader(
+            http = get<com.app.market.data.install.network.InstallHttpClient>(),
+            preferences = get<com.app.market.domain.repository.InstallerPreferencesRepository>(),
+            stateDirectory = File(get<Context>().filesDir, "segment_states"),
+        )
+    }
     singleOf(::GitLabSelfUpdateRepository) { bind<SelfUpdateRepository>() }
     singleOf(::ArtifactSourceReader)
     singleOf(::PackageStagingDownloader)

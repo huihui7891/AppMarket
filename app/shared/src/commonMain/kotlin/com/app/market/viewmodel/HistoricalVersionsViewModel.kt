@@ -138,9 +138,11 @@ class HistoricalVersionsViewModel(
 
     fun saveAs(version: HistoricalVersion) {
         viewModelScope.launch {
-            val uri = uiPlatform.pickSaveUri("${version.displayName}-${version.versionName}.apk", "application/vnd.android.package-archive") ?: return@launch
+            // 选文件夹，App 自己拼文件名，避免系统预建 0 字节占位造成双文件。
+            val dir = uiPlatform.pickDirectoryPath() ?: return@launch
+            val savePath = dir.trimEnd('/') + "/" + "${version.displayName}-${version.versionName}.apk"
             runCatchingCancellable { wandoujia.historicalDownloadMeta(version) }
-                .onSuccess { downloads.start(it, installAfterDownload = false, saveUri = uri) }
+                .onSuccess { downloads.start(it, installAfterDownload = false, saveUri = "file://$savePath") }
                 .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
         }
     }

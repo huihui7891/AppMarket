@@ -56,12 +56,11 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowUpDown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
+import com.app.market.ui.component.AppIcons
 
 /** 其他页面（应用详情/下载页）下拉弹出沿用的定位器：锚点左对齐、下方展开、贴边收敛。 */
 internal val DropdownWithStartMarginProvider = object : PopupPositionProvider {
@@ -195,7 +194,7 @@ fun MiuixDropdown(
             }
             Image(
                 modifier = Modifier.size(10.dp, 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowUpDown,
+                imageVector = AppIcons.Basic.ArrowUpDown,
                 colorFilter = ColorFilter.tint(iconColor),
                 contentDescription = "展开选项",
             )

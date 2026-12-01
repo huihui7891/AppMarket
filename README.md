@@ -29,13 +29,7 @@
   - [特性概览](#特性概览)
   - [支持的应用源](#支持的应用源)
   - [安装方式与安装器](#安装方式与安装器)
-  - [编译与开发](#编译与开发)
-    - [手机端编译参考](#手机端编译参考)
-    - [环境要求](#环境要求)
-    - [常用命令](#常用命令)
-      - [Desktop 端](#desktop-端)
-      - [Android 端](#android-端)
-  - [运行要求](#运行要求)
+  - [构建](#构建)
   - [开源引用](#开源引用)
   - [免责声明](#免责声明)
 
@@ -112,58 +106,9 @@
 
 ---
 
-## 编译与开发
+## 构建
 
-### 手机端编译参考
-
-在 Android 设备上通过 Root shell + Linux chroot 编译 Alpha / RC / Release 的完整流程（环境准备、配置、签名、产物位置与故障排查）见：[compile.md](compile.md)。
-
-下面是桌面端与公共模块的本地 Gradle 构建命令。
-
-### 环境要求
-
-- **JDK 21** 或更高版本
-- **Android SDK**（编译 Android 客户端需要，`compileSdk = 37`, `minSdk = 26`）
-- **Gradle**（推荐使用项目自带的 Gradle Wrapper）
-
-### 常用命令
-
-#### Desktop 端
-
-```bash
-# 快速编译检查桌面端与公共共享模块
-./gradlew :app:shared:compileKotlinDesktop
-
-# 本地直接运行桌面端客户端
-./gradlew :app:desktop:run
-
-# 打包当前操作系统格式的桌面安装包（dmg / deb / msi）
-./gradlew :app:desktop:packageDistributionForCurrentOS
-```
-
-#### Android 端
-
-```bash
-# 编译 Android 共享模块
-./gradlew :app:shared:compileAndroidMain
-
-# 构建 Android Debug APK
-./gradlew :app:android:assembleDebug
-
-# 构建 Android Release APK
-./gradlew :app:android:assembleRelease
-```
-
----
-
-## 运行要求
-
-| 平台        | 最低要求                                   | 推荐配置                                     |
-| :---------- | :----------------------------------------- | :------------------------------------------- |
-| **Android** | Android 8.0 (API 26) 以上                  | Android 10+，已授权 Shizuku 或具备 Root 权限 |
-| **Windows** | Windows 10 x64 / ARM64                     | 安装 JRE/JDK 21+                             |
-| **macOS**   | macOS 12 Monterey 以上                     | Apple Silicon (M系列) 或 Intel x86_64        |
-| **Linux**   | 主流现代发行版（Ubuntu 20.04+、Fedora 等） | 带有 X11 或 Wayland 环境                     |
+构建详见：[compile.md](compile.md)
 
 ---
 
@@ -187,5 +132,5 @@
 
 ## 免责声明
 
-1. **用途限制**：本项目仅供技术研究学习及交流使用，严禁用于任何商业用途或非法牟利行为。
+1. **使用责任**：使用者须对自己的使用行为负责，严禁将本项目用于任何非法用途。
 2. **商标与版权**：文中提及的 Xiaomi、vivo、OPPO、Honor、Huawei、Samsung、TapTap、豌豆荚等商标及产品名称，其商标权与著作权均归其合法所有者所有。

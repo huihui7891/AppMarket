@@ -13,7 +13,6 @@ import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
-import com.app.market.domain.repository.UpdatePreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -33,7 +32,6 @@ internal class RecordingDownloadRepositoryImpl(
     private val packages: PackageRepository,
     private val history: UpdateHistoryRepository,
     private val savedPackages: SavedPackageRepository,
-    private val updatePrefs: UpdatePreferencesRepository,
     private val installLog: InstallHistoryRepository,
     private val installerPrefs: InstallerPreferencesRepository,
     private val scope: CoroutineScope,
@@ -148,9 +146,10 @@ internal class RecordingDownloadRepositoryImpl(
             delegate.installedPackages.collect { packageName ->
                 runCatching { history.commitPending(packageName) }
                     .onFailure { debugLog("UpdateHistory") { "commit $packageName failed: $it" } }
-                // 安装成功后按设置自动删除已保存的安装包（默认开启，不堆积在 Download 目录）
+                // 安装成功后自动删除已保存的安装包：只服从用户在安装器设置里可见的开关。
+                // 注意不能用 autoDeletePackage（隐藏开关，默认开），否则用户关了可见开关包仍被删。
                 runCatching {
-                    if (updatePrefs.autoDeletePackage.value) {
+                    if (installerPrefs.deletePackageAfterInstall()) {
                         savedPackages.list()
                             .filter { it.packageName == packageName }
                             .forEach { savedPackages.delete(it.id) }

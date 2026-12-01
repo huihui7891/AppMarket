@@ -48,7 +48,6 @@ class MarketApplication : Application(), KoinComponent {
     }
 
     private val downloads: DownloadRepository by inject()
-    private val installerPrefs: com.app.market.domain.repository.InstallerPreferencesRepository by inject()
     private val updatePrefs: UpdatePreferencesRepository by inject()
     private val notifications: InstallNotificationCoordinator by inject()
     private val httpClient: HttpClient by inject()
@@ -66,23 +65,12 @@ class MarketApplication : Application(), KoinComponent {
                     updatePrefs.logEnabled.first()
                 } ?: true
             }
-            CrashLogger.enabled = logEnabled
+            CrashLogger.setEnabled(logEnabled)
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                updatePrefs.logEnabled.collect { CrashLogger.enabled = it }
+                updatePrefs.logEnabled.collect { CrashLogger.setEnabled(it) }
             }
             CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                 updatePrefs.logMaxSize.collect { CrashLogger.maxBytes = it }
-            }
-            // 「安装包保存路径」：log 日志跟随安装包落位目录；设置页改路径或开关后要立刻跟上，不能只在启动时读一次
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                runCatching {
-                    installerPrefs.observePackageSavePathEnabled()
-                        .catch { error -> CrashLogger.log("observe packageSavePath failed: ${error.message}") }
-                        .collect { (customPath, enabled) ->
-                            val directory = if (!enabled) null else customPath
-                            CrashLogger.setBaseDirectory(directory)
-                        }
-                }
             }
         }
         // Google Play 设备信息：设置为「从设备获取」时用本机 Build 覆盖预置指纹（默认预置）

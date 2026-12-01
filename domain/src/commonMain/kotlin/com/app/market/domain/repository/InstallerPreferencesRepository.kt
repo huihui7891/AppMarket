@@ -72,6 +72,9 @@ interface InstallerPreferencesRepository {
     /** 动态分段：分片完成后把最大的剩余分片对半劈开，交给空闲连接（AB Download Manager 同名选项）。 */
     suspend fun dynamicPartCreationEnabled(): Boolean
     suspend fun setDynamicPartCreationEnabled(enabled: Boolean)
+    suspend fun showPartProgress(): Boolean = true
+    fun observeShowPartProgress(): Flow<Boolean> = flowOf(true)
+    suspend fun setShowPartProgress(enabled: Boolean) = Unit
 
     /** 最小分片大小（字节）：低于它就停止继续劈分。 */
     suspend fun minPartSizeBytes(): Long

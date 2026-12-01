@@ -1,7 +1,7 @@
 package com.app.market.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.app.market.domain.repository.UpdatePreferencesRepository
+import com.app.market.domain.repository.InstallerPreferencesRepository
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.installer.SavedPackage
@@ -26,7 +26,7 @@ class SavedPackagesViewModel(
     private val service: SavedPackageRepository,
     private val downloads: DownloadRepository,
     private val uiPlatform: UiPlatform,
-    private val updatePrefs: UpdatePreferencesRepository,
+    private val installerPrefs: InstallerPreferencesRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SavedPackagesUiState(loading = true))
     val uiState: StateFlow<SavedPackagesUiState> = _uiState.asStateFlow()
@@ -104,8 +104,8 @@ class SavedPackagesViewModel(
                     .onSuccess { packages ->
                         _uiState.update { it.copy(packages = packages) }
                     }
-                // 「自动删除安装包」开启时，装完就删掉保存的安装包
-                if (updatePrefs.autoDeletePackage.value) {
+                // 自动删除安装包：只服从用户在安装器设置里可见的开关（autoDeletePackage 是隐藏默认开的旧开关，不能用）。
+                if (installerPrefs.deletePackageAfterInstall()) {
                     runCatchingCancellable { service.delete(target.id) }
                     runCatchingCancellable { service.list() }
                         .onSuccess { packages ->

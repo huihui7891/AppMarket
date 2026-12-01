@@ -143,14 +143,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Create
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Update
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -162,6 +154,7 @@ import com.app.market.resources.ignore_permanent
 import com.app.market.resources.multi_select_all
 import com.app.market.ui.component.AppButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.app.market.ui.component.AppIcons
 
 // 主页签集合按平台能力裁剪：桌面端（无法扫描已装应用 / 安装）不含「更新」。
 private enum class MainTab { Today, Ranking, Updates, Search, Downloads, Settings }
@@ -779,13 +772,13 @@ private fun HomePage.toTab(): MainTab = when (this) {
 
 private val MainTab.icon
     get() = when (this) {
-        MainTab.Today -> MiuixIcons.Create
-        MainTab.Ranking -> MiuixIcons.Play
+        MainTab.Today -> AppIcons.Create
+        MainTab.Ranking -> AppIcons.Play
         // 应用列表用宫格图标，与「今日」的 Create 区分开
-        MainTab.Updates -> MiuixIcons.Update
-        MainTab.Search -> MiuixIcons.Search
-        MainTab.Downloads -> MiuixIcons.Download
-        MainTab.Settings -> MiuixIcons.Settings
+        MainTab.Updates -> AppIcons.Update
+        MainTab.Search -> AppIcons.Search
+        MainTab.Downloads -> AppIcons.Download
+        MainTab.Settings -> AppIcons.Settings
     }
 
 private val MainTab.labelRes

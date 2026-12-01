@@ -445,13 +445,16 @@ class AppDetailViewModel(
         if (!pendingDownloads.add(dedupeKey)) return
         viewModelScope.launch {
             try {
-                val fileName = "${app.displayName}-$versionCode.apk"
-                val uri = uiPlatform.pickSaveUri(fileName, "application/vnd.android.package-archive")
-                if (uri == null) return@launch
+                // 另存名必须与成品名同规则（versionName 优先、versionCode 兜底）。
+                // 选文件夹而非文档，App 自己拼文件名，避免系统预建 0 字节占位导致双文件。
+                val savedName = versionName.ifBlank { versionCode.toString() }
+                val fileName = "${app.displayName}-$savedName.apk"
+                val dir = uiPlatform.pickDirectoryPath() ?: return@launch
+                val savePath = dir.trimEnd('/') + "/" + fileName
                 runCatchingCancellable {
                     downloadMeta(app.copy(versionCode = versionCode), update = true)
                 }
-                    .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false, saveUri = uri) }
+                    .onSuccess { downloads.start(it.asPickedVersion(versionName), installAfterDownload = false, saveUri = "file://$savePath") }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
                 pendingDownloads.remove(dedupeKey)

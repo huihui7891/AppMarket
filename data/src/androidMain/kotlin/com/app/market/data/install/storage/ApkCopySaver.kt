@@ -24,6 +24,13 @@ internal object ApkCopySaver {
         if (saveUri != null) {
             runCatching {
                 val file = staged.firstOrNull { it?.isFile == true } ?: error("暂存文件缺失")
+                // 单包另存时下载已直接写进系统占位文档（staged 就是目标文件），
+                // 这里路径相同就跳过；反解不了 uri 的兜底场景才需要真正复制。
+                val targetPath = uriToPath(context, Uri.parse(saveUri))
+                if (targetPath != null && java.io.File(targetPath).canonicalFile == file.canonicalFile) {
+                    AppLog.log("ApkCopy skip: save target is the staged file")
+                    return@runCatching
+                }
                 val output = context.contentResolver.openOutputStream(Uri.parse(saveUri))
                     ?: error("无法打开目标位置")
                 output.use { out -> file.inputStream().use { input -> input.copyTo(out) } }
@@ -65,6 +72,29 @@ internal object ApkCopySaver {
             AppLog.log("ApkCopy fail ${request.packageName}: ${error.message}")
         }
     }
+
+    /** 把另存 uri 反解成实际文件；用于让下载直接写进系统已建好的占位文档。解析不了返回 null。 */
+    internal fun saveTargetFile(context: Context, saveUri: String): File? =
+        uriToPath(context, Uri.parse(saveUri))?.let(::File)
+
+    /** 把另存 uri 反解为文件系统路径；解析不了返回 null（那就照常写 uri）。 */
+    private fun uriToPath(context: Context, uri: Uri): String? = runCatching {
+        when {
+            uri.scheme == "file" -> uri.path
+            uri.authority == "com.android.externalstorage.documents" -> {
+                val docId = android.provider.DocumentsContract.getDocumentId(uri) ?: return@runCatching null
+                val parts = docId.split(":", limit = 2)
+                val rel = parts.getOrElse(1) { "" }
+                val base = if (parts[0] == "primary") {
+                    android.os.Environment.getExternalStorageDirectory().absolutePath
+                } else {
+                    "/storage/${parts[0]}"
+                }
+                if (rel.isEmpty()) base else "$base/$rel"
+            }
+            else -> null
+        }
+    }.getOrNull()
 
     private fun sanitize(value: String): String =
         value.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "app" }

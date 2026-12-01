@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -39,8 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import top.yukonga.miuix.kmp.icon.extended.Update
-import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -101,6 +97,7 @@ import com.app.market.ui.component.AppSpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.app.market.ui.component.AppIcons
 
 /**
  * 代理设置二级页。
@@ -527,7 +524,7 @@ private fun ExpandableRow(
                     .size(width = 10.dp, height = 16.dp)
                     .rotate(arrowRotation)
                     .align(Alignment.CenterVertically),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = AppIcons.Basic.ArrowRight,
                 colorFilter = colorFilter,
                 contentDescription = null,
             )

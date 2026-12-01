@@ -6,12 +6,11 @@ import com.app.market.ui.theme.isGlassMode
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -44,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -95,12 +95,11 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButtonColors
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
+import com.app.market.ui.component.AppIcons
 
 // App-wide replacement for miuix Button/TextButton: same API surface, but labels render at
 // body2 (14.sp) instead of the stock 17.sp button style, shrinking down to 8.sp before
@@ -446,31 +445,34 @@ private fun AppActionButtonContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val showCancel = !installing && visibleDownloadState.phase in CancelableDownloadPhases
-                    // 与速度行同款：叉号横向展开/收缩并淡入淡出，把进度按钮平滑往右顶/收回。
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showCancel,
-                        enter = expandHorizontally(
-                            animationSpec = tween(240),
-                            expandFrom = Alignment.Start,
-                        ) + fadeIn(tween(200)),
-                        exit = shrinkHorizontally(
-                            animationSpec = tween(200),
-                            shrinkTowards = Alignment.Start,
-                        ) + fadeOut(tween(150)),
+                    // 用宽度 + 透明度显式动画：✕ 一定会渲染，隐藏时宽度归零且不留点击区。
+                    // 之前 AnimatedVisibility 在更新卡片/详情页里会出现「看不见但点得到」和展开无动画。
+                    val cancelSlotWidth by animateDpAsState(
+                        targetValue = if (showCancel) ActionCancelSlotWidth else 0.dp,
+                        animationSpec = tween(240),
+                        label = "cancelSlotWidth",
+                    )
+                    val cancelAlpha by animateFloatAsState(
+                        targetValue = if (showCancel) 1f else 0f,
+                        animationSpec = tween(200),
+                        label = "cancelAlpha",
+                    )
+                    Row(
+                        modifier = Modifier.width(cancelSlotWidth).alpha(cancelAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showCancel) {
                             IconButton(
                                 onClick = { if (preparingDownload) onCancelPreparing() else downloads.clear(packageName) },
                                 modifier = Modifier.size(ActionCancelTouchSize),
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Close,
+                                    imageVector = AppIcons.Close,
                                     contentDescription = stringResource(Res.string.cancel_download_title),
                                     tint = AppCancelGray,
                                     modifier = Modifier.size(ActionCancelIconSize),
                                 )
                             }
-                            Spacer(Modifier.width(ActionCancelGap))
                         }
                     }
                     DownloadProgressButton(
@@ -709,7 +711,7 @@ internal val ProgressButtonWidth = 68.dp
 /** 取消（✕）入口：视觉尺寸与颜色收紧，触控范围保持不变。 */
 private val ActionCancelIconSize = 14.dp
 private val ActionCancelTouchSize = 28.dp
-private val ActionCancelGap = 2.dp
+private val ActionCancelSlotWidth = ActionCancelTouchSize + 2.dp
 private val AppCancelGray = Color(0xFF9E9E9E)
 /** 「安装」按钮的实心绿（更新等其余操作保持主色蓝）。 */
 private val AppInstallGreen = Color(0xFF22C55E)

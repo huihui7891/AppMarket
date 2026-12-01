@@ -100,9 +100,6 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Recent
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -115,6 +112,7 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import coil3.Image as CoilImage
+import com.app.market.ui.component.AppIcons
 
 @Composable
 fun AppAsyncImage(
@@ -439,7 +437,7 @@ private fun LsposedModuleRow(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = MiuixIcons.Favorites,
+                    imageVector = AppIcons.Favorites,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(14.dp),
@@ -464,7 +462,7 @@ private fun LsposedModuleRow(
                 }
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    imageVector = MiuixIcons.Recent,
+                    imageVector = AppIcons.Recent,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(14.dp),
@@ -626,7 +624,7 @@ fun AppRow(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = MiuixIcons.Favorites,
+                                imageVector = AppIcons.Favorites,
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(14.dp),
@@ -641,7 +639,7 @@ fun AppRow(
                             if (app.releaseTimeText.isNotBlank()) {
                                 Spacer(Modifier.width(10.dp))
                                 Icon(
-                                    imageVector = MiuixIcons.Recent,
+                                    imageVector = AppIcons.Recent,
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(14.dp),

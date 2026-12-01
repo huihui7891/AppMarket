@@ -71,9 +71,6 @@ import com.app.market.resources.start_all
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.app.market.resources.expand_change_log
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
@@ -82,12 +79,9 @@ import com.app.market.ui.component.SourceTag
 import com.app.market.ui.component.rememberDownloadSourceBadge
 import top.yukonga.miuix.kmp.basic.Icon
 import com.app.market.resources.more_options
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import androidx.compose.runtime.LaunchedEffect
 import com.app.market.ui.component.formatSpeed
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
@@ -121,7 +115,6 @@ import androidx.compose.ui.graphics.lerp
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.toPlainStoreText
 import com.app.market.ui.util.appSourceBrandBrush
-import com.app.market.ui.util.appSourceBrandColor
 import com.app.market.viewmodel.DownloadingAppsViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -133,6 +126,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
+import com.app.market.ui.component.AppIcons
 
 @Composable
 fun DownloadingAppsScreen(
@@ -143,6 +137,7 @@ fun DownloadingAppsScreen(
 ) {
     val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
     val states by viewModel.downloadStates.collectAsStateWithLifecycle()
+    val showPartProgress by viewModel.showPartProgress.collectAsStateWithLifecycle()
     // 直接用「来源+版本+包名」的 DownloadTaskKey 当 key，天然区分不同来源/版本，不另造字符串 ID
     val entries = remember(states) {
         states.toList().sortedWith { (_, a), (_, b) -> DownloadOrder.compare(a, b) }
@@ -284,6 +279,7 @@ fun DownloadingAppsScreen(
                                     val icon = iconOverrides[state.packageName]
                                     DownloadingAppRow(
                                         state = if (icon != null) state.copy(icon = icon) else state,
+                                        showPartProgress = showPartProgress,
                                         actionText = downloadText,
                                         isUpdate = installedVersions.value[state.packageName]
                                             ?.let { state.versionCode > it } == true,
@@ -410,7 +406,7 @@ private fun BulkActionsMenu(
     val menuAnchor = rememberGlassPopupAnchor()
     val menuIcon: @Composable () -> Unit = {
         Icon(
-            imageVector = MiuixIcons.More,
+            imageVector = AppIcons.More,
             contentDescription = stringResource(Res.string.more_options),
             tint = MiuixTheme.colorScheme.onSecondaryVariant,
             modifier = Modifier.size(20.dp),
@@ -445,6 +441,7 @@ private fun BulkActionsMenu(
 @Composable
 private fun DownloadingAppRow(
     state: DownloadState,
+    showPartProgress: Boolean,
     actionText: String,
     isUpdate: Boolean,
     onOpenDetail: () -> Unit,
@@ -609,6 +606,25 @@ private fun DownloadingAppRow(
                     minHeight = 34.dp,
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 )
+            }
+            if (showPartProgress && state.parts.isNotEmpty() &&
+                (state.phase == DownloadPhase.DOWNLOADING || state.phase == DownloadPhase.PAUSED)) {
+                val parts = state.parts.sortedBy { it.from }
+                val total = (parts.last().to + 1).coerceAtLeast(1L).toDouble()
+                Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                    drawRect(Color.Gray.copy(alpha = 0.15f))
+                    parts.forEach { part ->
+                        val start = (part.from / total * size.width).toFloat()
+                        val width = (part.downloaded / total * size.width).toFloat()
+                        val color = when {
+                            part.injured -> Color(0xFFE05252)
+                            part.isCompleted -> Color(0xFF448AFF)
+                            part.active -> Color(0xFF44B86B)
+                            else -> Color(0xFF448AFF).copy(alpha = 0.25f)
+                        }
+                        drawRect(color, topLeft = Offset(start, 0f), size = androidx.compose.ui.geometry.Size(width, size.height))
+                    }
+                }
             }
             if (state.phase == DownloadPhase.FAILED && state.errorMessage.isNotBlank()) {
                 ErrorDetails(raw = state.errorMessage)

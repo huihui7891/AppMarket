@@ -274,6 +274,15 @@ internal class InstallerPreferencesRepositoryImpl(
     override suspend fun dynamicPartCreationEnabled(): Boolean =
         preferences.read(InstallerPreferenceKeys.DynamicPartCreation)
 
+    override suspend fun showPartProgress(): Boolean = preferences.read(InstallerPreferenceKeys.ShowPartProgress)
+
+    override fun observeShowPartProgress(): kotlinx.coroutines.flow.Flow<Boolean> =
+        preferences.observe(InstallerPreferenceKeys.ShowPartProgress)
+
+    override suspend fun setShowPartProgress(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.ShowPartProgress, enabled)
+    }
+
     override suspend fun setDynamicPartCreationEnabled(enabled: Boolean) {
         preferences.put(InstallerPreferenceKeys.DynamicPartCreation, enabled)
     }
@@ -368,11 +377,11 @@ internal class InstallerPreferencesRepositoryImpl(
 
     private companion object {
         const val SYSTEM_APP_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-        val DOWNLOAD_CONNECTIONS_RANGE = 1..32
+        val DOWNLOAD_CONNECTIONS_RANGE = 1..256
         const val DEFAULT_DOWNLOAD_CONNECTIONS = 8
 
-        /** 最小分片大小范围（256KB ~ 8MB），默认与 ab-dm 一致为 512KB。 */
-        val MIN_PART_SIZE_RANGE = (256L * 1024)..(8L * 1024 * 1024)
+        /** 最小分片大小范围与默认值均与 ab-dm 的 MIN/MAX_ALLOWED_MIN_PART_SIZE 一致。 */
+        val MIN_PART_SIZE_RANGE = 1_024L..(2L * 1024 * 1024 * 1024)
         const val DEFAULT_MIN_PART_SIZE = 512L * 1024
 
         /** 分片重试次数范围，默认与 ab-dm 的 PART_MAX_TRIES 一致为 10。 */

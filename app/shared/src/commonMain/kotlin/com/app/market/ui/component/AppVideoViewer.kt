@@ -60,15 +60,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.VolumeOff
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
+import com.app.market.ui.component.AppIcons
 
 private const val VIDEO_VIEWER_ANIM_MS = 400
 private const val VIDEO_VIEWER_CORNER_DP = 16f
@@ -195,7 +190,7 @@ private fun VideoPlaybackLayer(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Icon(
-                imageVector = MiuixIcons.Close,
+                imageVector = AppIcons.Close,
                 contentDescription = stringResource(Res.string.video_close),
                 tint = Color.White,
             )
@@ -214,7 +209,7 @@ private fun VideoPlaybackLayer(
             val playing = playerState.isPlaying
             IconButton(onClick = { if (playing) playerState.pause() else playerState.play() }) {
                 Icon(
-                    imageVector = if (playing) MiuixIcons.Pause else MiuixIcons.Play,
+                    imageVector = if (playing) AppIcons.Pause else AppIcons.Play,
                     contentDescription = stringResource(
                         if (playing) Res.string.video_pause else Res.string.video_play
                     ),
@@ -252,7 +247,7 @@ private fun VideoPlaybackLayer(
                 },
             ) {
                 Icon(
-                    imageVector = if (muted) MiuixIcons.VolumeOff else MiuixIcons.VolumeUp,
+                    imageVector = if (muted) AppIcons.VolumeOff else AppIcons.VolumeUp,
                     contentDescription = stringResource(
                         if (muted) Res.string.video_unmute else Res.string.video_mute
                     ),

@@ -30,6 +30,7 @@ class DownloadingAppsViewModel(
     private val downloads: DownloadRepository,
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
+    private val installerPreferences: com.app.market.domain.repository.InstallerPreferencesRepository,
 ) : ViewModel() {
     val downloadStates: StateFlow<Map<DownloadTaskKey, DownloadState>> =
         combine(downloads.states, downloads.taskStates) { byPackage, byTask ->
@@ -39,6 +40,12 @@ class DownloadingAppsViewModel(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = downloadRows(downloads.states.value, downloads.taskStates.value),
         )
+    val showPartProgress = installerPreferences.observeShowPartProgress().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val iconOverrides = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
     private val loadingIcons = mutableSetOf<String>()
     private val checkedIcons = mutableSetOf<String>()

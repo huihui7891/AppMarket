@@ -570,21 +570,23 @@ internal class AndroidDownloadDataSource(
                 }
                 val keepPhase = reachedFull && current.phase != DownloadPhase.DOWNLOADING
                 val nextPhase = if (keepPhase) current.phase else DownloadPhase.DOWNLOADING
-                        if (current.progress != nextPercent ||
-                            current.phase != nextPhase ||
-                            current.speedBps != speed ||
-                            current.apkSize != resolvedSize
-                        ) {
+                if (current.progress != nextPercent ||
+                    current.phase != nextPhase ||
+                    current.speedBps != speed ||
+                    current.apkSize != resolvedSize ||
+                    current.parts != event.parts
+                ) {
                     publishTransientState(
                         if (keepPhase) {
                             // 已满 100%：只刷新速度，phase/progress 保持不变
-                            current.copy(speedBps = speed)
+                            current.copy(speedBps = speed, parts = event.parts)
                         } else {
                             current.copy(
                                 progress = nextPercent,
                                 phase = DownloadPhase.DOWNLOADING,
                                 speedBps = speed,
                                 apkSize = resolvedSize,
+                                parts = event.parts,
                             )
                         }
                     )
@@ -656,7 +658,15 @@ internal class AndroidDownloadDataSource(
     }
 
     private fun publishState(record: InstallTaskRecord) {
-        publishTransientState(record.toDownloadState())
+        val state = record.toDownloadState()
+        val parts = mutableTaskStates.value[state.taskKey]?.parts ?: return publishTransientState(state)
+        // 不计入下载中的相位时，分片没有连接在跑，标为非活动，避免进度条显示成仍在传输
+        val markIdle = state.phase != DownloadPhase.DOWNLOADING
+        publishTransientState(
+            state.copy(
+                parts = if (markIdle) parts.map { it.copy(active = false) } else parts,
+            ),
+        )
     }
 
     private fun publishTransientState(state: DownloadState) {

@@ -37,11 +37,8 @@ import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.component.AppIcons
 
 /**
  * 顶栏右上角的下载入口：
@@ -71,7 +68,7 @@ fun DownloadStatusButton(
     TopRightActionShell(onClick = onClick, modifier = modifier) {
         if (active == null) {
             Icon(
-                imageVector = MiuixIcons.Download,
+                imageVector = AppIcons.Download,
                 contentDescription = "下载",
                 tint = MiuixTheme.colorScheme.onSurface,
                 modifier = Modifier.size(28.dp),
@@ -150,7 +147,7 @@ fun TopRightSearchButton(
 ) {
     TopRightActionShell(onClick = onClick, modifier = modifier) {
         Icon(
-            imageVector = MiuixIcons.Search,
+            imageVector = AppIcons.Search,
             contentDescription = "搜索",
             tint = MiuixTheme.colorScheme.onSurface,
             modifier = Modifier.size(28.dp),
@@ -170,7 +167,7 @@ fun TopRightSelectAllButton(
 ) {
     TopRightActionShell(onClick = onClick, modifier = modifier) {
         Icon(
-            imageVector = MiuixIcons.SelectAll,
+            imageVector = AppIcons.SelectAll,
             contentDescription = "全选",
             // 未全选用普通色，全部选中后才变主题蓝
             tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,

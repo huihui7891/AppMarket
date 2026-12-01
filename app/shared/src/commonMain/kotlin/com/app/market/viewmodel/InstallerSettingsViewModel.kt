@@ -38,6 +38,7 @@ data class InstallerSettingsUiState(
     val multiThreadDownloadEnabled: Boolean = false,
     val downloadConnections: Int = DEFAULT_DOWNLOAD_CONNECTIONS,
     val dynamicPartCreationEnabled: Boolean = true,
+    val showPartProgress: Boolean = true,
     val minPartSizeBytes: Long = 512L * 1024,
     val partMaxRetries: Int = 10,
     val concurrentDownloads: Int = DEFAULT_CONCURRENT_DOWNLOADS,
@@ -132,6 +133,7 @@ class InstallerSettingsViewModel(
             multiThreadDownloadEnabled = controller.multiThreadDownloadEnabled(),
             downloadConnections = controller.downloadConnections(),
             dynamicPartCreationEnabled = controller.dynamicPartCreationEnabled(),
+            showPartProgress = controller.showPartProgress(),
             minPartSizeBytes = controller.minPartSizeBytes(),
             partMaxRetries = controller.partMaxRetries(),
             concurrentDownloads = controller.concurrentDownloads(),
@@ -308,6 +310,11 @@ class InstallerSettingsViewModel(
     fun setDownloadConnections(connections: Int) {
         _uiState.update { it.copy(downloadConnections = connections) }
         viewModelScope.launch { controller.setDownloadConnections(connections) }
+    }
+
+    fun setShowPartProgress(enabled: Boolean) {
+        _uiState.update { it.copy(showPartProgress = enabled) }
+        viewModelScope.launch { controller.setShowPartProgress(enabled) }
     }
 
     fun setDynamicPartCreationEnabled(enabled: Boolean) {

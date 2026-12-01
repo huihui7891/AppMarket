@@ -43,9 +43,8 @@ import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.app.market.ui.component.AppIcons
 
 /**
  * 历史记录详情：对齐 InstallerX-Revived 的记录详情页——
@@ -167,7 +166,7 @@ fun HistorySheetDialog(
                             modifier = Modifier.size(30.dp),
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Close,
+                                imageVector = AppIcons.Close,
                                 contentDescription = "关闭",
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )

@@ -57,13 +57,12 @@ import kotlinx.datetime.number
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
+import com.app.market.ui.component.AppIcons
 
 /** 成功绿 / 失败红（与项目状态色语义一致）。 */
 private val SuccessGreen = Color(0xFF22C55E)
@@ -87,7 +86,7 @@ fun InstallHistoryScreen(
             if (entries.isNotEmpty()) {
                 IconButton(onClick = { showClearDialog = true }) {
                     Icon(
-                        imageVector = MiuixIcons.Delete,
+                        imageVector = AppIcons.Delete,
                         contentDescription = "清空记录",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )

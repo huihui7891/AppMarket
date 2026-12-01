@@ -29,6 +29,7 @@ internal object InstallerPreferenceKeys {
     val DownloadConnections = StringPreferenceKey(Namespace, "download_connections")
     /** ab-dm 的动态分段：某片下完后把剩余最大片劈开给空闲连接。 */
     val DynamicPartCreation = BooleanPreferenceKey(Namespace, "dynamic_part_creation", default = true)
+    val ShowPartProgress = BooleanPreferenceKey(Namespace, "show_part_progress", default = true)
     /** 最小分片大小（字节），低于它不再劈分。 */
     val MinPartSize = StringPreferenceKey(Namespace, "min_part_size")
     /** 单个分片的最大重试次数。 */

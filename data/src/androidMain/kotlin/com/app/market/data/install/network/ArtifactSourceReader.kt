@@ -7,6 +7,7 @@ import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.install.InstallArtifact
+import com.app.market.domain.model.download.DownloadPartState
 import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallSource
 import io.ktor.client.request.header
@@ -43,14 +44,20 @@ internal class ArtifactSourceReader(
         artifact: InstallArtifact,
         target: File,
         patchTarget: File,
+        onParts: suspend (List<DownloadPartState>) -> Unit = {},
         onProgress: suspend (transferred: Long, total: Long) -> Unit,
     ) {
         when (val source = artifact.source) {
-            is InstallSource.Remote -> stageRemote(source, target, artifact.size, artifact.checksum) { bytes ->
-                onProgress(bytes, artifact.size)
-            }
+            is InstallSource.Remote -> stageRemote(
+                source = source,
+                target = target,
+                expectedSize = artifact.size,
+                checksum = artifact.checksum,
+                onBytes = { bytes -> onProgress(bytes, artifact.size) },
+                onParts = onParts,
+            )
 
-            is InstallSource.Delta -> stageDelta(source, artifact, target, patchTarget, onProgress)
+            is InstallSource.Delta -> stageDelta(source, artifact, target, patchTarget, onProgress, onParts)
             is InstallSource.Local -> Unit
         }
     }
@@ -81,19 +88,21 @@ internal class ArtifactSourceReader(
         expectedSize: Long,
         checksum: String,
         onBytes: suspend (Long) -> Unit,
+        onParts: suspend (List<DownloadPartState>) -> Unit = {},
     ) {
         if (!source.url.startsWith("https://", ignoreCase = true)) {
             throw InstallPipelineException(InstallFailureCode.NETWORK, "Only HTTPS package URLs are allowed")
         }
         try {
-            stageRemoteAttempt(source, target, expectedSize, checksum, onBytes)
+            stageRemoteAttempt(source, target, expectedSize, checksum, onBytes, onParts)
         } catch (_: StaleStagingException) {
             // 暂存与远端不一致：清空重下一次；仍不一致按完整性错误上抛
             target.delete()
             segmentedDownloader.clearState(target)
+            onParts(emptyList())
             onBytes(0L)
             try {
-                stageRemoteAttempt(source, target, expectedSize, checksum, onBytes)
+                stageRemoteAttempt(source, target, expectedSize, checksum, onBytes, onParts)
             } catch (_: StaleStagingException) {
                 target.delete()
                 segmentedDownloader.clearState(target)
@@ -112,9 +121,17 @@ internal class ArtifactSourceReader(
         expectedSize: Long,
         checksum: String,
         onBytes: suspend (Long) -> Unit,
+        onParts: suspend (List<DownloadPartState>) -> Unit = {},
     ) {
         val verifiesChecksum = checksum.isNotBlank()
-        val segmentedBytes = segmentedDownloader.download(source.url, source.headers, target, expectedSize, onBytes)
+        val segmentedBytes = segmentedDownloader.download(
+            url = source.url,
+            headers = source.headers,
+            target = target,
+            expectedSize = expectedSize,
+            onBytes = onBytes,
+            onParts = onParts,
+        )
         if (segmentedBytes != null) {
             // 分片写入乱序，无法维持滚动摘要，统一完成后整文件校验
             if (verifiesChecksum) {
@@ -220,6 +237,7 @@ internal class ArtifactSourceReader(
         target: File,
         patchTarget: File,
         onProgress: suspend (transferred: Long, total: Long) -> Unit,
+        onParts: suspend (List<DownloadPartState>) -> Unit = {},
     ) {
         val baseApk = File(source.baseApkPath)
         if (baseApk.isFile && baseApk.canRead()) {
@@ -230,7 +248,7 @@ internal class ArtifactSourceReader(
                 return
             }
             val failure = try {
-                synthesizeDelta(source, artifact, target, patchTarget, onProgress)
+                synthesizeDelta(source, artifact, target, patchTarget, onProgress, onParts)
                 return
             } catch (error: CancellationException) {
                 throw error
@@ -249,9 +267,14 @@ internal class ArtifactSourceReader(
         // 只丢补丁：target 装的是上次降级留下的整包续传进度（合成走 .delta.tmp，不会是半成品）
         patchTarget.delete()
         onProgress(0L, artifact.size)
-        stageRemote(source.full, target, artifact.size, artifact.checksum) { bytes ->
-            onProgress(bytes, artifact.size)
-        }
+        stageRemote(
+            source = source.full,
+            target = target,
+            expectedSize = artifact.size,
+            checksum = artifact.checksum,
+            onBytes = { bytes -> onProgress(bytes, artifact.size) },
+            onParts = onParts,
+        )
     }
 
     private suspend fun synthesizeDelta(
@@ -260,10 +283,11 @@ internal class ArtifactSourceReader(
         target: File,
         patchTarget: File,
         onProgress: suspend (transferred: Long, total: Long) -> Unit,
+        onParts: suspend (List<DownloadPartState>) -> Unit,
     ) {
-        stageRemote(source.patch, patchTarget, source.patchSize, source.patchChecksum) { bytes ->
+        stageRemote(source.patch, patchTarget, source.patchSize, source.patchChecksum, onBytes = { bytes ->
             onProgress(bytes, source.patchSize)
-        }
+        }, onParts = onParts)
         val synthesized = File(target.parentFile, "${target.name}.delta.tmp")
         try {
             DeltaPatchEngine.synthesize(source, patchTarget, synthesized)
