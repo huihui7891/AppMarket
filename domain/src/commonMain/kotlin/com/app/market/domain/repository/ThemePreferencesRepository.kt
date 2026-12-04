@@ -48,9 +48,13 @@ interface ThemePreferencesRepository {
     /** 底栏高度（dp）：OS4 与「经典」底栏各存一份。 */
     val bottomBarHeightOs4: StateFlow<Float>
     val bottomBarHeightClassic: StateFlow<Float>
+    /** 底栏左右间距（dp，距屏幕左右边缘）：OS4 与「经典」底栏各存一份。 */
+    val bottomBarMarginOs4: StateFlow<Float>
+    val bottomBarMarginClassic: StateFlow<Float>
 
     suspend fun setBottomBarScale(style: String, value: Float)
     suspend fun setBottomBarHeight(style: String, value: Float)
+    suspend fun setBottomBarMargin(style: String, value: Float)
     suspend fun setPageScale(value: Float)
     suspend fun setColorMode(value: ThemeColorMode)
     suspend fun setColorSource(value: ThemeColorSource)

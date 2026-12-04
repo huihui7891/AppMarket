@@ -42,6 +42,12 @@ class AndroidInstalledPackagesRepositoryImpl(
     private val receiverRegistered = AtomicBoolean(false)
     private val scanMutex = Mutex()
 
+    /** 丢弃已装集合缓存；广播或 App 自己的安装成功信号都可触发。 */
+    override fun invalidate() {
+        generation.incrementAndGet()
+        cache = null
+    }
+
     override suspend fun installed(): List<InstalledPackage> = withContext(Dispatchers.IO) {
         ensureReceiver()
         cache?.let { return@withContext it }
@@ -85,8 +91,7 @@ class AndroidInstalledPackagesRepositoryImpl(
         val appContext = context.applicationContext
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                generation.incrementAndGet()
-                cache = null
+                invalidate()
             }
         }
         val filter = IntentFilter().apply {

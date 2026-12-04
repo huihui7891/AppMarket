@@ -29,6 +29,9 @@ object ThemePreferenceKeys {
     /** 底栏外观：OS4 悬浮底栏与「经典」液态底栏各自独立存储（数值以字符串保存）。 */
     val BottomBarScaleOs4 = StringPreferenceKey(NS, "bottom_bar_scale_os4")
     val BottomBarHeightOs4 = StringPreferenceKey(NS, "bottom_bar_height_os4")
+    /** 底栏左右间距（dp）：距屏幕左右边缘，默认 24。OS4 与「经典」各存一份。 */
+    val BottomBarMarginOs4 = StringPreferenceKey(NS, "bottom_bar_margin_os4")
+    val BottomBarMarginClassic = StringPreferenceKey(NS, "bottom_bar_margin_classic")
     val BottomBarScaleClassic = StringPreferenceKey(NS, "bottom_bar_scale_classic")
     val BottomBarHeightClassic = StringPreferenceKey(NS, "bottom_bar_height_classic")
 }

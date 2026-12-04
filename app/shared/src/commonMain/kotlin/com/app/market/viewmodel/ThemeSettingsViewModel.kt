@@ -29,6 +29,8 @@ data class ThemeSettingsUiState(
     val bottomBarHeightOs4: Float = 24f,
     val bottomBarScaleClassic: Float = 1f,
     val bottomBarHeightClassic: Float = 24f,
+    val bottomBarMarginOs4: Float = 65f,
+    val bottomBarMarginClassic: Float = 65f,
     val colorMode: ThemeColorMode = ThemeColorMode.SYSTEM,
     val colorSource: ThemeColorSource = ThemeColorSource.DEFAULT,
     val seedColor: Long? = null,
@@ -54,14 +56,19 @@ class ThemeSettingsViewModel(
     private val glassStyle = combine(preferences.enableFloatingBottomBarBlur, preferences.liquidBottomBarStyle) { legacy, style ->
         legacy to style
     }
+    // combine 最多接受 5 个 flow，6 个值需分两组再合并；顺序保持与设置页索引一致
     private val bottomBarLook = combine(
-        preferences.bottomBarScaleOs4,
-        preferences.bottomBarHeightOs4,
-        preferences.bottomBarScaleClassic,
-        preferences.bottomBarHeightClassic,
-    ) { scaleOs4, heightOs4, scaleClassic, heightClassic ->
-        floatArrayOf(scaleOs4, heightOs4, scaleClassic, heightClassic)
-    }
+        combine(
+            preferences.bottomBarScaleOs4,
+            preferences.bottomBarHeightOs4,
+            preferences.bottomBarMarginOs4,
+        ) { scale, height, margin -> floatArrayOf(scale, height, margin) },
+        combine(
+            preferences.bottomBarScaleClassic,
+            preferences.bottomBarHeightClassic,
+            preferences.bottomBarMarginClassic,
+        ) { scale, height, margin -> floatArrayOf(scale, height, margin) },
+    ) { os4, classic -> floatArrayOf(os4[0], os4[1], os4[2], classic[0], classic[1], classic[2]) }
     private val appearanceState = combine(
         appearance,
         glassStyle,
@@ -86,8 +93,10 @@ class ThemeSettingsViewModel(
             pageScale = scale,
             bottomBarScaleOs4 = look[0],
             bottomBarHeightOs4 = look[1],
-            bottomBarScaleClassic = look[2],
-            bottomBarHeightClassic = look[3],
+            bottomBarMarginOs4 = look[2],
+            bottomBarScaleClassic = look[3],
+            bottomBarHeightClassic = look[4],
+            bottomBarMarginClassic = look[5],
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettingsUiState())
 
@@ -140,6 +149,7 @@ class ThemeSettingsViewModel(
     fun setPageScale(value: Float) = persist { preferences.setPageScale(value) }
     fun setBottomBarScale(style: String, value: Float) = persist { preferences.setBottomBarScale(style, value) }
     fun setBottomBarHeight(style: String, value: Float) = persist { preferences.setBottomBarHeight(style, value) }
+    fun setBottomBarMargin(style: String, value: Float) = persist { preferences.setBottomBarMargin(style, value) }
     fun setColorMode(value: ThemeColorMode) = persist { preferences.setColorMode(value) }
     fun setColorSource(value: ThemeColorSource) = persist { preferences.setColorSource(value) }
     fun setSeedColor(value: Long?) = persist { preferences.setSeedColor(value) }

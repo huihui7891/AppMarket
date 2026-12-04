@@ -996,7 +996,9 @@ internal fun AppIconDropdownMenu(
         if (show) {
             mounted.value = true
         } else if (mounted.value) {
-            delay(700)
+            // 必须等库自己的收起 spring 动画（缩回锚点圆 + 淡出）收敛后再卸载承载窗口，
+            // 否则动画尾段被硬切，表现为「白色背景缩成圆后直接消失」。
+            delay(1000)
             mounted.value = false
         }
     }

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.SystemClock
 import com.app.market.data.install.platform.PackageChangeHandler
 import com.app.market.domain.model.installed.PackageChange
+import com.app.market.domain.repository.InstalledPackagesRepository
 import com.app.market.domain.repository.PackageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,7 +17,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 
-class PackageRepositoryImpl(private val context: Context) : PackageRepository, PackageChangeHandler {
+class PackageRepositoryImpl(
+    private val context: Context,
+    private val installedPackages: InstalledPackagesRepository,
+) : PackageRepository, PackageChangeHandler {
     override val selfPackageName: String get() = context.packageName
 
     private val packageEventMutex = kotlinx.coroutines.sync.Mutex()
@@ -84,6 +88,9 @@ class PackageRepositoryImpl(private val context: Context) : PackageRepository, P
         val packageInfo = packageInfo(packageName)
         if (installed && packageInfo == null) return@withLock false
         val versionCode = packageInfo?.let(::versionCode)
+        // 已装集合变化：让小米更新检查用的 installed 缓存立即失效。
+        // MIUI 等 ROM 会丢包变化广播，只靠广播 invalidation 会让刚装的新版本仍被当成「有更新」。
+        installedPackages.invalidate()
         synchronized(this) {
             versionCache = versionCache?.toMutableMap()?.apply {
                 if (versionCode == null) remove(packageName) else put(packageName, versionCode)

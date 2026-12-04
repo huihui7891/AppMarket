@@ -498,8 +498,11 @@ internal class AndroidDownloadDataSource(
                 (current.phase != DownloadPhase.INSTALLING && !(standardPending && current.phase == DownloadPhase.DOWNLOADED))
             ) return
             val installed = packages.freshInstalledVersionCode(packageName)
-            if (expected > 0L && installed != null && installed >= expected) {
-                // Only a known target version can safely confirm an unattended fallback.
+            // 有明确目标版本时仍需比对，避免「本机本来就装了别的版本」被误判成功；
+            // 但来源没给版本（expected<=0）时，包已可见即视为成功——第三方源 versionCode
+            // 与已装包不可比，旧逻辑下装成功也匹配不上，任务永久停在「安装中」。
+            val confirmed = installed != null && (expected <= 0L || installed >= expected)
+            if (confirmed) {
                 onPackageChanged(packageName, completedTaskId = taskId)
                 return
             }

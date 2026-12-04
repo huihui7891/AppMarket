@@ -77,7 +77,9 @@ fun InstallHistoryScreen(
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     // 点卡片看这次记录的详情（对齐 InstallerX-Revived），不再直接跳应用详情页
+    // detailEntry 保留最后一次点击的内容（关闭时不清，供退场动画期间继续渲染），showDetail 控制显隐
     var detailEntry by remember { mutableStateOf<InstallHistoryEntry?>(null) }
+    var showDetail by remember { mutableStateOf(false) }
 
     MarketScaffold(
         title = "安装历史",
@@ -145,7 +147,7 @@ fun InstallHistoryScreen(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { detailEntry = entry },
+                                .clickable { detailEntry = entry; showDetail = true },
                         ) {
                             InstallHistoryRow(entry = entry)
                         }
@@ -175,6 +177,7 @@ fun InstallHistoryScreen(
     detailEntry?.let { entry ->
         val actionLabel = if (entry.action == InstallHistoryAction.INSTALL) "安装" else "下载"
         HistoryDetailDialog(
+            show = showDetail,
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
@@ -185,10 +188,10 @@ fun InstallHistoryScreen(
                 "时间" to formatDateTimeFull(entry.timestamp),
                 "安装方式" to installerModeLabel(entry.installerMode),
             ),
-            onDismiss = { detailEntry = null },
+            onDismiss = { showDetail = false },
             sourceLabel = entry.source?.let { appSourceLabel(it) },
             onOpenSource = {
-                detailEntry = null
+                showDetail = false
                 onOpenDetail(entry)
             },
             failureReason = if (entry.success) null else entry.detail,

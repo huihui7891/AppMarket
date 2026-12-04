@@ -52,6 +52,10 @@ internal class ThemePreferencesRepositoryImpl(
     override val bottomBarHeightOs4: StateFlow<Float> = _bottomBarHeightOs4.asStateFlow()
     private val _bottomBarHeightClassic = MutableStateFlow(24f)
     override val bottomBarHeightClassic: StateFlow<Float> = _bottomBarHeightClassic.asStateFlow()
+    private val _bottomBarMarginOs4 = MutableStateFlow(65f)
+    override val bottomBarMarginOs4: StateFlow<Float> = _bottomBarMarginOs4.asStateFlow()
+    private val _bottomBarMarginClassic = MutableStateFlow(65f)
+    override val bottomBarMarginClassic: StateFlow<Float> = _bottomBarMarginClassic.asStateFlow()
     private val _colorMode = MutableStateFlow(ThemeColorMode.SYSTEM)
     override val colorMode: StateFlow<ThemeColorMode> = _colorMode.asStateFlow()
     private val _colorSource = MutableStateFlow(ThemeColorSource.CUSTOM)
@@ -114,6 +118,13 @@ internal class ThemePreferencesRepositoryImpl(
             },
             observe("bottomBarHeightClassic", preferences.observe(ThemePreferenceKeys.BottomBarHeightClassic)) {
                 _bottomBarHeightClassic.value = it?.toFloatOrNull()?.coerceIn(8f, 36f) ?: 24f
+            },
+            // 旧版本存的是「边上留白」语义；超出当前范围的值钳回 45..75
+            observe("bottomBarMarginOs4", preferences.observe(ThemePreferenceKeys.BottomBarMarginOs4)) {
+                _bottomBarMarginOs4.value = it?.toFloatOrNull()?.coerceIn(45f, 75f) ?: 65f
+            },
+            observe("bottomBarMarginClassic", preferences.observe(ThemePreferenceKeys.BottomBarMarginClassic)) {
+                _bottomBarMarginClassic.value = it?.toFloatOrNull()?.coerceIn(45f, 75f) ?: 65f
             },
             observe("colorMode", preferences.observe(ThemePreferenceKeys.ColorMode)) {
                 _colorMode.value = ThemeColorMode.fromKey(it)
@@ -209,6 +220,11 @@ internal class ThemePreferencesRepositoryImpl(
     override suspend fun setBottomBarHeight(style: String, value: Float) {
         val v = value.coerceIn(8f, 36f)
         val key = if (style == "classic") ThemePreferenceKeys.BottomBarHeightClassic else ThemePreferenceKeys.BottomBarHeightOs4
+        preferences.put(key, v.toString())
+    }
+    override suspend fun setBottomBarMargin(style: String, value: Float) {
+        val v = value.coerceIn(45f, 75f)
+        val key = if (style == "classic") ThemePreferenceKeys.BottomBarMarginClassic else ThemePreferenceKeys.BottomBarMarginOs4
         preferences.put(key, v.toString())
     }
 

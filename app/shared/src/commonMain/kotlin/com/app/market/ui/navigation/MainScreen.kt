@@ -210,11 +210,14 @@ fun MainPage(
     // 底栏外观：OS4 与「经典」各存一份（设置 → 主题 → 底栏自定义）
     val bottomBarScaleOs4 by themePreferences.bottomBarScaleOs4.collectAsStateWithLifecycle()
     val bottomBarHeightOs4 by themePreferences.bottomBarHeightOs4.collectAsStateWithLifecycle()
+    val bottomBarMarginOs4 by themePreferences.bottomBarMarginOs4.collectAsStateWithLifecycle()
     val bottomBarScaleClassic by themePreferences.bottomBarScaleClassic.collectAsStateWithLifecycle()
     val bottomBarHeightClassic by themePreferences.bottomBarHeightClassic.collectAsStateWithLifecycle()
+    val bottomBarMarginClassic by themePreferences.bottomBarMarginClassic.collectAsStateWithLifecycle()
     val isClassicBar = liquidBottomBarStyle == "classic"
     val bottomBarScale = if (isClassicBar) bottomBarScaleClassic else bottomBarScaleOs4
     val bottomBarHeight = if (isClassicBar) bottomBarHeightClassic else bottomBarHeightOs4
+    val bottomBarMargin = if (isClassicBar) bottomBarMarginClassic else bottomBarMarginOs4
     // 底栏放大用「密度放大」而不是缩放图层：矢量重新栅格，放大后不模糊
     val baseDensity = LocalDensity.current
     val barDensity = remember(baseDensity, bottomBarScale) {
@@ -560,12 +563,15 @@ fun MainPage(
                         classicBar()
                     } else if (liquidBottomBarStyle == "classic") {
                         // 经典 = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
-                        // 宽度按内容给足，仅当整条要碰屏幕边缘时才压缩
+                        // 每项宽度由「图标间距」滑条决定
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                        // 线性压缩：只有总宽超过「屏宽 - 48dp」才按溢出距离等比缩，每项最窄 68dp
+                        // 每项宽度 = 「图标间距」滑条值；整条超出屏宽时钳到屏宽
                         // 布局宽度按缩放反算：放大时布局变小、视觉不变，绝不溢屏
-                        val baseWidth = linearBottomBarWidth(maxWidth, tabs.size)
+                        val baseWidth = linearBottomBarWidth(maxWidth, tabs.size, bottomBarMargin, 8.dp)
                         val classicLayoutWidth = baseWidth / bottomBarScale
+                        // 每项宽度取「间距」滑条值：行内左右各 4dp 留白已在 baseWidth 里预留
+                        // 同样按缩放反算，否则放大后 minWidth 会把行撑出 barWidth
+                        val classicItemWidth = (baseWidth - 8.dp) / tabs.size / bottomBarScale
                         Box(
                             modifier = Modifier.padding(
                                 // 底栏高度 = 距屏幕底部的距离
@@ -588,7 +594,7 @@ fun MainPage(
                                 val label = stringResource(tab.labelRes)
                                 FloatingBottomBarItem(
                                     modifier = Modifier.defaultMinSize(
-                                        minWidth = 76.dp,
+                                        minWidth = classicItemWidth,
                                     ),
                                     selected = mainPagerState.selectedPage == index,
                                     onClick = { onTabClick(index, tab) },
@@ -631,12 +637,14 @@ fun MainPage(
                             // 限制了布局宽度后必须显式居中，否则 GlassNavigationBar 会贴左边
                             contentAlignment = Alignment.BottomCenter,
                         ) {
-                        val os4BaseWidth = linearBottomBarWidth(maxWidth, tabs.size)
+                        val os4BaseWidth = linearBottomBarWidth(maxWidth, tabs.size, bottomBarMargin)
                         val os4LayoutWidth = os4BaseWidth / bottomBarScale
                         Box(
                             modifier = Modifier
                                 // 底栏高度 = 距屏幕底部的距离（基准 24dp）
-                                .padding(bottom = (bottomBarHeight - 24f).dp),
+                                // 基准以下的部分在这里没有可减的余量，最小就是贴住窗口底部（0dp）。
+                                // 负数会被 Compose 的 PaddingElement 判为非法并抛异常（滑条往左拉即闪退）。
+                                .padding(bottom = (bottomBarHeight - 24f).coerceAtLeast(0f).dp),
                         ) {
                         CompositionLocalProvider(LocalDensity provides barDensity) {
                         var badgeAnchor by remember { mutableStateOf<Rect?>(null) }
@@ -936,17 +944,15 @@ private fun MainScreenBackHandler(
 }
 
 /**
- * 底栏宽度的线性压缩：
- * 默认每项 76dp；只有整条宽度超过「屏宽 - 48dp」时，才按溢出距离线性收缩，每项最窄 68dp。
+ * 底栏总宽 = 每项宽度（图标间距）× 标签数 + 两侧留白。
+ * [perItem] 即「左右间距」滑条的值；整条超出可用宽度时钳到可用宽度，绝不溢屏。
  */
-private fun linearBottomBarWidth(maxWidth: androidx.compose.ui.unit.Dp, tabCount: Int): androidx.compose.ui.unit.Dp {
-    val perItemMax = 76.dp
-    val perItemMin = 68.dp
-    val natural = perItemMax * tabCount + 16.dp
-    val allowed = maxWidth - 48.dp
-    val overflow = natural - allowed
-    if (overflow <= 0.dp) return natural
-    val maxCompress = (perItemMax - perItemMin) * tabCount
-    val compress = if (overflow < maxCompress) overflow else maxCompress
-    return natural - compress
+private fun linearBottomBarWidth(
+    maxWidth: androidx.compose.ui.unit.Dp,
+    tabCount: Int,
+    perItem: Float,
+    sidePadding: androidx.compose.ui.unit.Dp = 16.dp,
+): androidx.compose.ui.unit.Dp {
+    val total = perItem.dp * tabCount + sidePadding
+    return if (total > maxWidth) maxWidth else total
 }

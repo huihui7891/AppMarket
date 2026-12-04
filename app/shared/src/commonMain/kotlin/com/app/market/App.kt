@@ -53,6 +53,7 @@ import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.ApplyPredictiveBackPreference
 import com.app.market.platform.UiPlatform
+import com.app.market.platform.rememberSystemMonetSeed
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
 import com.app.market.resources.confirm
@@ -138,7 +139,10 @@ fun App(
         }
     }
     LaunchedEffect(Unit) { runCatching { profileStore.syncFromServerIfDue() } }
-    val controller = remember(themeColorMode, themeColorSource, themeSeedColor, themePaletteStyle, themeColorSpec) {
+    // 取色（Monet）下 miuix 会用「系统主题风格」覆盖我们的调色板风格，导致这里的风格选择无效；
+    // 把系统壁纸种子色显式喂给控制器，miuix 才会改用下面选的 paletteStyle / colorSpec。
+    val systemSeed = rememberSystemMonetSeed()
+    val controller = remember(themeColorMode, themeColorSource, themeSeedColor, themePaletteStyle, themeColorSpec, systemSeed) {
         val darkMode = when (themeColorMode) {
             ThemeColorMode.SYSTEM -> ColorSchemeMode.System
             ThemeColorMode.LIGHT -> ColorSchemeMode.Light
@@ -169,6 +173,7 @@ fun App(
             // 之前 CUSTOM 也走 monetMode，结果一打开就在用壁纸取色 —— 品牌色被系统调色板盖掉了。
             ThemeColorSource.MONET -> ThemeController(
                 colorSchemeMode = monetMode,
+                keyColor = (themeSeedColor ?: systemSeed)?.let { Color(it) },
                 paletteStyle = paletteStyle,
                 colorSpec = colorSpec,
             )
@@ -250,10 +255,13 @@ fun App(
         ) {
             val backgroundBackdrop = rememberLayerBackdrop()
             val pageBackdrop = rememberLayerBackdrop()
-            val popupBackdrop = rememberCombinedBackdrop(backgroundBackdrop, pageBackdrop)
+            val combinedBackdrop = rememberCombinedBackdrop(backgroundBackdrop, pageBackdrop)
+            // 无背景图时也把页面层作为根弹窗的采样源：miuix 只有在 backdrop 非空时才走液态玻璃
+            // （透明 + 折射 + 边缘发光），否则退化为纯色填充 + 描边。
+            val popupBackdrop = if (backgroundImage != null) combinedBackdrop else pageBackdrop
             CompositionLocalProvider(
                 LocalPageGlassBackdrop provides if (backgroundImage != null) backgroundBackdrop else null,
-                LocalPopupGlassBackdrop provides if (backgroundImage != null) popupBackdrop else null,
+                LocalPopupGlassBackdrop provides popupBackdrop,
             ) {
                 KyantBackgroundProvider {
                     // The root host is outside the recorded navigation tree. All Miuix glass
@@ -276,9 +284,7 @@ fun App(
                                 )
                             }
                             Box(
-                                Modifier.fillMaxSize().then(
-                                    if (backgroundImage != null) Modifier.layerBackdrop(pageBackdrop) else Modifier,
-                                ),
+                                Modifier.fillMaxSize().layerBackdrop(pageBackdrop),
                             ) {
                                 AppNavigation(
                                     externalDetailLink = externalDetailLink,

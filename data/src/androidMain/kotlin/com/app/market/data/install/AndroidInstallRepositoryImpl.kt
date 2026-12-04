@@ -1,5 +1,6 @@
 package com.app.market.data.install
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageInstaller
@@ -107,7 +108,8 @@ internal class AndroidInstallRepositoryImpl(
 
             val params = createSessionParams(
                 request = request,
-                userActionNotRequired = shouldRequestUserActionNotRequired(mode),
+                // INSTALL_PACKAGES 是否实际持有决定能否静默，与自己选的安装模式无关
+                userActionNotRequired = shouldRequestUserActionNotRequired(),
                 // 来源是 Google Play 的应用会把 installer 认成「不是 Play 装的」，打开就跳商店，
                 // 所以按来源写回对应商店的包名（Shizuku/Root/Dhizuku 才有权限写成别的应用）。
                 installerPackageName = desiredInstaller ?: access.installerPackageName,
@@ -121,7 +123,7 @@ internal class AndroidInstallRepositoryImpl(
                 access.packageInstaller.createSession(
                     createSessionParams(
                         request = request,
-                        userActionNotRequired = shouldRequestUserActionNotRequired(mode),
+                        userActionNotRequired = shouldRequestUserActionNotRequired(),
                         installerPackageName = access.installerPackageName,
                     )
                 )
@@ -218,11 +220,13 @@ internal class AndroidInstallRepositoryImpl(
             "换一个提供 ${Build.SUPPORTED_ABIS.first()} 安装包的来源再试。"
     }
 
-    private suspend fun shouldRequestUserActionNotRequired(mode: InstallerMode): Boolean {
-        // 只有「系统权限静默安装」这一档才声明无需用户操作：此时本应用自身持有
-        // INSTALL_PACKAGES，系统会真的静默安装。普通安装声明会被部分 ROM 静默丢弃
-        //（表现为「安装中」转一圈又回到「安装」，应用根本没进系统），所以其余模式一律不声明。
-        return mode == InstallerMode.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    private fun shouldRequestUserActionNotRequired(): Boolean {
+        // 只看实际是否持有 INSTALL_PACKAGES，不看用户选的安装模式：
+        // 应用被放进 priv-app 并写好权限声明后，默认「标准安装」模式同样能静默安装，
+        // 若仍按模式判断就会不声明 USER_ACTION_NOT_REQUIRED，导致继续弹确认框。
+        val hasPrivilegedPermission =
+            context.checkSelfPermission(Manifest.permission.INSTALL_PACKAGES) == PackageManager.PERMISSION_GRANTED
+        return hasPrivilegedPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     }
 
     /**

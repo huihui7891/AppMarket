@@ -120,7 +120,8 @@ fun AppSpinnerPreference(
     startAction: @Composable (() -> Unit)? = null,
 ) {
     val isDark = isSystemInDarkTheme()
-    val backgroundBackdrop = if (LocalAppBackgroundImage.current != null) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
+    // 根弹窗采样源：有背景图时取壁纸+页面，无背景图时取页面层（App 始终提供）
+    val backgroundBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
     val backgroundStyle = LocalLiquidBottomBarStyle.current
     // 展开期间冻结选项快照：外部列表实时刷新（如测速延迟陆续写入）不会重建面板导致它自动关闭
     var expanded by remember { mutableStateOf(false) }

@@ -99,7 +99,9 @@ fun UpdateHistoryScreen(
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     // 点卡片看这条更新记录的详情，不再直接跳应用详情页
+    // detailEntry 保留最后一次点击的内容（关闭时不清，供退场动画期间继续渲染），showDetail 控制显隐
     var detailEntry by remember { mutableStateOf<UpdateHistoryEntry?>(null) }
+    var showDetail by remember { mutableStateOf(false) }
 
     MarketScaffold(
         title = stringResource(Res.string.update_history),
@@ -170,7 +172,7 @@ fun UpdateHistoryScreen(
                         isLast = index == group.entries.lastIndex,
                         modifier = Modifier.animateItem(placementSpec = null),
                     ) {
-                        HistoryRow(entry = entry, onShowDetail = { detailEntry = it })
+                        HistoryRow(entry = entry, onShowDetail = { detailEntry = it; showDetail = true })
                     }
                 }
             }
@@ -194,6 +196,7 @@ fun UpdateHistoryScreen(
 
     detailEntry?.let { entry ->
         HistoryDetailDialog(
+            show = showDetail,
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
@@ -205,10 +208,10 @@ fun UpdateHistoryScreen(
                 "版本号" to entry.versionCode.takeIf { it > 0L }?.toString().orEmpty(),
                 "时间" to formatDateTimeFull(entry.installedAt),
             ),
-            onDismiss = { detailEntry = null },
+            onDismiss = { showDetail = false },
             sourceLabel = entry.source?.let { appSourceLabel(it) },
             onOpenSource = {
-                detailEntry = null
+                showDetail = false
                 onOpenDetail(entry)
             },
         )

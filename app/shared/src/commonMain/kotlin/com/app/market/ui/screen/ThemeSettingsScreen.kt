@@ -192,6 +192,7 @@ fun ThemeSettingsScreen(
         onPageScale = viewModel::setPageScale,
         onBottomBarScale = viewModel::setBottomBarScale,
         onBottomBarHeight = viewModel::setBottomBarHeight,
+        onBottomBarMargin = viewModel::setBottomBarMargin,
         onColorMode = viewModel::setColorMode,
         onColorSource = viewModel::setColorSource,
         onSeedColor = viewModel::setSeedColor,
@@ -370,6 +371,7 @@ private fun ThemeSettingsContent(
     onPageScale: (Float) -> Unit,
     onBottomBarScale: (String, Float) -> Unit,
     onBottomBarHeight: (String, Float) -> Unit,
+    onBottomBarMargin: (String, Float) -> Unit,
     onColorMode: (ThemeColorMode) -> Unit,
     onColorSource: (ThemeColorSource) -> Unit,
     onSeedColor: (Long?) -> Unit,
@@ -650,8 +652,10 @@ private fun ThemeSettingsContent(
                             style = effectiveStyle,
                             scale = if (effectiveStyle == "classic") state.bottomBarScaleClassic else state.bottomBarScaleOs4,
                             height = if (effectiveStyle == "classic") state.bottomBarHeightClassic else state.bottomBarHeightOs4,
+                            margin = if (effectiveStyle == "classic") state.bottomBarMarginClassic else state.bottomBarMarginOs4,
                             onScale = { onBottomBarScale(effectiveStyle, it) },
                             onHeight = { onBottomBarHeight(effectiveStyle, it) },
+                            onMargin = { onBottomBarMargin(effectiveStyle, it) },
                         )
                     }
                 }
@@ -864,8 +868,10 @@ private fun BottomBarCustomizeBlock(
     style: String,
     scale: Float,
     height: Float,
+    margin: Float,
     onScale: (Float) -> Unit,
     onHeight: (Float) -> Unit,
+    onMargin: (Float) -> Unit,
 ) {
     var expanded by rememberSaveable(style) { mutableStateOf(false) }
     val actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions
@@ -913,6 +919,14 @@ private fun BottomBarCustomizeBlock(
                 defaultValue = 24f,
                 isPercent = false,
                 onValueChange = onHeight,
+            )
+            BottomBarSliderRow(
+                title = "图标间距",
+                value = margin,
+                range = 45f..75f,
+                defaultValue = 65f,
+                isPercent = false,
+                onValueChange = onMargin,
             )
         }
     }
