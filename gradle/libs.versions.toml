@@ -14,10 +14,10 @@ kotlinx-collections-immutable = "0.5.2"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
 kotlinx-serialization = "1.13.0"
-snakeyaml = "2.2"
-ktor = "3.6.1"
+snakeyaml = "2.7"
+ktor = "3.6.2"
 koin = "4.2.2"
-miuix = "0.9.5-rc03"
+miuix = "0.9.5-rc05"
 hiddenapibypass = "6.2"
 rikka-shizuku = "13.1.5"
 focus-api = "1.4"
@@ -57,7 +57,7 @@ miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass", version.ref = "miu
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 rikka-shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "rikka-shizuku" }
-dhizuku-api = { module = "io.github.iamr0s:Dhizuku-API", version = "2.7.0" }
+dhizuku-api = { module = "io.github.iamr0s:Dhizuku-API", version = "2.8.0" }
 rikka-shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "rikka-shizuku" }
 focus-api = { module = "com.xzakota.hyper.notification:focus-api", version.ref = "focus-api" }
 

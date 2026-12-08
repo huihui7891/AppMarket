@@ -108,8 +108,10 @@ internal class MarketRepositoryImpl(
     override suspend fun downloadUpdateMeta(app: MarketAppInfo): DownloadMeta = withContext(Dispatchers.Default) {
         metadataSlots.withPermit {
             val installed = installedPackages.installedPackage(app.packageName)
-            if (installed != null && app.versionCode > 0L && installed.versionCode >= app.versionCode) {
-                throw MarketException("当前已安装版本不低于商店版本")
+            // 只拦「已安装更新」；版本相同放行：商店与设备 versionCode 常有偏差（除以10等），
+            // 「重新下载同版本」是合法诉求，真正校验由下载后的 InstallVerify 完成
+            if (installed != null && app.versionCode > 0L && installed.versionCode > app.versionCode) {
+                throw MarketException("当前已安装版本高于商店版本")
             }
             val currentApp = installed?.let { app.withInstalled(it) } ?: app
             api.downloadUpdateMeta(

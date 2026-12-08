@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -28,15 +27,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import com.app.market.ui.component.LocalPageGlassBackdrop
-import com.app.market.ui.theme.LocalAppBackgroundImage
-import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.blur.Backdrop
 import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -119,10 +115,8 @@ fun AppSpinnerPreference(
     maxHeight: Dp? = null,
     startAction: @Composable (() -> Unit)? = null,
 ) {
-    val isDark = isSystemInDarkTheme()
     // 根弹窗采样源：有背景图时取壁纸+页面，无背景图时取页面层（App 始终提供）
     val backgroundBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-    val backgroundStyle = LocalLiquidBottomBarStyle.current
     // 展开期间冻结选项快照：外部列表实时刷新（如测速延迟陆续写入）不会重建面板导致它自动关闭
     var expanded by remember { mutableStateOf(false) }
     val displayItems = remember(expanded) { items }
@@ -141,8 +135,7 @@ fun AppSpinnerPreference(
         insideMargin = insideMargin,
         startAction = startAction,
         sizing = if (maxHeight != null) GlassPopupSizing(maxHeight = maxHeight) else GlassPopupSizing(),
-        // 照抄 InstallerX：style 决定玻璃材质与阴影调校，缺了阴影覆盖不全
-        visuals = backgroundAwarePopupVisuals(isDark),
+        visuals = appDropdownPopupVisuals(),
         onExpandedChange = { expanded = it },
     )
     }

@@ -27,13 +27,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import kotlin.coroutines.coroutineContext
 
-/** 按字节范围并发下载到同一个目标文件，并保存分片续传位置。 */
+/**
+ * 按字节范围并发下载到同一个目标文件，并保存分片续传位置。
+ *
+ * 调度语义对齐 AB Download Manager（DLManagerEnhance），消除"卡 99%"：
+ * 1. 每个分片由认领它的 worker 独立重试，有任何进展就清零重试计数；
+ *    重试用尽标记 [Part.injured]，分片退出认领，不再复活。
+ * 2. 剩余分片全部 injured 时不做进程内死等：保存断点后整任务从断点重启
+ *    （AB 的 downloadFailedRetryOrPause/retry），只有连续重启都无进展才失败。
+ * 3. 动态劈分只切"已写位置之后"的未写尾部，不需要安全区，也不自旋读。
+ */
 internal class SegmentedDownloader(
     private val http: InstallHttpClient,
     private val preferences: InstallerPreferencesRepository,
@@ -46,10 +54,6 @@ internal class SegmentedDownloader(
         @Volatile
         var current: Long = current
 
-        /** 已预留读取的安全区终点，拆分时不会动这一段。 */
-        @Volatile
-        var safeZone: Long = current - 1
-
         /** 是否已被某个 worker 认领。 */
         @Volatile
         var claimed: Boolean = false
@@ -58,7 +62,7 @@ internal class SegmentedDownloader(
         @Volatile
         var active: Boolean = false
 
-        /** 是否已判定失败，失败的分片不再被认领。 */
+        /** 重试已用尽；本任务内不再认领，任务级重启后从断点恢复并清零。 */
         @Volatile
         var injured: Boolean = false
 
@@ -66,7 +70,7 @@ internal class SegmentedDownloader(
         val remainingLength: Long get() = to - current + 1
         val isCompleted: Boolean get() = current > to
 
-        /** 本段已下载字节数；按 [to] 钳制，拆给别人的部分不重复计入。 */
+        /** 本段已下载字节数；按 [to] 钳制，劈分出去的部分不重复计入。 */
         val done: Long get() = (minOf(current, to + 1) - from).coerceAtLeast(0L)
     }
 
@@ -83,6 +87,9 @@ internal class SegmentedDownloader(
 
     /** 一个下载 worker；exiting 由设置缩减连接数时置位，当前分片下完就退出。 */
     private class Worker(var job: Job? = null, var exiting: Boolean = false)
+
+    /** 剩余分片重试全部用尽，交给任务级重启从断点再来一轮。 */
+    private class TaskExhaustedException : Exception()
 
     /** 分片下载 [url] 到 [target]，返回文件总大小；返回 null 表示不分片，由调用方走单连接下载。 */
     suspend fun download(
@@ -132,7 +139,8 @@ internal class SegmentedDownloader(
                 add(Part(range.first + seed, range.last + seed, range.first + seed))
             }
         }
-        val job = PartJob(
+        // 任务级重启（对齐 AB 的 retry）：从断点整任务重来；有进展清零重启计数，无进展才计败。
+        var job = PartJob(
             url = url,
             headers = headers,
             target = target,
@@ -145,15 +153,53 @@ internal class SegmentedDownloader(
             onParts = onParts,
             initial = initial,
         )
+        var restarts = 0
+        var lastProgress = 0L
         try {
-            job.run()
+            while (true) {
+                try {
+                    job.run()
+                    return total
+                } catch (_: TaskExhaustedException) {
+                    val done = job.doneBytes()
+                    if (done > lastProgress) {
+                        lastProgress = done
+                        restarts = 0
+                    } else {
+                        restarts++
+                    }
+                    if (restarts >= maxRetries) {
+                        throw InstallPipelineException(
+                            InstallFailureCode.NETWORK,
+                            "分片下载连续失败：重启 $restarts 次仍无进展",
+                        )
+                    }
+                    AppLog.log("SegmentedDownload: parts exhausted, restart #$restarts from $done bytes")
+                    delay(RETRY_DELAY_MS)
+                    // 状态失效（文件被外部改动等）按过期暂存处理，走调用方既有的清空重下恢复链
+                    val initial = loadParts(statePath, target, total)
+                        ?: throw StaleStagingException()
+                    job = PartJob(
+                        url = url,
+                        headers = headers,
+                        target = target,
+                        total = total,
+                        initialConnections = connections,
+                        initialDynamicParts = dynamicParts,
+                        initialMinPartSize = minPartSize,
+                        initialMaxRetries = maxRetries,
+                        onBytes = onBytes,
+                        onParts = onParts,
+                        initial = initial,
+                    )
+                }
+            }
         } catch (error: Throwable) {
             if (target.isFile && statePath.isFile && target.length() == total) {
                 withContext(NonCancellable) { runCatching { job.saveState(force = true) } }
             }
             throw error
         }
-        return total
     }
 
     /** 丢弃 [target] 的分片状态与分片文件。 */
@@ -228,7 +274,7 @@ internal class SegmentedDownloader(
 
         fun allCompleted(): Boolean = synchronized(partsLock) { parts.all { it.isCompleted } }
 
-        /** 所有未完成的分片都已判定失败，调度没必要再等。 */
+        /** 所有未完成的分片都已重试失败，调度没必要再等。 */
         private fun allInjuredOrCompleted(): Boolean =
             synchronized(partsLock) { parts.none { it.claimed } && parts.none { !it.isCompleted && !it.injured } }
 
@@ -247,7 +293,9 @@ internal class SegmentedDownloader(
                         append(STATE_MAGIC).append('\n')
                         append("total=").append(total).append('\n')
                         snapshot.forEach { (from, to, current) ->
-                            append(from).append('-').append(to).append(':').append(current).append('\n')
+                            // 劈分竞态下 current 可能短暂越过 to；落盘前钳回格式允许的范围
+                            append(from).append('-').append(to).append(':')
+                                .append(minOf(current, to + 1)).append('\n')
                         }
                     }
                     val tmp = File(statePath.parentFile, "${statePath.name}.tmp")
@@ -266,20 +314,28 @@ internal class SegmentedDownloader(
             RandomAccessFile(target, "rw").use { it.setLength(total) }
             onParts(snapshot())
             onBytes(doneBytes())
-            coroutineScope {
-                jobScope = this
-                repeat(connections) { spawnWorker() }
-                val heartbeat = launch { heartbeatLoop() }
-                try {
-                    finished.await()
-                } finally {
-                    jobScope = null
-                    // 取消仍阻塞在 socket 上的 worker
-                    synchronized(workers) { workers.toList() }.forEach { it.job?.cancel() }
-                    heartbeat.cancel()
+            try {
+                coroutineScope {
+                    jobScope = this
+                    repeat(connections) { spawnWorker() }
+                    val heartbeat = launch { heartbeatLoop() }
+                    try {
+                        finished.await()
+                    } finally {
+                        jobScope = null
+                        // 取消仍阻塞在 socket 上的 worker
+                        synchronized(workers) { workers.toList() }.forEach { it.job?.cancel() }
+                        heartbeat.cancel()
+                    }
                 }
+            } catch (error: Throwable) {
+                withContext(NonCancellable) { runCatching { saveState(force = true) } }
+                throw error
             }
-            fatal?.let { throw it }
+            fatal?.let { error ->
+                withContext(NonCancellable) { runCatching { saveState(force = true) } }
+                throw error
+            }
             if (!allCompleted()) {
                 throw InstallPipelineException(InstallFailureCode.NETWORK, "分片下载未完成")
             }
@@ -345,7 +401,7 @@ internal class SegmentedDownloader(
             workers += worker
         }
 
-        /** 认领未完成分片；都下完或都失败时结束调度。 */
+        /** 认领未完成分片；都下完或都重试失败时结束调度。 */
         private suspend fun workerLoop(worker: Worker) {
             while (true) {
                 if (allCompleted() && synchronized(partsLock) { parts.none { it.claimed } }) {
@@ -357,10 +413,8 @@ internal class SegmentedDownloader(
                 if (part == null) {
                     if (allInjuredOrCompleted()) {
                         if (!allCompleted()) {
-                            fatal = InstallPipelineException(
-                                InstallFailureCode.NETWORK,
-                                "分片下载连续失败，${parts.size} 个分片均无进展",
-                            )
+                            // 剩余分片重试全部用尽：交给任务级重启，而不是进程内死等或静默复活
+                            fatal = TaskExhaustedException()
                         }
                         finished.complete(Unit)
                         return
@@ -393,6 +447,7 @@ internal class SegmentedDownloader(
                 saveState(force = false)
             }
         }
+
         private fun claimPart(): Part? = synchronized(partsLock) {
             parts.firstOrNull { !it.isCompleted && !it.claimed && !it.injured }?.let {
                 it.claimed = true
@@ -413,23 +468,21 @@ internal class SegmentedDownloader(
         /** 与 AB 的 canSplit 一致：切出来的新分片至少要够 [minPartSize]。 */
         private fun canSplitLocked(part: Part): Boolean {
             if (part.isCompleted) return false
-            val safeZone = minOf(part.safeZone, part.to)
-            val delta = part.to - safeZone
+            val delta = part.remainingLength
             if (delta <= 0L) return false
             return divideDelta(delta) >= minPartSize
         }
 
-        /** 从安全区之后对半分，奇数时前半段多一个字节。 */
+        /** 从已写位置之后对半分，奇数时前半段多一个字节；只切未写尾部，不碰已落盘数据。 */
         private fun splitPart(victim: Part): Part? = synchronized(splitLock) {
             if (!canSplitLocked(victim)) return null
             val end = victim.to
-            val safeZone = minOf(victim.safeZone, end)
-            val splitEnd = safeZone + divideDelta(end - safeZone)
+            val splitEnd = victim.current - 1 + divideDelta(victim.remainingLength)
             if (splitEnd + 1 > end) return null
             victim.to = splitEnd
-            if (victim.safeZone > splitEnd) victim.safeZone = splitEnd
             Part(splitEnd + 1, end, splitEnd + 1)
         }
+
         private suspend fun downloadPart(part: Part) {
             part.active = true
             var attempts = 0
@@ -458,11 +511,8 @@ internal class SegmentedDownloader(
                     } catch (error: Exception) {
                         lastError = error
                     }
-                    // 本轮有进展则清零重试计数
+                    // 本轮有进展则清零重试计数（AB：有进展的下载不算失败）
                     if (part.current > before) attempts = 0
-                }
-                synchronized(partsLock) {
-                    parts.filter { it.injured && !it.isCompleted }.forEach { it.injured = false }
                 }
             } finally {
                 part.active = false
@@ -502,39 +552,37 @@ internal class SegmentedDownloader(
                 val buffer = ByteArray(IO_BUFFER_SIZE)
                 RandomAccessFile(target, "rw").use { file ->
                     file.seek(part.current)
-                    while (true) {
+                    while (part.current <= part.to) {
                         coroutineContext.ensureActive()
-                        // 按安全区计算本次可读字节数，不足一个缓冲区时先向前扩展安全区
-                        val allowed = allowedRead(part, buffer.size)
+                        val allowed = (minOf(part.to, range.to) - part.current + 1)
+                            .coerceAtMost(buffer.size.toLong()).toInt()
                         if (allowed <= 0) break
-                        val read = channel.readAvailable(buffer, 0, allowed)
-                        if (read < 0) break
-                        if (read == 0) {
-                            // 当前没有可读字节，让出调度后重试
-                            yield()
-                            continue
+                        // 只限制等待下一批字节的时间，不限制正常传输的总时长。
+                        val read = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
+                            var count: Int
+                            do {
+                                count = channel.readAvailable(buffer, 0, allowed)
+                                if (count == 0) delay(READ_WAIT_MS)
+                            } while (count == 0)
+                            count
+                        } ?: run {
+                            AppLog.log("SegmentedDownload: read stalled at ${part.current}, range=${part.from}-${part.to}; retrying")
+                            throw IOException("分片读取超时：${part.current}-${part.to}")
                         }
-                        try {
-                            file.write(buffer, 0, read)
-                        } catch (error: IOException) {
-                            throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
+                        if (read < 0) throw IOException("分片响应提前结束：${part.current}-${part.to}")
+                        synchronized(splitLock) {
+                            // 网络读取期间可能已劈分；只提交仍属于本分片的数据。
+                            val writable = minOf(read.toLong(), part.remainingLength).toInt()
+                            try {
+                                file.write(buffer, 0, writable)
+                            } catch (error: IOException) {
+                                throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
+                            }
+                            part.current += writable
                         }
-                        synchronized(splitLock) { part.current += read }
                     }
                 }
             }
-        }
-
-        /** 计算本次可读字节数，并把安全区按 [SAFE_ZONE_SIZE] 向前推进。 */
-        private fun allowedRead(part: Part, max: Int): Int = synchronized(splitLock) {
-            if (part.isCompleted) return 0
-            var remainingSafe = (part.safeZone + 1 - part.current).coerceAtLeast(0L)
-            if (remainingSafe < max && part.current <= part.to) {
-                val remaining = part.to - part.current + 1
-                part.safeZone = (part.safeZone + minOf(remaining, SAFE_ZONE_SIZE)).coerceAtMost(part.to)
-                remainingSafe = (part.safeZone + 1 - part.current).coerceAtLeast(0L)
-            }
-            minOf(max.toLong(), remainingSafe).toInt()
         }
 
         private fun ensureSpace() {
@@ -629,6 +677,10 @@ internal class SegmentedDownloader(
         /** worker 认领不到分片、或分片都被占着时的等待间隔。 */
         const val PART_WAIT_MS = 200L
 
+        const val PART_READ_IDLE_TIMEOUT_MS = 15_000L
+        /** 通道暂时无可读字节时的等待间隔，避免自旋。 */
+        const val READ_WAIT_MS = 100L
+
         /** 进度与分片快照的上报间隔。 */
         const val HEARTBEAT_MS = 250L
 
@@ -641,7 +693,6 @@ internal class SegmentedDownloader(
         /** 续传状态文件最小落盘间隔。 */
         const val STATE_SAVE_INTERVAL_MS = 3_000L
         const val IO_BUFFER_SIZE = 128 * 1024
-        const val SAFE_ZONE_SIZE = 128L * 8192
         /** 与 AB 的 MAX_ALLOWED_THREAD_COUNT 一致，连接数上限 256。 */
         const val MAX_PART_COUNT = 256
         val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""")

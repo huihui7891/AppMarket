@@ -511,6 +511,7 @@ private fun SearchResultsList(
                 onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
                 onInstallDownloaded = viewModel::installDownloaded,
                 onCancel = viewModel::cancelDownload,
+                onCancelPreparing = { viewModel.cancelDownloadPreparation(packageName) },
                 showSearchTags = true,
                 // 搜索页多来源时强制显示来源角标，不随「来源显示」关闭（否则多个来源的结果无法区分）
                 showSourceTag = state.sources.size > 1,

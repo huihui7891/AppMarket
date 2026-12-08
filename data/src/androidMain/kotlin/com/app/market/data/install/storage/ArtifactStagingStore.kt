@@ -6,6 +6,7 @@ import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -16,6 +17,7 @@ import java.io.File
 internal class ArtifactStagingStore(
     private val context: Context,
     private val preferences: InstallerPreferencesRepository,
+    private val systemDownloader: com.app.market.data.install.SystemDownloadManager,
 ) {
     /** 保存目录；不可写按存储错误直接失败。 */
     suspend fun directory(): File = directory(null)
@@ -37,12 +39,18 @@ internal class ArtifactStagingStore(
             )
         }
         val probe = File(target, PROBE_NAME)
-        // 只以写入成功判定：并发任务可能已抢先删掉探针，delete 返回 false 不代表目录不可写
-        val writable = runCatching {
-            probe.writeBytes(ByteArray(0))
-            runCatching { probe.delete() }
-            true
-        }.getOrDefault(false)
+        // 只以写入成功判定：并发任务可能已抢先删掉探针，delete 返回 false 不代表目录不可写。
+        // SD 卡挂载/权限就绪有延迟，失败不立即判死，小退避重试后再失败才报错。
+        var writable = false
+        for (attempt in 0 until WRITE_PROBE_ATTEMPTS) {
+            if (attempt > 0) delay(WRITE_PROBE_RETRY_DELAY_MS)
+            writable = runCatching {
+                probe.writeBytes(ByteArray(0))
+                runCatching { probe.delete() }
+                true
+            }.getOrDefault(false)
+            if (writable) break
+        }
         if (!writable) {
             throw InstallPipelineException(
                 InstallFailureCode.STORAGE,
@@ -93,6 +101,7 @@ internal class ArtifactStagingStore(
 
     /** 删除该任务留下的半成品与断点记录。 */
     suspend fun clear(taskId: String) = withContext(Dispatchers.IO) {
+        systemDownloader.clear(taskId)
         val mark = marker(taskId)
         searchRoots().forEach { root ->
             root.walkTopDown().forEach { file ->
@@ -106,6 +115,7 @@ internal class ArtifactStagingStore(
      * 都带任务标记；已改名的成品文件不带标记，不能在这里删。
      */
     suspend fun retainOnly(taskIds: Collection<String>) = withContext(Dispatchers.IO) {
+        systemDownloader.retainOnly(taskIds)
         val keep = taskIds.map { marker(it) }
         searchRoots().forEach { root ->
             root.walkTopDown().forEach { file ->
@@ -144,5 +154,9 @@ internal class ArtifactStagingStore(
     private companion object {
         const val PART_SUFFIX = ".abdm.part"
         const val PROBE_NAME = ".write-probe"
+
+        /** 可写性探针的退避重试：SD 卡挂载/权限就绪有延迟，"偶尔不可写"多为瞬时。 */
+        const val WRITE_PROBE_ATTEMPTS = 3
+        const val WRITE_PROBE_RETRY_DELAY_MS = 500L
     }
 }

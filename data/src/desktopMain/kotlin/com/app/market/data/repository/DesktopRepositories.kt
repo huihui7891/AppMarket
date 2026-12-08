@@ -1,5 +1,6 @@
 package com.app.market.data.repository
 
+import com.app.market.domain.model.download.DownloadEngine
 import com.app.market.domain.model.install.InstallEvent
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.installed.PackageChange
@@ -50,6 +51,8 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
     override fun multiThreadDownloadSupported(): Boolean = false
     override suspend fun multiThreadDownloadEnabled(): Boolean = false
     override suspend fun setMultiThreadDownloadEnabled(enabled: Boolean) {}
+    override suspend fun downloadEngine(): DownloadEngine = DownloadEngine.INTERNAL
+    override suspend fun setDownloadEngine(engine: DownloadEngine) {}
     override suspend fun autoCheckUpdatesEnabled(): Boolean = false
     override suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {}
     override suspend fun downloadConnections(): Int = 1

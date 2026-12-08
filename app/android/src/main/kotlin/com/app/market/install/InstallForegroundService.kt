@@ -56,7 +56,9 @@ class InstallForegroundService : Service(), KoinComponent {
             }
         }
         val shouldStart = synchronized(jobLock) {
-            val inserted = jobs.putIfAbsent(taskId, candidate) == null
+            val previous = jobs[taskId]
+            val inserted = previous == null || previous.isCancelled
+            if (inserted) jobs[taskId] = candidate
             latestStartId = startId
             inserted
         }

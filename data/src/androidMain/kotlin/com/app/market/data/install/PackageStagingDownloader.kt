@@ -11,6 +11,7 @@ import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.download.DownloadPartState
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
+import com.app.market.domain.repository.InstallerPreferencesRepository
 import java.io.File
 
 /** 进度上报的最小时间间隔：节流后仍要保证任何大小的包都能实时看到进度。 */
@@ -22,6 +23,8 @@ internal class PackageStagingDownloader(
     private val sourceReader: ArtifactSourceReader,
     private val staging: ArtifactStagingStore,
     private val packageStore: MediaStorePackageStore,
+    private val systemDownloader: SystemDownloadManager,
+    private val preferences: InstallerPreferencesRepository,
 ) {
     suspend fun stage(
         request: InstallRequest,
@@ -36,6 +39,19 @@ internal class PackageStagingDownloader(
         var lastProgressAt = 0L
         // 每次拿到新的分片快照就记下来，随下一个进度节流帧一起发出
         var latestParts: List<DownloadPartState> = emptyList()
+        suspend fun emitProgress() {
+            val completed = transferred.sum()
+            // 有 artifact 大小未定时先用已知项之和当分母（宁可跑得快也不冻结），全部确定后自然修正
+            val total = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
+            val now = System.currentTimeMillis()
+            if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+                lastProgressAt = now
+                onProgress(completed, total, latestParts)
+            }
+        }
+        // 下载器选择：系统下载器单连接交给 android.app.DownloadManager，无分片/断点/增量
+        val useSystemDownloader = systemDownloader.hasTransfers(request.id) ||
+            preferences.downloadEngine() == com.app.market.domain.model.download.DownloadEngine.SYSTEM
         // 另存：选的是文件夹，文件由 App 自己建。单包时下载直接写进目标文件，
         // 不再先写 part、完成再复制，全程只有一个文件。父目录不存在则创建。
         val saveTarget = if (request.artifacts.size == 1) {
@@ -50,26 +66,46 @@ internal class PackageStagingDownloader(
             val direct = saveTarget?.takeIf { index == 0 }
             val part = direct ?: staging.partFile(directory, request.id, index, artifact.name)
             val patch = staging.patchFile(directory, request.id, index)
-            sourceReader.stage(
-                artifact = artifact,
-                target = part,
-                patchTarget = patch,
-                onParts = { parts -> latestParts = parts },
-            ) { bytes, artifactTotal ->
-                transferred[index] = bytes
-                totals[index] = artifactTotal
-                val completed = transferred.sum()
-                // 有 artifact 大小未定时先用已知项之和当分母（宁可跑得快也不冻结），全部确定后自然修正
-                val total = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
-                // 时间节流：固定频率上报，任何大小的包都实时显示进度
-                val now = System.currentTimeMillis()
-                if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
-                    lastProgressAt = now
-                    onProgress(completed, total, latestParts)
+            if (useSystemDownloader) {
+                systemDownloader.finalizedFile(request.id, index)?.let { file ->
+                    transferred[index] = file.length()
+                    totals[index] = transferred[index]
+                    emitProgress()
+                    return@mapIndexed file
+                }
+                // 系统下载器：增量源降级为整包 URL，完成后同样走改名/登记链路
+                val remote = when (val source = artifact.source) {
+                    is InstallSource.Delta -> source.full
+                    is InstallSource.Remote -> source
+                    is InstallSource.Local -> error("unreachable")
+                }
+                systemDownloader.fetch(
+                    request = request,
+                    index = index,
+                    url = remote.url,
+                    headers = remote.headers,
+                    target = part,
+                ) { completed, artifactTotal ->
+                    transferred[index] = completed
+                    if (artifactTotal > 0L) totals[index] = artifactTotal
+                    emitProgress()
+                }
+            } else {
+                sourceReader.stage(
+                    artifact = artifact,
+                    target = part,
+                    patchTarget = patch,
+                    onParts = { parts -> latestParts = parts },
+                ) { bytes, artifactTotal ->
+                    transferred[index] = bytes
+                    totals[index] = artifactTotal
+                    emitProgress()
                 }
             }
             // 下载完成：直接写进另存占位的不再改名/复制，uri 仍指向它；其余半成品原地改名成成品
-            if (direct != null) part else staging.finalize(part, packageStore.displayName(request, index, artifact.name))
+            val file = if (direct != null) part else staging.finalize(part, packageStore.displayName(request, index, artifact.name))
+            if (useSystemDownloader) systemDownloader.recordFinalized(request.id, index, file)
+            file
         }
         // 节流会丢掉满额那一帧：必须补发一次最终进度，否则界面停在 99%
         val finalCompleted = transferred.sum()

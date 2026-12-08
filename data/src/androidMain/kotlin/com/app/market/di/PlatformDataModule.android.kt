@@ -12,6 +12,7 @@ import com.app.market.data.install.AndroidInstallRepositoryImpl
 import com.app.market.data.install.DeltaFallbackBus
 import com.app.market.data.install.PackageStagingDownloader
 import com.app.market.data.install.RemotePackageDownloader
+import com.app.market.data.install.SystemDownloadManager
 import com.app.market.data.install.ThirdPartyInstallEngine
 import com.app.market.data.install.backend.InstallerBackendSelector
 import com.app.market.data.install.backend.PrivilegedPackageInstallerFactory
@@ -111,6 +112,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::GitLabSelfUpdateRepository) { bind<SelfUpdateRepository>() }
     singleOf(::ArtifactSourceReader)
     singleOf(::PackageStagingDownloader)
+    singleOf(::SystemDownloadManager)
     singleOf(::PrivilegedPackageInstallerFactory)
     singleOf(::RootBinderBridge)
     singleOf(::StandardInstallerBackend)

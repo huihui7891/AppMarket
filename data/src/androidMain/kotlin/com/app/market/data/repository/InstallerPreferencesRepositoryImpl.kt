@@ -7,6 +7,7 @@ import com.app.market.data.install.HyperOsFocusCapability
 import com.app.market.data.local.PreferenceChanges
 import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.preferences.InstallerPreferenceKeys
+import com.app.market.domain.model.download.DownloadEngine
 import com.app.market.domain.model.installer.InstallerMode
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import kotlinx.coroutines.sync.Mutex
@@ -259,6 +260,19 @@ internal class InstallerPreferencesRepositoryImpl(
     override suspend fun setDexoptForceEnabled(enabled: Boolean) {
         preferences.put(InstallerPreferenceKeys.DexoptForce, enabled)
     }
+    override suspend fun downloadEngine(): DownloadEngine =
+        when (preferences.read(InstallerPreferenceKeys.DownloadEngine)) {
+            "system" -> DownloadEngine.SYSTEM
+            else -> DownloadEngine.INTERNAL
+        }
+
+    override suspend fun setDownloadEngine(engine: DownloadEngine) {
+        preferences.put(
+            InstallerPreferenceKeys.DownloadEngine,
+            if (engine == DownloadEngine.SYSTEM) "system" else "internal",
+        )
+    }
+
     override suspend fun downloadConnections(): Int =
         preferences.read(InstallerPreferenceKeys.DownloadConnections)
             ?.toIntOrNull()?.coerceIn(DOWNLOAD_CONNECTIONS_RANGE)
@@ -392,7 +406,7 @@ internal class InstallerPreferencesRepositoryImpl(
         val DEXOPT_MODES = setOf("verify", "speed-profile", "speed", "everything")
         const val DEFAULT_DEXOPT_MODE = "speed-profile"
         val INSTALLER_SOURCE_MODES = setOf("default", "google_play", "custom")
-/** 默认选中 Google Play：直接解决「此应用并非来自 Google Play」检查。 */
+        /** 默认选中 Google Play：直接解决「此应用并非来自 Google Play」检查。 */
         const val DEFAULT_INSTALLER_SOURCE_MODE = "google_play"
         /** root 管理器检测时补进 PATH 的目录：ksud / apd / magisk 都在各自的 bin 下。 */
         const val ROOT_DETECTION_PATH = "/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk/bin"

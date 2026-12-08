@@ -534,19 +534,45 @@ fun SettingsCategoryScreen(
                         }
                         SettingsCategories.DOWNLOAD_INSTALL -> {
                             val concurrentDownloadOptions = listOf(1, 2, 3, 4, 6, 8)
+                            // 下载器选择排第一：内置（分片并发/断点续传/增量更新）或系统 DownloadManager
                             AppSpinnerPreference(
-                                title = stringResource(Res.string.concurrent_downloads),
-                                summary = stringResource(Res.string.concurrent_downloads_summary),
-                                items = concurrentDownloadOptions.map { it.toString() },
-                                selectedIndex = concurrentDownloadOptions
-                                    .indexOf(installerState.concurrentDownloads)
-                                    .coerceAtLeast(0),
-                                onSelectedIndexChange = {
-                                    installerSettingsViewModel.setConcurrentDownloads(
-                                        concurrentDownloadOptions[it]
-                                    )
+                                title = "下载器",
+                                summary = when {
+                                    installerState.downloadEngineIsSystem -> "由 Android 系统下载，完成后由 AppMarket 处理安装包"
+                                    else -> "内置下载器：多线程分片、断点续传、增量更新"
                                 },
+                                items = listOf("内置下载器", "系统下载器"),
+                                selectedIndex = if (installerState.downloadEngineIsSystem) 1 else 0,
+                                onSelectedIndexChange = { installerSettingsViewModel.setDownloadEngine(it == 1) },
                             )
+                            AnimatedVisibility(
+                                visible = !installerState.downloadEngineIsSystem,
+                                enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+                            ) {
+                                Column {
+                                    AppSpinnerPreference(
+                                        title = stringResource(Res.string.concurrent_downloads),
+                                        summary = stringResource(Res.string.concurrent_downloads_summary),
+                                        items = concurrentDownloadOptions.map { it.toString() },
+                                        selectedIndex = concurrentDownloadOptions
+                                            .indexOf(installerState.concurrentDownloads)
+                                            .coerceAtLeast(0),
+                                        onSelectedIndexChange = {
+                                            installerSettingsViewModel.setConcurrentDownloads(
+                                                concurrentDownloadOptions[it]
+                                            )
+                                        },
+                                    )
+                                    if (installerState.multiThreadDownloadSupported) {
+                                        ArrowPreference(
+                                            title = stringResource(Res.string.download_multi_thread),
+                                            summary = stringResource(Res.string.download_multi_thread_summary),
+                                            onClick = onNavigateMultiThread,
+                                        )
+                                    }
+                                }
+                            }
                             if (installerState.installationSupported) {
                                 if (installerState.focusNotificationSupported) {
                                     val styleValues = listOf("off", "normal", "live", "island")
@@ -571,14 +597,6 @@ fun SettingsCategoryScreen(
                                         },
                                     )
                                 }
-                            }
-                            // 「下载通知」之后是「多线程下载」二级页入口（与安装方式/安装历史同级）
-                            if (installerState.multiThreadDownloadSupported) {
-                                ArrowPreference(
-                                    title = stringResource(Res.string.download_multi_thread),
-                                    summary = stringResource(Res.string.download_multi_thread_summary),
-                                    onClick = onNavigateMultiThread,
-                                )
                             }
                             if (installerState.installationSupported) {
                                 ArrowPreference(

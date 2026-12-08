@@ -20,12 +20,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.delay
 import com.app.market.ui.theme.PopupTheme
-import com.app.market.ui.theme.LocalAppBackgroundImage
-import com.app.market.ui.theme.LocalLiquidBottomBarStyle
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.GlassDefaults
-import androidx.compose.foundation.isSystemInDarkTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
@@ -39,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -76,9 +71,7 @@ private fun GlassWindowListPopup(
     content: @Composable () -> Unit,
 ) {
     val mounted = remember { mutableStateOf(false) }
-    val pageBackdrop = if (LocalAppBackgroundImage.current != null) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
-    val style = LocalLiquidBottomBarStyle.current
-    val dark = isSystemInDarkTheme()
+    val pageBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
     LaunchedEffect(show) {
         if (show) {
             mounted.value = true
@@ -103,7 +96,7 @@ private fun GlassWindowListPopup(
                     onDismissRequest = onDismissRequest,
                     anchorBounds = anchorBounds,
                     backdrop = pageBackdrop,
-                    visuals = backgroundAwarePopupVisuals(dark),
+                    visuals = appDropdownPopupVisuals(),
                     anchor = anchor,
                 ) {
                     content()
@@ -124,7 +117,6 @@ fun UpdateSourcePriorityPicker(
     onDismissRequest: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val glassBackground = LocalAppBackgroundImage.current != null
     val localOrder = remember(show) { mutableStateListOf<AppSource>().apply { addAll(order) } }
     var draggingSource by remember(show) { mutableStateOf<AppSource?>(null) }
     var dragOffset by remember(show) { mutableFloatStateOf(0f) }
@@ -196,7 +188,6 @@ fun UpdateSourcePriorityPicker(
                                     },
                                 )
                             }
-                            .drawBehind { if (!glassBackground) drawRect(colors.containerColor) }
                             .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
                             .padding(top = topPadding, bottom = bottomPadding),
                     ) {
@@ -262,7 +253,6 @@ fun UpdateSourceSelectionPicker(
     onDismissRequest: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val glassBackground = LocalAppBackgroundImage.current != null
     val localSelected = remember(show) { mutableStateListOf<AppSource>().apply { addAll(selected) } }
     GlassWindowListPopup(
         show = show,
@@ -293,7 +283,6 @@ fun UpdateSourceSelectionPicker(
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 if (checked) localSelected.remove(source) else localSelected.add(source)
                             }
-                            .drawBehind { if (!glassBackground) drawRect(colors.containerColor) }
                             .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
                             .padding(top = topPadding, bottom = bottomPadding),
                     ) {

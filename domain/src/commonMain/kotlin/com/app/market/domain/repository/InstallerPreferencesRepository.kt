@@ -1,5 +1,6 @@
 package com.app.market.domain.repository
 
+import com.app.market.domain.model.download.DownloadEngine
 import com.app.market.domain.model.installer.InstallerMode
 
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +66,9 @@ interface InstallerPreferencesRepository {
     fun multiThreadDownloadSupported(): Boolean
     suspend fun multiThreadDownloadEnabled(): Boolean
     suspend fun setMultiThreadDownloadEnabled(enabled: Boolean)
+    /** 下载器选择：内置下载器（分片并发、断点续传、增量更新）或系统 DownloadManager。 */
+    suspend fun downloadEngine(): DownloadEngine
+    suspend fun setDownloadEngine(engine: DownloadEngine)
     /** 分片并发连接数，取值 [1, 32]，1 表示单连接下载。 */
     suspend fun downloadConnections(): Int
     suspend fun setDownloadConnections(connections: Int)

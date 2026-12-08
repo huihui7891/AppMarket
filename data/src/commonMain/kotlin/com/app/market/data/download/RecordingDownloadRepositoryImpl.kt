@@ -4,6 +4,8 @@ import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.download.DownloadTaskKey
+import com.app.market.domain.model.download.taskKey
 import com.app.market.domain.model.history.InstallHistoryAction
 import com.app.market.domain.model.history.InstallHistoryEntry
 import com.app.market.domain.model.update.UpdateHistoryEntry
@@ -14,6 +16,12 @@ import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -36,6 +44,8 @@ internal class RecordingDownloadRepositoryImpl(
     private val installerPrefs: InstallerPreferencesRepository,
     private val scope: CoroutineScope,
 ) : DownloadRepository by delegate {
+    private val pendingStarts = MutableStateFlow<Map<DownloadTaskKey, Job>>(emptyMap())
+
     /** 记录当时的安装方式（ROOT / SHIZUKU / ...）：历史里只存 key，展示时再翻成中文。 */
     private suspend fun currentInstallerMode(): String =
         runCatching { installerPrefs.mode().key }.getOrDefault("")
@@ -168,7 +178,7 @@ internal class RecordingDownloadRepositoryImpl(
             delegate.start(meta, installAfterDownload = false, saveUri = saveUri)
             return
         }
-        scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             // 已有进行中的任务时 DownloadCenter 会拒绝本次请求（暂停任务除外——恢复时改用新 meta），
             // 此时保留原 pending 才与最终真正安装的版本一致。
             val existing = delegate.states.value[meta.packageName]
@@ -192,15 +202,30 @@ internal class RecordingDownloadRepositoryImpl(
                 }.onFailure { debugLog("UpdateHistory") { "mark ${meta.packageName} pending failed: $it" } }
             }
             // 在存储可用时，pending 先于 start 落盘；历史故障不阻断下载主流程。
+            ensureActive()
             delegate.start(meta, installAfterDownload, saveUri)
         }
+        val key = meta.taskKey
+        val existing = pendingStarts.getAndUpdate { if (key in it) it else it + (key to job) }
+        if (key in existing) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion {
+            pendingStarts.update { if (it[key] === job) it - key else it }
+        }
+        job.start()
     }
 
     override fun clear(packageName: String) {
+        val starting = pendingStarts.getAndUpdate { jobs -> jobs.filterKeys { it.packageName != packageName } }
+            .filterKeys { it.packageName == packageName }.values
+        starting.forEach { it.cancel() }
+        delegate.clear(packageName)
         scope.launch {
+            starting.forEach { it.join() }
             runCatching { history.removePending(packageName) }
                 .onFailure { debugLog("UpdateHistory") { "remove $packageName pending failed: $it" } }
-            delegate.clear(packageName)
         }
     }
 

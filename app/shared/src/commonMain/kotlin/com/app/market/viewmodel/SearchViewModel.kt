@@ -87,7 +87,7 @@ class SearchViewModel(
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     val downloadStates: StateFlow<Map<String, DownloadState>> = downloads.states
-    private val pendingDownloads = mutableSetOf<String>()
+    private val pendingDownloads = mutableMapOf<String, Job>()
 
     /** 搜索结果的图标懒加载覆盖：packageName → 真图标（README 首图）。 */
     val iconOverrides = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -718,8 +718,8 @@ class SearchViewModel(
     private fun startDownload(app: MarketAppInfo, update: Boolean) {
         if (app.isDownloadBlocked()) return
         downloads.prepareDownload(app)
-        if (!pendingDownloads.add(app.packageName)) return
-        viewModelScope.launch {
+        if (app.packageName in pendingDownloads) return
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 runCatchingCancellable {
                     if (update) {
@@ -735,6 +735,12 @@ class SearchViewModel(
                 pendingDownloads.remove(app.packageName)
             }
         }
+        pendingDownloads[app.packageName] = job
+        job.start()
+    }
+
+    fun cancelDownloadPreparation(packageName: String) {
+        pendingDownloads[packageName]?.cancel()
     }
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)

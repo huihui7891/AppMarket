@@ -16,6 +16,8 @@ interface DownloadRepository {
     val pendingUserAction: StateFlow<InstallUserAction?>
     fun prepareDownload(app: com.app.market.domain.model.market.MarketAppInfo) = Unit
     fun start(meta: DownloadMeta, installAfterDownload: Boolean = true, saveUri: String? = null)
+    /** 接回已有的系统下载；没有可接回的任务时由调用方刷新下载地址。 */
+    suspend fun resumeSystemDownload(key: DownloadTaskKey): Boolean = false
     fun install(packageName: String)
     fun cancel(packageName: String)
     fun cancel(packageName: String, versionCode: Long)

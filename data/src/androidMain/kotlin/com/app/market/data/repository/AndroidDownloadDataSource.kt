@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -63,6 +64,7 @@ internal class AndroidDownloadDataSource(
     private val downloader: RemotePackageDownloader,
     private val packageStore: MediaStorePackageStore,
     private val staging: ArtifactStagingStore,
+    private val systemDownloader: com.app.market.data.install.SystemDownloadManager,
     private val preferences: InstallerPreferencesRepository,
     private val packages: PackageRepository,
     private val launcher: InstallTaskLauncher,
@@ -104,6 +106,7 @@ internal class AndroidDownloadDataSource(
     override val pendingUserAction: StateFlow<InstallUserAction?> = mutablePendingUserAction.asStateFlow()
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val pendingStarts = ConcurrentHashMap<DownloadTaskKey, Job>()
     private val lifecycleMutex = Mutex()
     private val restored = CompletableDeferred<Unit>()
 
@@ -140,7 +143,7 @@ internal class AndroidDownloadDataSource(
     }
 
     override fun start(meta: DownloadMeta, installAfterDownload: Boolean, saveUri: String?) {
-        scope.launch {
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             restored.await()
             val saveToDownloads = !installAfterDownload ||
                     runCatching { preferences.saveToDownloads() }.getOrDefault(false)
@@ -148,6 +151,7 @@ internal class AndroidDownloadDataSource(
                 preferences.deltaUpdateEnabled()
             }.getOrDefault(false)
             val record = lifecycleMutex.withLock {
+                currentCoroutineContext().ensureActive()
                 val taskKey = meta.taskKey
                 val existing = tasks.all().filter { it.taskKey == taskKey }
                 if (existing.any { it.phase in ActivePhases }) return@withLock null
@@ -176,6 +180,26 @@ internal class AndroidDownloadDataSource(
             } ?: return@launch
             launchTask(record)
         }
+        if (pendingStarts.putIfAbsent(meta.taskKey, job) != null) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion { pendingStarts.remove(meta.taskKey, job) }
+        job.start()
+    }
+
+    override suspend fun resumeSystemDownload(key: DownloadTaskKey): Boolean {
+        restored.await()
+        val record = lifecycleMutex.withLock {
+            val existing = tasks.all().filter { it.taskKey == key }
+            val paused = existing.lastOrNull { it.phase == DownloadPhase.PAUSED } ?: return false
+            if (!systemDownloader.canResume(paused.id)) return false
+            if (existing.none { it.phase in ActivePhases }) {
+                updateRecord(paused.id) { it.copy(phase = DownloadPhase.QUEUED, errorMessage = "") }
+            } else null
+        }
+        if (record != null) launchTask(record)
+        return true
     }
 
     override fun install(packageName: String) {
@@ -251,22 +275,27 @@ internal class AndroidDownloadDataSource(
     }
 
     override fun clear(packageName: String) {
+        pendingStarts.keys.filter { it.packageName == packageName }.forEach { pendingStarts.remove(it)?.cancel() }
         scope.launch {
             restored.await()
-            val records = tasks.all().filter { it.request.packageName == packageName }
-            records.forEach { record ->
-                activeJobs[record.id]?.cancel()
-                installer.cancel(record.id)
-                tasks.remove(record.id)
-                staging.clear(record.id)
+            val (records, jobs, savedIds) = lifecycleMutex.withLock {
+                val records = tasks.all().filter { it.request.packageName == packageName }
+                val savedIds = buildSet {
+                    mutableStates.value[packageName]?.savedPackageId?.let(::add)
+                    records.mapNotNullTo(this) { it.savedPackageId }
+                }
+                val jobs = records.mapNotNull { activeJobs[it.id] }
+                jobs.forEach { it.cancel() }
+                records.forEach { tasks.remove(it.id) }
+                mutableStates.update { it - packageName }
+                mutableTaskStates.update { states -> states.filterKeys { it.packageName != packageName } }
+                Triple(records, jobs, savedIds)
             }
-            val savedIds = buildSet {
-                mutableStates.value[packageName]?.savedPackageId?.let(::add)
-                records.mapNotNullTo(this) { it.savedPackageId }
-            }
+            records.forEach { systemDownloader.cancelTransfer(it.id) }
+            records.forEach { installer.cancel(it.id) }
+            jobs.forEach { it.join() }
+            records.forEach { staging.clear(it.id) }
             savedIds.forEach { packageStore.delete(it) }
-            mutableStates.update { it - packageName }
-            mutableTaskStates.update { states -> states.filterKeys { it.packageName != packageName } }
         }
     }
 
@@ -285,11 +314,8 @@ internal class AndroidDownloadDataSource(
             previous.join()
             activeJobs.remove(taskId, previous)
         }
-        val record = tasks.get(taskId) ?: run {
-            activeJobs.remove(taskId)
-            return
-        }
         try {
+            val record = lifecycleMutex.withLock { tasks.get(taskId) } ?: return
             // 「全部更新」会一次拉起几十个任务，不限并发会切碎带宽并塞满暂存区
             val needsSlot = record.request.artifacts.any { it.source !is InstallSource.Local }
             if (needsSlot) {
@@ -770,9 +796,10 @@ internal class AndroidDownloadDataSource(
         launchTask(record, propagateLaunchFailure)
     }
 
-    private suspend fun pauseTask(taskId: String) {
+    private suspend fun pauseTask(taskId: String) = lifecycleMutex.withLock {
         activeJobs[taskId]?.cancel()
         installer.cancel(taskId)
+        systemDownloader.pause(taskId)
         updateRecord(taskId) { record ->
             if (record.phase == DownloadPhase.AWAITING_USER_ACTION && record.savedPackageId != null) {
                 record.copy(

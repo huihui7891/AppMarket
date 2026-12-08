@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import com.app.market.ui.theme.GlassTokens
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -46,6 +47,14 @@ internal fun liquidCapsulePopupVisuals(isDark: Boolean): GlassPopupVisuals {
         ),
     )
 }
+
+@Composable
+internal fun appDropdownPopupVisuals(): GlassPopupVisuals =
+    if (LocalAppBackgroundImage.current != null) {
+        liquidCapsulePopupVisuals(isSystemInDarkTheme())
+    } else {
+        GlassPopupDefaults.visuals()
+    }
 
 /** 弹窗玻璃材质：与胶囊同源，但染色更实，保证弹窗底色有可见的液态玻璃质感。 */
 @Composable

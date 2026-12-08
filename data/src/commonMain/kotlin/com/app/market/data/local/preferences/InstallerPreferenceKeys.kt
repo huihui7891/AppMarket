@@ -26,6 +26,7 @@ internal object InstallerPreferenceKeys {
     val DeltaUpdate = BooleanPreferenceKey(Namespace, "delta_update", default = true)
     val DeltaFallbackNotice = BooleanPreferenceKey(Namespace, "delta_fallback_notice", default = true)
     val MultiThreadDownload = BooleanPreferenceKey(Namespace, "multi_thread_download", default = true)
+    val DownloadEngine = StringPreferenceKey(Namespace, "download_engine")
     val DownloadConnections = StringPreferenceKey(Namespace, "download_connections")
     /** ab-dm 的动态分段：某片下完后把剩余最大片劈开给空闲连接。 */
     val DynamicPartCreation = BooleanPreferenceKey(Namespace, "dynamic_part_creation", default = true)

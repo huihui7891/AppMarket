@@ -47,9 +47,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -463,7 +461,10 @@ private fun AppActionButtonContent(
                     ) {
                         if (showCancel) {
                             IconButton(
-                                onClick = { if (preparingDownload) onCancelPreparing() else downloads.clear(packageName) },
+                                onClick = {
+                                    onCancelPreparing()
+                                    if (!preparingDownload) downloads.clear(packageName)
+                                },
                                 modifier = Modifier.size(ActionCancelTouchSize),
                             ) {
                                 Icon(
@@ -643,25 +644,11 @@ private fun DownloadProgressButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (glassMode) {
-            // 背景模式：下载专用圆润小振幅海浪（与更新页拉取的 OceanProgressFill 分离）。
-            DownloadWaveFill(
-                progress = shownFraction,
-                color = fillColor,
-                modifier = Modifier.matchParentSize(),
-            )
-        } else {
-            // 非背景模式：保持原来的纯色填充。
-            Box(
-                Modifier.matchParentSize().drawBehind {
-                    val filledWidth = size.width * shownFraction
-                    if (filledWidth > 0f) drawRect(
-                        color = fillColor,
-                        size = Size(filledWidth, size.height)
-                    )
-                },
-            )
-        }
+        DownloadWaveFill(
+            progress = shownFraction,
+            color = fillColor,
+            modifier = Modifier.matchParentSize(),
+        )
         // 数字与条共用同一个动画值渲染，快下载时百分比与进度条永远同步
         val displayLabel = if (percentMode) {
             // 显示取整、进度条跟小数走：数字 45% 时条在 45.7% 位置

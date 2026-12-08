@@ -36,6 +36,8 @@ data class InstallerSettingsUiState(
     val deltaFallbackNoticeEnabled: Boolean = true,
     val multiThreadDownloadSupported: Boolean = false,
     val multiThreadDownloadEnabled: Boolean = false,
+    /** 下载器选择：内置 / 系统。系统下载器不支持多线程与并发任务数。 */
+    val downloadEngineIsSystem: Boolean = false,
     val downloadConnections: Int = DEFAULT_DOWNLOAD_CONNECTIONS,
     val dynamicPartCreationEnabled: Boolean = true,
     val showPartProgress: Boolean = true,
@@ -131,6 +133,8 @@ class InstallerSettingsViewModel(
             deltaFallbackNoticeEnabled = controller.deltaFallbackNoticeEnabled(),
             multiThreadDownloadSupported = controller.multiThreadDownloadSupported(),
             multiThreadDownloadEnabled = controller.multiThreadDownloadEnabled(),
+            downloadEngineIsSystem = controller.downloadEngine() ==
+                com.app.market.domain.model.download.DownloadEngine.SYSTEM,
             downloadConnections = controller.downloadConnections(),
             dynamicPartCreationEnabled = controller.dynamicPartCreationEnabled(),
             showPartProgress = controller.showPartProgress(),
@@ -306,6 +310,20 @@ class InstallerSettingsViewModel(
         if (!_uiState.value.multiThreadDownloadSupported) return
         _uiState.update { it.copy(multiThreadDownloadEnabled = enabled) }
         viewModelScope.launch { controller.setMultiThreadDownloadEnabled(enabled) }
+    }
+
+    /** 切换下载器时保留内置下载器的多线程设置。 */
+    fun setDownloadEngine(system: Boolean) {
+        _uiState.update { it.copy(downloadEngineIsSystem = system) }
+        viewModelScope.launch {
+            controller.setDownloadEngine(
+                if (system) {
+                    com.app.market.domain.model.download.DownloadEngine.SYSTEM
+                } else {
+                    com.app.market.domain.model.download.DownloadEngine.INTERNAL
+                },
+            )
+        }
     }
     fun setDownloadConnections(connections: Int) {
         _uiState.update { it.copy(downloadConnections = connections) }

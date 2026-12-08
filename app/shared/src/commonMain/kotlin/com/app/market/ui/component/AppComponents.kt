@@ -927,10 +927,8 @@ internal fun AppGlassDropdownMenu(
     anchor: top.yukonga.miuix.kmp.glass.GlassPopupAnchor = rememberGlassPopupAnchor(),
 ) {
     val mounted = remember { mutableStateOf(false) }
-    val popupBackdrop = if (isGlassMode()) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
-    val popupVisuals = if (isGlassMode()) {
-        backgroundAwarePopupVisuals(androidx.compose.foundation.isSystemInDarkTheme())
-    } else top.yukonga.miuix.kmp.glass.GlassPopupDefaults.visuals()
+    val popupBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+    val popupVisuals = appDropdownPopupVisuals()
     LaunchedEffect(expanded) {
         if (expanded) {
             mounted.value = true
@@ -988,10 +986,8 @@ internal fun AppIconDropdownMenu(
     items: List<Pair<String, () -> Unit>>,
 ) {
     val mounted = remember { mutableStateOf(false) }
-    val popupBackdrop = if (isGlassMode()) LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
-    val popupVisuals = if (isGlassMode()) {
-        backgroundAwarePopupVisuals(androidx.compose.foundation.isSystemInDarkTheme())
-    } else top.yukonga.miuix.kmp.glass.GlassPopupDefaults.visuals()
+    val popupBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+    val popupVisuals = appDropdownPopupVisuals()
     LaunchedEffect(show) {
         if (show) {
             mounted.value = true

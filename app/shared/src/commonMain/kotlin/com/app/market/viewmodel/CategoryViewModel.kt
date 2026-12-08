@@ -134,8 +134,7 @@ class CategoryViewModel(
     private val generations = mutableMapOf<AppCategory, Long>()
     private fun generation(category: AppCategory) = generations[category] ?: 0L
     private var activeGoogleEngine = prefs.googlePlayEngine.value
-    private val pendingDownloads = mutableSetOf<String>()
-    private val repositoryResolveJobs = mutableMapOf<String, Job>()
+    private val downloadPreparationJobs = mutableMapOf<String, Job>()
     private val _resolvingRepositories = MutableStateFlow<Set<String>>(emptySet())
     val resolvingRepositories: StateFlow<Set<String>> = _resolvingRepositories.asStateFlow()
 
@@ -511,7 +510,7 @@ class CategoryViewModel(
         if (app.isDownloadBlocked()) return
         // GitHub 榜单的仓库标识不是实际包名，解析完成前不能创建错误的下载占位。
         if (!app.packageName.startsWith("github-repo:")) downloads.prepareDownload(app)
-        if (!pendingDownloads.add(app.packageName)) return
+        if (app.packageName in downloadPreparationJobs) return
         val repositoryPlaceholder = app.packageName.startsWith("github-repo:")
         if (repositoryPlaceholder) _resolvingRepositories.update { it + app.packageName }
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -532,19 +531,18 @@ class CategoryViewModel(
                     }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
-                pendingDownloads.remove(app.packageName)
+                downloadPreparationJobs.remove(app.packageName)
                 if (repositoryPlaceholder) {
                     _resolvingRepositories.update { it - app.packageName }
-                    repositoryResolveJobs.remove(app.packageName)
                 }
             }
         }
-        if (repositoryPlaceholder) repositoryResolveJobs[app.packageName] = job
+        downloadPreparationJobs[app.packageName] = job
         job.start()
     }
 
-    fun clearRepositoryDownload(packageName: String) {
-        repositoryResolveJobs[packageName]?.cancel()
+    fun cancelDownloadPreparation(packageName: String) {
+        downloadPreparationJobs[packageName]?.cancel()
     }
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)

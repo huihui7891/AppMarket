@@ -45,19 +45,17 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
+import com.app.market.ui.component.appDropdownPopupVisuals
 import com.app.market.ui.component.backgroundCapsuleMaterial
 import com.app.market.ui.component.LocalPageGlassBackdrop
-import com.app.market.ui.theme.LocalLiquidBottomBarStyle
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import com.app.market.ui.component.LocalPopupGlassBackdrop
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyles
-import androidx.compose.foundation.isSystemInDarkTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import com.app.market.ui.component.AppIcons
@@ -119,9 +117,7 @@ fun MiuixDropdown(
     val anchor = rememberGlassPopupAnchor()
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
     val hapticFeedback = LocalHapticFeedback.current
-    val pageBackdrop = if (LocalAppBackgroundImage.current != null) com.app.market.ui.component.LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current else null
-    val backgroundStyle = LocalLiquidBottomBarStyle.current
-    val isDark = isSystemInDarkTheme()
+    val pageBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
     val invert = invertOnBackground && LocalAppBackgroundImage.current != null
     // Animate only the background-mode source switcher; the popup keeps its own motion.
     val blurEnabled = invert
@@ -200,10 +196,6 @@ fun MiuixDropdown(
             )
         }
         if (mounted.value) {
-            val popupColors = if (LocalAppBackgroundImage.current != null) {
-                MiuixTheme.colorScheme.copy(surface = LocalOpaqueSurface.current, background = LocalOpaqueSurface.current)
-            } else MiuixTheme.colorScheme
-            MiuixTheme(colors = popupColors) {
             MiuixPopupUtils.PopupLayout(
                 visible = mounted,
                 enableWindowDim = false,
@@ -221,7 +213,7 @@ fun MiuixDropdown(
                         onDismissRequest = { isDropdownExpanded.value = false },
                         anchorBounds = rowBounds,
                         backdrop = pageBackdrop,
-                        visuals = com.app.market.ui.component.backgroundAwarePopupVisuals(isDark),
+                        visuals = appDropdownPopupVisuals(),
                         anchor = anchor,
                     ) {
                         items.forEachIndexed { index, text ->
@@ -237,10 +229,9 @@ fun MiuixDropdown(
                                 },
                             )
                         }
-            }
+                    }
+                }
             }
         }
-    }
-}
     }
 }

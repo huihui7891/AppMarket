@@ -97,6 +97,7 @@ class DownloadingAppsViewModel(
         if (!pendingResumes.add(key)) return
         viewModelScope.launch {
             try {
+                if (downloads.resumeSystemDownload(key)) return@launch
                 val source = state.source
                     ?: prefs.searchSources.value.firstOrNull()
                     ?: AppSource.Default.first()

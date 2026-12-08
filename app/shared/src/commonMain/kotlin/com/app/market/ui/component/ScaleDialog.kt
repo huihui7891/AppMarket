@@ -1,10 +1,6 @@
 package com.app.market.ui.component
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +14,6 @@ import com.app.market.resources.confirm
 import com.app.market.resources.theme_page_scale
 import com.app.market.resources.theme_page_scale_range
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -59,31 +54,19 @@ fun ScaleDialog(
                 if (newValue.isEmpty() || newValue.all(Char::isDigit)) text = newValue
             },
         )
-        Row(horizontalArrangement = Arrangement.SpaceBetween) {
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = resetValue?.let { resetLabel } ?: stringResource(Res.string.cancel),
-                onClick = {
-                    if (resetValue != null) {
-                        onScaleChange(resetValue)
-                        onDismissRequest()
-                    } else {
-                        onDismissRequest()
-                    }
-                },
-            )
-            Spacer(Modifier.width(20.dp))
-            AppTextButton(
-                modifier = Modifier.weight(1f),
-                text = stringResource(Res.string.confirm),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                onClick = {
-                    val value = text.toIntOrNull()?.coerceIn(range.first, range.last)
-                        ?: (scaleProvider() * valueFactor).toInt()
-                    onScaleChange(value / valueFactor)
-                    onDismissRequest()
-                },
-            )
-        }
+        DialogActions(
+            secondaryText = resetValue?.let { resetLabel } ?: stringResource(Res.string.cancel),
+            onSecondary = {
+                if (resetValue != null) onScaleChange(resetValue)
+                onDismissRequest()
+            },
+            primaryText = stringResource(Res.string.confirm),
+            onPrimary = {
+                val value = text.toIntOrNull()?.coerceIn(range.first, range.last)
+                    ?: (scaleProvider() * valueFactor).toInt()
+                onScaleChange(value / valueFactor)
+                onDismissRequest()
+            },
+        )
     }
 }

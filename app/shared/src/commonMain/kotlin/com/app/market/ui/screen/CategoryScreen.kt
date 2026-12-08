@@ -517,7 +517,7 @@ fun CategoryTab(
                                 actionKind = effectiveItem.actionKind,
                                 downloadState = downloadState,
                                 preparingDownload = packageName in resolvingRepositories,
-                                onCancelPreparing = { viewModel.clearRepositoryDownload(packageName) },
+                                onCancelPreparing = { viewModel.cancelDownloadPreparation(packageName) },
                                 onOpenDetail = { onOpenDetail(app) },
                                 onAction = { if (effectiveItem.actionKind == AppActionKind.OPEN) viewModel.onAction(effectiveItem) else viewModel.onAction(item) },
                                 onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
