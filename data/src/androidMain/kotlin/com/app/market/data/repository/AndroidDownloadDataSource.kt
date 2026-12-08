@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -324,14 +326,14 @@ internal class AndroidDownloadDataSource(
             }
             try {
                 val localArtifacts = record.request.artifacts.all { a -> a.source is InstallSource.Local }
-                val standardInstaller = isStandardInstaller()
+                val externalInstaller = usesExternalInstaller()
                 updateRecord(taskId) {
                     it.copy(
                         // 全本地 artifact（重装保存的安装包）点「安装」不再闪下载进度条；
                         // 普通安装要调起系统安装器确认（确认框可能被吞），不进「安装中」保持可点击
                         phase = when {
                             !localArtifacts -> DownloadPhase.DOWNLOADING
-                            standardInstaller -> DownloadPhase.DOWNLOADED
+                            externalInstaller -> DownloadPhase.DOWNLOADED
                             else -> DownloadPhase.INSTALLING
                         },
                         errorMessage = "",
@@ -346,7 +348,7 @@ internal class AndroidDownloadDataSource(
                     handleEvent(taskId, record, event)
                 }
             } finally {
-                if (needsSlot) downloadSlots.release()
+                if (needsSlot) withContext(NonCancellable) { downloadSlots.release() }
             }
             confirmInstall(taskId)
         } catch (error: CancellationException) {
@@ -389,9 +391,10 @@ internal class AndroidDownloadDataSource(
         restored.await()
         // 普通安装：确认页由 InstallResultReceiver 立即拉起，不再挂「等待安装完成」——
         // 否则确认页一旦被忽略/拉起失败，任务永远停在该状态
-        val mode = runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD)
-        if (mode == InstallerMode.STANDARD) return
-        updateRecord(taskId) { it.copy(phase = DownloadPhase.AWAITING_USER_ACTION) }
+        // 系统要求用户确认时，安装已经交给外部界面，保留可重试的安装按钮。
+        updateRecord(taskId) {
+            it.copy(phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED)
+        }
     }
 
     override suspend fun onResult(taskId: String, status: Int, message: String?) {
@@ -463,7 +466,8 @@ internal class AndroidDownloadDataSource(
                     (record.id == completedTaskId ||
                         (record.installAfterDownload &&
                             (record.phase in PendingResultPhases ||
-                                (record.phase == DownloadPhase.DOWNLOADED && record.sessionId != null)) &&
+                                (record.phase == DownloadPhase.DOWNLOADED &&
+                                    (record.sessionId != null || record.externalInstallerPackage != null))) &&
                             (record.request.versionCode <= 0L || installedNow >= record.request.versionCode)))
             }
             matches.forEach { record ->
@@ -498,9 +502,9 @@ internal class AndroidDownloadDataSource(
         }
     }
 
-    /** 普通安装（无静默权限，需调起系统安装器确认）：确认框可能被 ROM 吞掉，不能让任务锁在「安装中」。 */
-    private suspend fun isStandardInstaller(): Boolean =
-        runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD) == InstallerMode.STANDARD
+    /** 普通安装与第三方安装都交给外部界面，不锁定「安装中」状态。 */
+    private suspend fun usesExternalInstaller(): Boolean =
+        runCatching { preferences.mode() }.getOrDefault(InstallerMode.STANDARD) in ExternalInstallerModes
 
     /** commit 后主动确认：STATUS 回调与 PACKAGE_ADDED 广播都可能被 ROM 压制，丢一次就永远卡 INSTALLING。 */
     private suspend fun confirmInstall(taskId: String) {
@@ -557,14 +561,14 @@ internal class AndroidDownloadDataSource(
         // 本地安装包的「下载进度」其实是写安装会话的拷贝进度，对用户是噪音：直接不报
         val localInstall = original.request.artifacts.isNotEmpty() &&
                 original.request.artifacts.all { it.source is InstallSource.Local }
-        val standardInstaller = isStandardInstaller()
+        val externalInstaller = usesExternalInstaller()
         when (event) {
             InstallEvent.Preparing -> updateRecord(taskId) {
                 // 普通安装不进「安装中」：确认框被吞时任务会永久卡死、按钮无法再点
                 it.copy(
                     phase = when {
                         !localInstall -> DownloadPhase.QUEUED
-                        standardInstaller -> DownloadPhase.DOWNLOADED
+                        externalInstaller -> DownloadPhase.DOWNLOADED
                         else -> DownloadPhase.INSTALLING
                     },
                 )
@@ -633,7 +637,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.SessionReady -> {
                 // 普通安装（调起系统安装器确认）不进「安装中」：并发安装时第二个确认框
                 // 可能被系统吞掉，任务锁在「安装中」会让按钮永久不可点；保持 DOWNLOADED 可随时重装
-                val readyPhase = if (standardInstaller) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING
+                val readyPhase = if (externalInstaller) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING
                 AppLog.log("SessionReady: ${original.request.packageName} phase=$readyPhase")
                 updateRecord(taskId) {
                     it.copy(
@@ -648,7 +652,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.Committed -> Unit
             is InstallEvent.ExternalInstallerPrepared -> updateRecord(taskId) {
                 it.copy(
-                    phase = DownloadPhase.INSTALLING,
+                    phase = DownloadPhase.DOWNLOADED,
                     progress = 100f,
                     savedPackageId = event.savedPackageId,
                     externalInstallerPackage = event.installerPackageName,
@@ -657,7 +661,7 @@ internal class AndroidDownloadDataSource(
 
             is InstallEvent.ExternalInstallerLaunched -> updateRecord(taskId) {
                 it.copy(
-                    phase = DownloadPhase.AWAITING_USER_ACTION,
+                    phase = DownloadPhase.DOWNLOADED,
                     progress = 100f,
                     savedPackageId = event.savedPackageId,
                     externalInstallerPackage = event.installerPackageName,
@@ -785,8 +789,8 @@ internal class AndroidDownloadDataSource(
                 appId = appId ?: mutableStates.value[saved.packageName]?.appId ?: 0L,
                 request = request,
                 installAfterDownload = true,
-                // 直接从「安装中」起步：本地包没有下载阶段，起手 QUEUED 会闪一下进度条
-                phase = DownloadPhase.INSTALLING,
+                // 外部安装器保留「安装」按钮，只有自身执行安装才显示「安装中」。
+                phase = if (usesExternalInstaller()) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING,
                 savedPackageId = savedPackageId,
             ).also {
                 tasks.put(it)
@@ -825,6 +829,7 @@ internal class AndroidDownloadDataSource(
         val installed = runCatching {
             packages.installedVersionCodes(records.map { it.request.packageName })
         }.getOrDefault(emptyMap())
+        val restoredExternalMode = usesExternalInstaller()
         records.forEach { original ->
             val installedVersion = installed[original.request.packageName]
             // 目标版本已装上就清理残留：自更新安装会杀死进程，任务可能以 PAUSED/DOWNLOADED
@@ -846,6 +851,14 @@ internal class AndroidDownloadDataSource(
                 tasks.update(original.id) { it.copy(phase = DownloadPhase.PAUSED) } ?: original
             } else {
                 original
+            }
+            // 旧版本留下的外部安装等待任务立即恢复为可点击安装，不等待超时。
+            if (record.phase in PendingResultPhases &&
+                (record.externalInstallerPackage != null || restoredExternalMode || record.phase == DownloadPhase.AWAITING_USER_ACTION)
+            ) {
+                record = tasks.update(record.id) {
+                    it.copy(phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED)
+                } ?: record
             }
             // 长期无进展说明回执已丢；留着会拦下用户的所有后续操作
             if (record.phase in PendingResultPhases &&
@@ -1014,6 +1027,7 @@ internal class AndroidDownloadDataSource(
         )
         val ResumablePhases = setOf(DownloadPhase.PAUSED, DownloadPhase.FAILED)
         val PendingResultPhases = setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)
+        val ExternalInstallerModes = setOf(InstallerMode.STANDARD, InstallerMode.THIRD_PARTY)
         val PrivilegedModes = setOf(InstallerMode.ROOT, InstallerMode.SHIZUKU)
         const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 30_000L
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
@@ -1031,31 +1045,35 @@ internal class AndroidDownloadDataSource(
  */
 private class MutablePermits(initial: Int) {
     private var capacity = initial.coerceAtLeast(1)
-    private var available = capacity
+    private var used = 0
+    private val changes = MutableStateFlow(0L)
     private val lock = Mutex()
-    suspend fun acquire(refreshCapacity: suspend () -> Unit = {}) = lock.withLock {
-        var polls = 0
-        while (available <= 0) {
-            lock.unlock()
-            // 排队期间持续吸收设置项修改，避免「改了并发数但排队任务不动」
-            if (polls % 20 == 0) runCatching { refreshCapacity() }
-            polls++
-            delay(50)
-            lock.lock()
+    suspend fun acquire(refreshCapacity: suspend () -> Unit) {
+        refreshCapacity()
+        while (true) {
+            val observed = changes.value
+            val acquired = lock.withLock {
+                if (used >= capacity) false else {
+                    used++
+                    true
+                }
+            }
+            if (acquired) return
+            // 槽位释放立即唤醒；低频兜底同步设置，避免每个排队任务每 50ms 轮询。
+            if (withTimeoutOrNull(2_000L) { changes.first { it != observed } } == null) refreshCapacity()
         }
-        available--
     }
     suspend fun release() = lock.withLock {
-        if (available < capacity) available++
+        used--
+        changes.value++
     }
 
     suspend fun setCapacity(value: Int) = lock.withLock {
         val target = value.coerceAtLeast(1)
-        val delta = target - capacity
-        capacity = target
-        // 扩容必须补发新增槽位：否则 available 停留在旧值，提高设置等于没改
-        if (delta > 0) available += delta
-        if (available > capacity) available = capacity
+        if (target != capacity) {
+            capacity = target
+            changes.value++
+        }
     }
 }
 

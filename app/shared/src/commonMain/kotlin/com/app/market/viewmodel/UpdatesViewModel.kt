@@ -670,6 +670,7 @@ class UpdatesViewModel(
                             versionCode = app.versionCode,
                             url = update.apkUrl,
                             size = app.apkSize,
+                            icon = app.icon,
                             changeLog = app.changeLog,
                             requestHeaders = selfUpdateRepository.authHeaders,
                             source = AppSource.GITLAB,
@@ -770,7 +771,8 @@ class UpdatesViewModel(
             val update = latest?.takeIf { isSelfUpdateNewer(it) }
             latestSelfUpdate = update
             _selfUpdateState.update { it.copy(checking = false, update = update) }
-            _raw.update { it.copy(selfUpdate = update?.toMarketApp()) }
+            val selfUpdateApp = update?.toMarketApp()
+            _raw.update { it.copy(selfUpdate = selfUpdateApp) }
             when {
                 update != null && userInitiated ->
                     uiPlatform.showToast("${getString(Res.string.update_available_title)} ${update.tag}")
@@ -781,14 +783,14 @@ class UpdatesViewModel(
     }
 
     /** 自身新版本折算为普通更新行，随其余更新共同展示/下载/安装。 */
-    private fun SelfUpdate.toMarketApp(): MarketAppInfo = MarketAppInfo(
+    private suspend fun SelfUpdate.toMarketApp(): MarketAppInfo = MarketAppInfo(
         appId = SELF_UPDATE_APP_ID,
         packageName = packages.selfPackageName,
         displayName = "AppMarket",
         publisherName = "",
         versionName = tag.removePrefix("v"),
         versionCode = versionCode,
-        icon = "",
+        icon = sources.installedIcon(packages.selfPackageName).orEmpty(),
         apkSize = size,
         ratingScore = 0.0,
         changeLog = notes,

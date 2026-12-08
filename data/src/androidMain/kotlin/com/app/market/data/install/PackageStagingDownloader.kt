@@ -15,7 +15,7 @@ import com.app.market.domain.repository.InstallerPreferencesRepository
 import java.io.File
 
 /** 进度上报的最小时间间隔：节流后仍要保证任何大小的包都能实时看到进度。 */
-private const val PROGRESS_INTERVAL_MS = 150L
+private const val PROGRESS_INTERVAL_MS = 350L
 
 /** 把请求的全部远端 artifact 断点续传到安装包保存路径，返回与 artifacts 对齐的成品文件（本地源为 null）。 */
 internal class PackageStagingDownloader(
@@ -40,14 +40,13 @@ internal class PackageStagingDownloader(
         // 每次拿到新的分片快照就记下来，随下一个进度节流帧一起发出
         var latestParts: List<DownloadPartState> = emptyList()
         suspend fun emitProgress() {
-            val completed = transferred.sum()
-            // 有 artifact 大小未定时先用已知项之和当分母（宁可跑得快也不冻结），全部确定后自然修正
-            val total = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
             val now = System.currentTimeMillis()
-            if (now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
-                lastProgressAt = now
-                onProgress(completed, total, latestParts)
-            }
+            if (now - lastProgressAt < PROGRESS_INTERVAL_MS) return
+            lastProgressAt = now
+            val completed = transferred.sum()
+            // 有 artifact 大小未定时先用已知项之和当分母，全部确定后自然修正
+            val total = totals.sumOf { it.coerceAtLeast(0L) }.takeIf { it > 0L } ?: -1L
+            onProgress(completed, total, latestParts)
         }
         // 下载器选择：系统下载器单连接交给 android.app.DownloadManager，无分片/断点/增量
         val useSystemDownloader = systemDownloader.hasTransfers(request.id) ||

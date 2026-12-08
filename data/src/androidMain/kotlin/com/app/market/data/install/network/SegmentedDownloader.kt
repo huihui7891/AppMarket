@@ -27,6 +27,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -47,6 +49,9 @@ internal class SegmentedDownloader(
     private val preferences: InstallerPreferencesRepository,
     private val stateDirectory: File,
 ) {
+    // 所有内置分片任务共享连接预算，避免批量下载时连接数按任务数量相乘。
+    private val transferSlots = Semaphore(MAX_ACTIVE_TRANSFERS)
+
     private class Part(val from: Long, to: Long, current: Long) {
         @Volatile
         var to: Long = to
@@ -122,7 +127,7 @@ internal class SegmentedDownloader(
             return null
         }
         if (expectedSize > 0L && expectedSize != total) throw StaleStagingException()
-        val connections = configured.coerceIn(2, MAX_PART_COUNT)
+        val connections = configured.coerceIn(2, MAX_ACTIVE_TRANSFERS)
         // 读取分片参数：动态分段开关、最小分片大小、单分片重试上限
         val dynamicParts = preferences.dynamicPartCreationEnabled()
         val minPartSize = preferences.minPartSizeBytes()
@@ -371,7 +376,7 @@ internal class SegmentedDownloader(
             connections = if (!current.enabled || current.configured <= 1) {
                 1
             } else {
-                current.configured.coerceIn(2, MAX_PART_COUNT)
+                current.configured.coerceIn(2, MAX_ACTIVE_TRANSFERS)
             }
             dynamicParts = current.enabled && current.dynamicParts
             minPartSize = current.minPartSize
@@ -500,7 +505,9 @@ internal class SegmentedDownloader(
                     if (attempts > 0) delay(RETRY_DELAY_MS)
                     attempts++
                     try {
-                        fetchRange(part)
+                        transferSlots.withPermit {
+                            if (!part.isCompleted) fetchRange(part)
+                        }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: StaleStagingException) {
@@ -557,28 +564,44 @@ internal class SegmentedDownloader(
                         val allowed = (minOf(part.to, range.to) - part.current + 1)
                             .coerceAtMost(buffer.size.toLong()).toInt()
                         if (allowed <= 0) break
-                        // 只限制等待下一批字节的时间，不限制正常传输的总时长。
-                        val read = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
-                            var count: Int
-                            do {
-                                count = channel.readAvailable(buffer, 0, allowed)
-                                if (count == 0) delay(READ_WAIT_MS)
-                            } while (count == 0)
-                            count
-                        } ?: run {
-                            AppLog.log("SegmentedDownload: read stalled at ${part.current}, range=${part.from}-${part.to}; retrying")
-                            throw IOException("分片读取超时：${part.current}-${part.to}")
+                        // 聚合小块读取，减少随机写次数；只更新已落盘的断点。
+                        var buffered = 0
+                        var ended = false
+                        // 每批只创建一个计时器；超时先提交已收到的数据，下轮继续等待。
+                        val batchFinished = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
+                            while (buffered < allowed) {
+                                val remaining = (minOf(part.to, range.to) - part.current + 1 - buffered)
+                                    .coerceAtMost((allowed - buffered).toLong()).toInt()
+                                if (remaining <= 0) break
+                                val read = channel.readAvailable(buffer, buffered, remaining)
+                                if (read < 0) {
+                                    ended = true
+                                    break
+                                }
+                                if (read == 0) {
+                                    if (buffered > 0) break
+                                    delay(READ_WAIT_MS)
+                                } else {
+                                    buffered += read
+                                }
+                            }
+                            true
                         }
-                        if (read < 0) throw IOException("分片响应提前结束：${part.current}-${part.to}")
+                        if (batchFinished == null && buffered == 0) ended = true
                         synchronized(splitLock) {
                             // 网络读取期间可能已劈分；只提交仍属于本分片的数据。
-                            val writable = minOf(read.toLong(), part.remainingLength).toInt()
-                            try {
-                                file.write(buffer, 0, writable)
-                            } catch (error: IOException) {
-                                throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
+                            val writable = minOf(buffered.toLong(), part.remainingLength).toInt()
+                            if (writable > 0) {
+                                try {
+                                    file.write(buffer, 0, writable)
+                                } catch (error: IOException) {
+                                    throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
+                                }
+                                part.current += writable
                             }
-                            part.current += writable
+                        }
+                        if (ended && !part.isCompleted && part.current <= range.to) {
+                            throw IOException("分片响应提前结束或读取超时：${part.current}-${part.to}")
                         }
                     }
                 }
@@ -675,14 +698,14 @@ internal class SegmentedDownloader(
         const val RETRY_DELAY_MS = 1_000L
 
         /** worker 认领不到分片、或分片都被占着时的等待间隔。 */
-        const val PART_WAIT_MS = 200L
+        const val PART_WAIT_MS = 500L
 
         const val PART_READ_IDLE_TIMEOUT_MS = 15_000L
         /** 通道暂时无可读字节时的等待间隔，避免自旋。 */
         const val READ_WAIT_MS = 100L
 
         /** 进度与分片快照的上报间隔。 */
-        const val HEARTBEAT_MS = 250L
+        const val HEARTBEAT_MS = 350L
 
         /** 下载期间重新读取多线程设置的间隔。 */
         const val SETTINGS_POLL_MS = 2_000L
@@ -693,8 +716,7 @@ internal class SegmentedDownloader(
         /** 续传状态文件最小落盘间隔。 */
         const val STATE_SAVE_INTERVAL_MS = 3_000L
         const val IO_BUFFER_SIZE = 128 * 1024
-        /** 与 AB 的 MAX_ALLOWED_THREAD_COUNT 一致，连接数上限 256。 */
-        const val MAX_PART_COUNT = 256
+        const val MAX_ACTIVE_TRANSFERS = 8
         val CONTENT_RANGE_REGEX = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""")
         val SEGMENT_REGEX = Regex("""(\d+)-(\d+):(\d+)""")
     }

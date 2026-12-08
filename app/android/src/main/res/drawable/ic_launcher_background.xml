@@ -2,28 +2,20 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="1536"
-    android:viewportHeight="1536">
-    <path android:pathData="M0,0h1536v1536h-1536z">
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path android:pathData="M0,0H512V512H0Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="768"
-                android:endY="1536"
-                android:startX="768"
-                android:startY="0"
-                android:type="linear">
-                <item
-                    android:color="#FFFFA256"
-                    android:offset="0" />
-                <item
-                    android:color="#FFFF933A"
-                    android:offset="0.2" />
-                <item
-                    android:color="#FFFF7A23"
-                    android:offset="0.4" />
-                <item
-                    android:color="#FFFF5800"
-                    android:offset="0.9" />
+                android:type="linear"
+                android:startX="85.33"
+                android:startY="85.33"
+                android:endX="426.67"
+                android:endY="426.67">
+                <item android:offset="0" android:color="#3067FA" />
+                <item android:offset="0.48" android:color="#783BF3" />
+                <item android:offset="0.66" android:color="#9138F0" />
+                <item android:offset="1" android:color="#FA438E" />
             </gradient>
         </aapt:attr>
     </path>

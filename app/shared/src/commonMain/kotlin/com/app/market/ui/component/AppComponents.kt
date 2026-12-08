@@ -46,6 +46,10 @@ import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.app.market.domain.repository.MarketSourceRepository
+import com.app.market.domain.repository.PackageRepository
+import org.koin.compose.koinInject
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -247,13 +251,23 @@ fun AppIcon(
             modifier = iconModifier,
         )
     } else if (url == SelfAppIconMarker) {
-        // AppMarket 自身的任务（自更新、自身历史记录）没有网络图标，用内置启动图标
-        Image(
-            painter = painterResource(Res.drawable.ic_launcher),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = iconModifier,
-        )
+        // 自更新任务和历史记录统一读取当前已安装版本的图标，而不是打包的旧图标。
+        val sources = koinInject<MarketSourceRepository>()
+        val packages = koinInject<PackageRepository>()
+        val installedIcon by produceState<String?>(null, sources, packages.selfPackageName) {
+            value = sources.installedIcon(packages.selfPackageName)
+        }
+        val localIcon = installedIcon
+        if (localIcon != null) {
+            AppAsyncImage(url = localIcon, contentDescription = contentDescription, modifier = iconModifier)
+        } else {
+            Image(
+                painter = painterResource(Res.drawable.ic_launcher),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = iconModifier,
+            )
+        }
     } else {
         AppAsyncImage(
             url = url,
