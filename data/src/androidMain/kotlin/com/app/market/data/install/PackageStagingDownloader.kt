@@ -14,9 +14,6 @@ import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import java.io.File
 
-/** 进度上报的最小时间间隔：节流后仍要保证任何大小的包都能实时看到进度。 */
-private const val PROGRESS_INTERVAL_MS = 350L
-
 /** 把请求的全部远端 artifact 断点续传到安装包保存路径，返回与 artifacts 对齐的成品文件（本地源为 null）。 */
 internal class PackageStagingDownloader(
     private val context: Context,
@@ -36,13 +33,9 @@ internal class PackageStagingDownloader(
         // 分母按 artifact 维护而非一次算死：增量降级为全量时对应项会从补丁大小切到整包大小
         val totals = LongArray(request.artifacts.size) { request.artifacts[it].transferSize }
         val transferred = LongArray(request.artifacts.size)
-        var lastProgressAt = 0L
-        // 每次拿到新的分片快照就记下来，随下一个进度节流帧一起发出
+        // 每次数据回调都立即发布当前分片快照和累计进度。
         var latestParts: List<DownloadPartState> = emptyList()
         suspend fun emitProgress() {
-            val now = System.currentTimeMillis()
-            if (now - lastProgressAt < PROGRESS_INTERVAL_MS) return
-            lastProgressAt = now
             val completed = transferred.sum()
             // 有 artifact 大小未定时先用已知项之和当分母，全部确定后自然修正
             val total = totals.sumOf { it.coerceAtLeast(0L) }.takeIf { it > 0L } ?: -1L
@@ -106,7 +99,7 @@ internal class PackageStagingDownloader(
             if (useSystemDownloader) systemDownloader.recordFinalized(request.id, index, file)
             file
         }
-        // 节流会丢掉满额那一帧：必须补发一次最终进度，否则界面停在 99%
+        // 下载结束时确认一次最终进度，覆盖复用已完成暂存文件的情况。
         val finalCompleted = transferred.sum()
         val finalTotal = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
         if (finalCompleted > 0L && finalCompleted == finalTotal) {

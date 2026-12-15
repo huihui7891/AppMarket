@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.download.taskKey
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
@@ -92,16 +95,16 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextButtonColors
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
 import com.app.market.ui.component.AppIcons
 
-// App-wide replacement for miuix Button/TextButton: same API surface, but labels render at
-// body2 (14.sp) instead of the stock 17.sp button style, shrinking down to 8.sp before
-// ellipsizing when the button is narrower than its text.
+// 紧凑操作按钮和下载进度需要在固定宽度内显示单行文案。
 private val AppButtonMinFontSize = 8.sp
 
 @Composable
@@ -119,7 +122,7 @@ fun AppButton(
     glassPreserveContainer: Boolean = false,
     glassCornerRadius: Dp = 100.dp,
     glassShowShadow: Boolean = true,
-    glassBackdrop: top.yukonga.miuix.kmp.blur.Backdrop? = null,
+    glassBackdrop: Backdrop? = null,
 ) {
     AppButton(
         onClick = onClick,
@@ -136,9 +139,27 @@ fun AppButton(
         glassShowShadow = glassShowShadow,
         glassBackdrop = glassBackdrop,
     ) {
-        AppButtonText(text)
+        if (minHeight < ButtonDefaults.MinHeight) {
+            AppButtonText(text)
+        } else {
+            Text(text = text, style = MiuixTheme.textStyles.button)
+        }
     }
 }
+
+@Composable
+private fun Modifier.buttonCapsule(
+    backdrop: Backdrop?,
+    cornerRadius: Dp,
+    showShadow: Boolean,
+): Modifier {
+    // 行内按钮只采样背景图，弹窗按钮可采样弹窗下的页面。
+    val source = backdrop
+        ?: (if (LocalDialogGlassScope.current) LocalPopupGlassBackdrop.current else null)
+        ?: LocalPageGlassBackdrop.current
+    return backgroundCapsuleMaterial(source, cornerRadius, showShadow)
+}
+
 @Composable
 fun AppButton(
     onClick: () -> Unit,
@@ -153,21 +174,13 @@ fun AppButton(
     glassPreserveContainer: Boolean = false,
     glassCornerRadius: Dp = 100.dp,
     glassShowShadow: Boolean = true,
-    glassBackdrop: top.yukonga.miuix.kmp.blur.Backdrop? = null,
+    glassBackdrop: Backdrop? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // 弹窗内的按钮由 GlassAwareDialog 提供的 LocalDialogGlassScope 自动接入玻璃胶囊，
-    // 不再依赖每个调用点手动传 glassCapsule；普通页面保持原有显式开关行为。
-    val inDialogGlass = LocalDialogGlassScope.current && isGlassMode()
-    val useGlass = (glassCapsule || inDialogGlass) && isGlassMode()
-    // Inline controls must not sample the page layer that is recording them.
-    // Dialog callers may explicitly supply the popup backdrop when appropriate.
-    val backdrop = glassBackdrop
-        ?: (if (inDialogGlass) LocalPopupGlassBackdrop.current else null)
-        ?: LocalPageGlassBackdrop.current
+    val useGlass = (glassCapsule || LocalDialogGlassScope.current) && isGlassMode()
     Button(
         onClick = onClick,
-        modifier = if (useGlass) modifier.backgroundCapsuleMaterial(backdrop, glassCornerRadius, glassShowShadow) else modifier,
+        modifier = if (useGlass) modifier.buttonCapsule(glassBackdrop, glassCornerRadius, glassShowShadow) else modifier,
         enabled = enabled,
         cornerRadius = cornerRadius,
         minWidth = minWidth,
@@ -194,33 +207,21 @@ fun AppTextButton(
     glassPreserveContainer: Boolean = false,
     glassCornerRadius: Dp = 100.dp,
     glassShowShadow: Boolean = true,
-    glassBackdrop: top.yukonga.miuix.kmp.blur.Backdrop? = null,
+    glassBackdrop: Backdrop? = null,
 ) {
-    val mappedColors = remember(colors) {
-        ButtonColors(
-            color = colors.color,
-            disabledColor = colors.disabledColor,
-            contentColor = colors.textColor,
-            disabledContentColor = colors.disabledTextColor,
-        )
-    }
-    AppButton(
+    val useGlass = (glassCapsule || LocalDialogGlassScope.current) && isGlassMode()
+    TextButton(
+        text = text,
         onClick = onClick,
-        modifier = modifier,
+        modifier = if (useGlass) modifier.buttonCapsule(glassBackdrop, glassCornerRadius, glassShowShadow) else modifier,
         enabled = enabled,
         cornerRadius = cornerRadius,
         minWidth = minWidth,
         minHeight = minHeight,
-        colors = mappedColors,
+        colors = if (useGlass && !glassPreserveContainer) colors.copy(color = Color.Transparent, disabledColor = Color.Transparent) else colors,
         insideMargin = insideMargin,
-        glassCapsule = glassCapsule,
-        glassPreserveContainer = glassPreserveContainer,
-        glassCornerRadius = glassCornerRadius,
-        glassShowShadow = glassShowShadow,
-        glassBackdrop = glassBackdrop,
-    ) {
-        AppButtonText(text, textStyle = textStyle)
-    }
+        textStyle = textStyle,
+    )
 }
 
 /** Standalone button label for custom [AppButton] content; color defaults to the button's content color. */
@@ -318,7 +319,7 @@ fun AppCompactButton(
     glassPreserveContainer: Boolean = false,
     glassCornerRadius: Dp = 100.dp,
     glassShowShadow: Boolean = true,
-    glassBackdrop: top.yukonga.miuix.kmp.blur.Backdrop? = null,
+    glassBackdrop: Backdrop? = null,
 ) {
     AppButton(
         text = text,
@@ -350,6 +351,18 @@ private fun appTintedButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
     color = tintedContainerColor(),
     contentColor = MiuixTheme.colorScheme.primary,
 )
+
+@Composable
+internal fun DownloadRemoveButton(contentDescription: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(ActionCancelTouchSize)) {
+        Icon(
+            imageVector = AppIcons.Close,
+            contentDescription = contentDescription,
+            tint = AppCancelGray,
+            modifier = Modifier.size(ActionCancelIconSize),
+        )
+    }
+}
 
 @Composable
 fun AppActionButton(
@@ -460,19 +473,9 @@ private fun AppActionButtonContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (showCancel) {
-                            IconButton(
-                                onClick = {
-                                    onCancelPreparing()
-                                    if (!preparingDownload) downloads.clear(packageName)
-                                },
-                                modifier = Modifier.size(ActionCancelTouchSize),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Close,
-                                    contentDescription = stringResource(Res.string.cancel_download_title),
-                                    tint = AppCancelGray,
-                                    modifier = Modifier.size(ActionCancelIconSize),
-                                )
+                            DownloadRemoveButton(stringResource(Res.string.cancel_download_title)) {
+                                onCancelPreparing()
+                                if (!preparingDownload) downloads.clear(visibleDownloadState.taskKey)
                             }
                         }
                     }
@@ -484,9 +487,7 @@ private fun AppActionButtonContent(
                             else -> stringResource(Res.string.downloading_short)
                         },
                         percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
-                        // 不再固定宽度：按钮尺寸与「更新」按钮一致，「80%」「100%」「安装中」都不会把按钮撑大
-                        fixedLabelWidth = null,
-                        fraction = if (installing) 1f else (percent ?: 0f).coerceIn(0f, 100f) / 100f,
+                        fraction = animatedDownloadProgress(visibleDownloadState),
                         onClick = {
                             if (installing) {
                                 // 安装中无操作：进度条不可点击
@@ -597,14 +598,13 @@ private fun AppActionButtonContent(
  * Download button whose solid-primary fill grows left -> right with [fraction] over a translucent
  * base. The percentage label is rendered twice — once in the base-contrast color, once in the
  * fill-contrast color clipped to the filled region — so the text auto-splits between black/white
- * at the moving fill boundary. The fast-changing [fraction] is read only inside draw blocks.
+ * at the moving fill boundary. Both labels and the wave follow the same animated [fraction].
  */
 @Composable
 private fun DownloadProgressButton(
     label: String,
-    fraction: Float,
+    fraction: State<Float>,
     percentMode: Boolean = false,
-    fixedLabelWidth: Dp? = null,
     progressColor: Color = MiuixTheme.colorScheme.primary,
     showCapsuleShadow: Boolean = true,
     modifier: Modifier = Modifier,
@@ -618,14 +618,12 @@ private fun DownloadProgressButton(
     val fillColor = if (glassMode) glassAccentFill() else progressColor
     val baseTextColor = contrastColor(base.compositeOver(MiuixTheme.colorScheme.surface), progressColor)
     val fillTextColor = contrastColor(if (glassMode) MiuixTheme.colorScheme.primary else progressColor)
-    val targetFraction = fraction.coerceIn(0f, 1f)
-    // 过渡动画：条与数字共用同一动画值，平滑且永远同步
-    val animatedFraction = animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 300),
-        label = "downloadFill",
-    )
-    val shownFraction = animatedFraction.value
+    // 波浪和文字裁剪逐帧绘制，百分比只在整数变化时更新，使用等宽数字避免左右晃动。
+    val percent by remember(fraction) {
+        derivedStateOf { (fraction.value * 100f).toInt().coerceIn(0, 100) }
+    }
+    val displayLabel = if (percentMode) "$percent%" else label
+    val labelStyle = if (percentMode) MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum") else null
     Box(
         modifier = modifier
             // 宽度统一写死：「下载中」「继续」「25%」同框，状态切换不跳；
@@ -645,26 +643,17 @@ private fun DownloadProgressButton(
         contentAlignment = Alignment.Center,
     ) {
         DownloadWaveFill(
-            progress = shownFraction,
+            progress = fraction,
             color = fillColor,
             modifier = Modifier.matchParentSize(),
         )
-        // 数字与条共用同一个动画值渲染，快下载时百分比与进度条永远同步
-        val displayLabel = if (percentMode) {
-            // 显示取整、进度条跟小数走：数字 45% 时条在 45.7% 位置
-            "${(shownFraction * 100f).toInt().coerceIn(0, 100)}%"
-        } else {
-            label
-        }
         // Base label — visible over the translucent (unfilled) area. Size-defining child.
         AppButtonText(
             text = displayLabel,
             color = baseTextColor,
-            // 固定宽度时文字居中，避免百分比数字向左偏移
-            textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
-            // 百分比逐帧变化：固定字号，避免 autoSize 反复缩放造成抖动
+            textStyle = labelStyle,
+            textAlign = TextAlign.Center,
             autoSize = !percentMode,
-            // 宽度已经由按钮外框固定，文字不再限宽，宁可溢出也不省略成「96…」
             overflow = if (percentMode) TextOverflow.Visible else TextOverflow.Ellipsis,
             modifier = Modifier.padding(insideMargin),
         )
@@ -674,7 +663,7 @@ private fun DownloadProgressButton(
             modifier = Modifier
                 .matchParentSize()
                 .drawWithContent {
-                    clipRect(right = size.width * shownFraction) {
+                    clipRect(right = size.width * fraction.value) {
                         this@drawWithContent.drawContent()
                     }
                 },
@@ -683,15 +672,15 @@ private fun DownloadProgressButton(
             AppButtonText(
                 text = displayLabel,
                 color = fillTextColor,
-                textAlign = if (fixedLabelWidth != null) TextAlign.Center else TextAlign.Start,
+                textStyle = labelStyle,
+                textAlign = TextAlign.Center,
                 autoSize = !percentMode,
                 overflow = if (percentMode) TextOverflow.Visible else TextOverflow.Ellipsis,
                 modifier = Modifier.padding(insideMargin),
             )
-}
+        }
     }
 }
-private val ProgressLabelFixedWidth = 64.dp
 
 /** 进度按钮固定宽度：放得下「100%」，且不会随数字变化抖动。 */
 internal val ProgressButtonWidth = 68.dp

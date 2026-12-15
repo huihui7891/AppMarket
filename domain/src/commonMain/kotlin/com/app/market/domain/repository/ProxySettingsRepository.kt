@@ -44,6 +44,11 @@ enum class ProxyBackend {
 interface ProxySettingsRepository {
     val backend: StateFlow<ProxyBackend>
     suspend fun setBackend(value: ProxyBackend)
+    /** GitHub 全局镜像，应用内的公开请求在发送时使用当前前缀。 */
+    val githubMirrorEnabled: StateFlow<Boolean>
+    suspend fun setGithubMirrorEnabled(value: Boolean)
+    val githubMirror: StateFlow<String>
+    suspend fun setGithubMirror(value: String)
     val enabled: StateFlow<Boolean>
 
     /** 代理类型：http / socks。 */

@@ -26,9 +26,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,16 +35,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.border
 import com.app.market.ui.component.AppCompactButton
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.window.Dialog
@@ -78,6 +74,18 @@ import androidx.compose.ui.layout.boundsInWindow
 import com.app.market.ui.component.AppGlassDropdownMenu
 import com.app.market.ui.component.AppIconDropdownMenu
 import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.imageBackgroundCapsuleVisuals
+import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.component.ModuleReadmeText
+import com.app.market.ui.component.ReadmeBlock
+import com.app.market.ui.component.parseReadmeBlocks
+import com.app.market.ui.component.liquid.rememberCombinedBackdrop
+import com.app.market.ui.theme.isGlassMode
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.glassAccentFill
 import com.app.market.ui.theme.glassNeutralSolid
@@ -85,6 +93,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -184,20 +193,16 @@ import com.app.market.resources.update
 import com.app.market.resources.video_play
 import com.app.market.resources.view_more
 import com.app.market.resources.view_offer
-import com.app.market.ui.widget.DropdownWithStartMarginProvider
 import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.ProgressButtonWidth
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.ErrorDetails
-import com.app.market.ui.component.LocalPopupGlassBackdrop
-import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppVideoViewer
 import com.app.market.ui.component.backgroundAwareSectionTitleColor
-import com.app.market.ui.component.backgroundAwareTextFieldColors
-import com.app.market.ui.component.textFieldCapsuleMaterial
+import com.app.market.ui.component.AppSearchField
 import com.app.market.ui.component.CollapsibleMarketScaffold
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
@@ -227,8 +232,6 @@ import org.koin.compose.viewmodel.koinViewModel
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
 import com.app.market.ui.component.HistorySheetDialog
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CheckboxDefaults
@@ -236,25 +239,18 @@ import androidx.compose.ui.state.ToggleableState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -300,14 +296,11 @@ fun AppDetailScreen(
     val current = state.detail
     val currentActionKind = state.actionKind
     val currentPackageName = current?.app?.packageName
-    // 进度每变 1% 就是新值：只传 State，顶层仅订阅离散布尔，读取下沉到按钮与菜单
+    // 下载进度由按钮读取，避免每次变化都重组整个详情页。
     val currentDownloadState = remember(currentPackageName) {
         derivedStateOf { currentPackageName?.let { downloadStates.value[it] } }
     }
     val canRedownload = current != null && currentActionKind == AppActionKind.OPEN
-    val canCancelDownload by remember(currentDownloadState) {
-        derivedStateOf { currentDownloadState.value?.isComplete == false }
-    }
     val actionKind = currentActionKind ?: current?.app?.actionKind()
     val actionText = when (actionKind) {
         AppActionKind.INSTALL -> installText
@@ -398,13 +391,37 @@ fun AppDetailScreen(
         translation.error.isNotBlank() -> "翻译失败"
         else -> "翻译"
     }
+    // 顶栏只采样壁纸和滚动正文，避免把按钮自身录入采样层。
+    val glassToolbar = isGlassMode()
+    val wallpaper = LocalPageGlassBackdrop.current
+    val detailPage = if (wallpaper != null) rememberLayerBackdrop(backgroundColor = Color.Transparent) else null
+    val toolbarBackdrop = if (wallpaper != null && detailPage != null) {
+        rememberCombinedBackdrop(wallpaper, detailPage)
+    } else wallpaper
+    val buttonSize = GlassTopAppBarDefaults.ButtonSize
+    val toolbarButton: @Composable () -> Modifier = {
+        if (glassToolbar) {
+            Modifier.size(buttonSize).backgroundCapsuleMaterial(
+                backdrop = toolbarBackdrop,
+                cornerRadius = buttonSize / 2,
+                showShadow = false,
+            )
+        } else Modifier
+    }
     val translationButton: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .padding(start = 8.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .then(
+                    if (glassToolbar) {
+                        Modifier.height(buttonSize).widthIn(min = buttonSize)
+                            .backgroundCapsuleMaterial(toolbarBackdrop, buttonSize / 2, showShadow = false)
+                            .clip(CircleShape)
+                    } else Modifier.clip(RoundedCornerShape(10.dp)),
+                )
                 .clickable { toggleTranslation() }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = if (glassToolbar) 8.dp else 4.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
@@ -505,6 +522,7 @@ fun AppDetailScreen(
             CollapsibleMarketScaffold(
                 title = collapsedTitle,
                 onBack = onBack,
+                navigationIconModifier = toolbarButton(),
                 alwaysShowActions = true,
                 actions = {
                     if (current != null) {
@@ -514,10 +532,14 @@ fun AppDetailScreen(
                         val target = current.app.openLink.ifBlank { current.homepageUrl }
                         if (target.isNotBlank()) {
                             val openFailedText = stringResource(Res.string.open_link_failed)
-                            IconButton(onClick = {
-                                runCatching { uriHandler.openUri(target) }
-                                    .onFailure { uiPlatform.showToast(openFailedText) }
-                            }) {
+                            if (glassToolbar) Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                modifier = toolbarButton(),
+                                onClick = {
+                                    runCatching { uriHandler.openUri(target) }
+                                        .onFailure { uiPlatform.showToast(openFailedText) }
+                                },
+                            ) {
                                 Icon(
                                     imageVector = AppIcons.Link,
                                     contentDescription = "打开来源链接",
@@ -528,7 +550,16 @@ fun AppDetailScreen(
                     }
                 },
                 expandedContent = {
-                    if (current != null && actionKind != null && current.app.source !in AppSource.RepositorySources) {
+                    if (current != null && current.app.source in AppSource.RepositorySources) {
+                        Text(
+                            text = collapsedTitle,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            style = MiuixTheme.textStyles.title1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (current != null && actionKind != null) {
                         // 非仓库来源详情页统一显示「查看历史版本」入口，不再等豌豆荚异步探测：
                         // 探测只决定数据源（命中走豌豆荚，否则回退 Exodus 按包名查），探测中/失败都不隐藏入口。
                         val wdjAvailability by viewModel.wandoujiaHistory.collectAsStateWithLifecycle()
@@ -541,11 +572,9 @@ fun AppDetailScreen(
                                 downloadStateProvider = currentDownloadState,
                                 canOpenOtherAppStore = canOpenOtherAppStore,
                                 canRedownload = canRedownload,
-                                canCancelDownload = canCancelDownload,
                                 onShare = shareApp,
                                 onOpenOtherAppStore = { openInOtherAppStore(current.app.packageName) },
                                 onRedownload = { viewModel.redownload(current.app) },
-                                onClearDownload = { viewModel.clearDownload(current.app.packageName) },
                                 onAction = {
                                     when (actionKind) {
                                         AppActionKind.OPEN -> viewModel.openApp(current.app)
@@ -636,7 +665,7 @@ fun AppDetailScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(com.app.market.ui.component.backgroundAwareContainerColor())
-                        .then(backdropModifier),
+                        .then(if (detailPage != null) Modifier.layerBackdrop(detailPage) else backdropModifier),
                     label = "detail",
                 ) { target ->
                     when (target) {
@@ -739,6 +768,22 @@ internal val LocalTranslatedLatest = compositionLocalOf<String?> { null }
 internal val LocalTranslatedLogs = compositionLocalOf<Map<String, String>> { emptyMap() }
 
 @Composable
+private fun rememberDetailBlocks(
+    content: String,
+    markdown: Boolean,
+    linkBaseUrl: String = "",
+): State<List<ReadmeBlock>> {
+    val blocks = remember(content, markdown, linkBaseUrl) { mutableStateOf(emptyList<ReadmeBlock>()) }
+    LaunchedEffect(blocks) {
+        if (content.isBlank()) return@LaunchedEffect
+        blocks.value = withContext(Dispatchers.Default) {
+            parseReadmeBlocks(if (markdown) markdownToHtml(content) else content, linkBaseUrl)
+        }
+    }
+    return blocks
+}
+
+@Composable
 private fun AppDetailContent(
     lspTab: Int,
     onSelectLspTab: (Int) -> Unit,
@@ -820,6 +865,29 @@ private fun AppDetailContent(
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
     var historyExpanded by rememberSaveable(current.app.openLink, current.app.packageName) { mutableStateOf(false) }
     val releaseHistory by viewModel.moduleReleases.collectAsStateWithLifecycle()
+    val isRepositorySource = current.app.source in AppSource.RepositorySources
+    // 在页签外准备两份正文，切换页签只读取已解析的块。译文、原文或链接根地址改变才重新解析。
+    val readmeBlocks = if (isRepositorySource) {
+        val html = LocalTranslatedReadmeHtml.current
+        val markdown = LocalTranslatedReadme.current
+        val content = html ?: markdown ?: current.introductionHtml
+        if (content.isBlank()) null else rememberDetailBlocks(
+            content = content,
+            markdown = html == null && markdown != null,
+            linkBaseUrl = remember(current.app.openLink) { readmeRawBaseUrl(current.app.openLink) },
+        )
+    } else null
+    val latestBlocks = if (isRepositorySource) {
+        rememberDetailBlocks(LocalTranslatedLatest.current ?: current.changeLog, markdown = true)
+    } else null
+    // 长 README 按小段交给外层 LazyColumn，避免每次切回都测量整篇正文并加载所有图片。
+    val readmeSections = if (current.app.source == AppSource.GITHUB && current.introductionHtml.isNotBlank() &&
+        current.screenshots.isEmpty() && current.videos.isEmpty() && readmeBlocks != null
+    ) {
+        val blocks = readmeBlocks.value
+        remember(blocks) { blocks.chunked(6) }
+    } else emptyList()
+    val splitReadme = lspTab == 0 && readmeDocUrl == null && readmeSections.size > 1
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -827,15 +895,46 @@ private fun AppDetailContent(
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (splitReadme) 0.dp else 20.dp),
     ) {
-        // LSPosed 模块没有真实评分
-        // LSPosed 模块没有真实评分/下载量（仓库接口不提供），把这一行整体省掉，
-        // 大小改到下面「应用信息」最底部显示
-        val isRepositorySource = current.app.source in AppSource.RepositorySources
         if (isRepositorySource) {
-            item(key = "lspHeader") {
-                if (current.app.source == AppSource.GITHUB) {
+            item(key = "lspTabs") {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = if (splitReadme) 20.dp else 0.dp)) {
+                    val tabs = if (current.app.source == AppSource.GITHUB) {
+                        listOf("README", "Releases")
+                    } else {
+                        listOf("自述文件", "版本", "信息")
+                    }
+                    val pageBackdrop = LocalPageGlassBackdrop.current
+                    if (pageBackdrop != null) {
+                        val visuals = imageBackgroundCapsuleVisuals()
+                        GlassSegmentedTabRow(
+                            tabs = tabs,
+                            selectedIndex = lspTab,
+                            onSelect = onSelectLspTab,
+                            backdrop = pageBackdrop,
+                            style = visuals.style,
+                            material = visuals.material,
+                            trackColor = Color.Transparent,
+                            surfaceAlpha = 1f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        val surface = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+                        Spacer(Modifier.matchParentSize().layerBackdrop(surface))
+                        GlassSegmentedTabRow(
+                            tabs = tabs,
+                            selectedIndex = lspTab,
+                            onSelect = onSelectLspTab,
+                            backdrop = surface,
+                            surfaceAlpha = 0f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            if (current.app.source == AppSource.GITHUB) {
+                item(key = "githubHeader") {
                     val ghDownloadState = remember(current.app.packageName) {
                         derivedStateOf { downloadStates.value[current.app.packageName] }
                     }
@@ -855,20 +954,7 @@ private fun AppDetailContent(
                         onInstallDownloaded = viewModel::installDownloaded,
                         onCancel = viewModel::cancelDownload,
                     )
-                } else {
-                    LsposedModuleHeader(current)
                 }
-            }
-            item(key = "lspTabs") {
-                LsposedModuleTabRow(
-                    selected = lspTab,
-                    titles = if (current.app.source == AppSource.GITHUB) {
-                        listOf("README", "Releases")
-                    } else {
-                        listOf("自述文件", "版本", "信息")
-                    },
-                    onSelect = onSelectLspTab,
-                )
             }
         }
         if (!isRepositorySource) {
@@ -914,7 +1000,30 @@ private fun AppDetailContent(
                     onOpenLink = onOpenReadmeLink,
                 )
             }
-        } else if (showReadmeTab && (current.videos.isNotEmpty() || current.screenshots.isNotEmpty() || introduction.isNotBlank())) {
+        } else if (splitReadme) {
+            itemsIndexed(readmeSections, key = { index, _ -> "readme:$index" }) { index, section ->
+                val first = index == 0
+                val last = index == readmeSections.lastIndex
+                CardSegmentContainer(
+                    isFirst = first,
+                    isLast = last,
+                    modifier = Modifier.padding(top = if (first) 20.dp else 0.dp, bottom = if (last) 20.dp else 0.dp),
+                ) {
+                    ModuleReadmeText(
+                        blocks = section,
+                        modifier = Modifier.padding(
+                            start = 16.dp, end = 16.dp,
+                            top = if (first) 16.dp else 4.dp,
+                            bottom = if (last) 16.dp else 4.dp,
+                        ),
+                        onOpenLink = onOpenReadmeLink,
+                    )
+                }
+            }
+        } else if (
+            showReadmeTab && (current.videos.isNotEmpty() || current.screenshots.isNotEmpty() ||
+                introduction.isNotBlank() || (isRepositorySource && current.introductionHtml.isNotBlank()))
+        ) {
             item(key = "preview") {
                 PreviewAndIntroductionSection(
                     current = current,
@@ -928,7 +1037,7 @@ private fun AppDetailContent(
                     playingVideoUrl = playingVideoUrl,
                     onVideoCardPositioned = onVideoCardPositioned,
                     introduction = introduction,
-                    introductionHtml = current.introductionHtml,
+                    readmeBlocks = readmeBlocks?.value,
                     onOpenReadmeLink = onOpenReadmeLink,
                     onSaveImage = saveImage,
                 )
@@ -1030,6 +1139,7 @@ private fun AppDetailContent(
                 }
                 LsposedModuleVersions(
                     current = current,
+                    changeLogBlocks = latestBlocks?.value.orEmpty(),
                     viewModel = viewModel,
                     showBadges = current.app.source == AppSource.GITHUB,
                     actionText = moduleActionText,
@@ -1286,7 +1396,7 @@ private fun PreviewAndIntroductionSection(
     playingVideoUrl: String?,
     onVideoCardPositioned: (String, Rect?) -> Unit,
     introduction: String,
-    introductionHtml: String = "",
+    readmeBlocks: List<ReadmeBlock>?,
     onOpenReadmeLink: (String) -> Unit = {},
     onSaveImage: (String, String) -> Unit,
 ) {
@@ -1351,7 +1461,7 @@ private fun PreviewAndIntroductionSection(
             }
         }
 
-        if (introduction.isNotBlank()) {
+        if (introduction.isNotBlank() || (showFullIntroduction && readmeBlocks != null)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (current.app.source != com.app.market.domain.model.market.AppSource.GITHUB) {
                     SmallTitle(
@@ -1367,8 +1477,6 @@ private fun PreviewAndIntroductionSection(
                 if (showFullIntroduction) {
                     // LSPosed 模块：README 本来就是 Markdown（仓库给的是渲染好的 HTML），
                     // 按标题/列表/代码块的结构渲染，而不是拍平成一大段纯文本。
-                    val translatedReadmeHtml = LocalTranslatedReadmeHtml.current
-                    val translatedReadme = LocalTranslatedReadme.current
                     // README 正文和 Releases 一样叠在液态玻璃卡片上（背景模式下由 BackgroundAwareCard 提供材质）
                     Card(
                         modifier = Modifier
@@ -1377,28 +1485,8 @@ private fun PreviewAndIntroductionSection(
                         cornerRadius = 16.dp,
                         insideMargin = PaddingValues(16.dp),
                     ) {
-                        if (translatedReadmeHtml != null) {
-                            // 原地翻译的 README：HTML 原样渲染，图片/蓝色链接/排版都在
-                            com.app.market.ui.component.ModuleReadmeText(
-                                html = translatedReadmeHtml,
-                                modifier = Modifier.fillMaxWidth(),
-                                onOpenLink = onOpenReadmeLink,
-                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                            )
-                        } else if (translatedReadme != null) {
-                            com.app.market.ui.component.ModuleReadmeText(
-                                html = markdownToHtml(translatedReadme),
-                                modifier = Modifier.fillMaxWidth(),
-                                onOpenLink = onOpenReadmeLink,
-                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                            )
-                        } else if (introductionHtml.isNotBlank()) {
-                            com.app.market.ui.component.ModuleReadmeText(
-                                html = introductionHtml,
-                                modifier = Modifier.fillMaxWidth(),
-                                onOpenLink = onOpenReadmeLink,
-                                linkBaseUrl = readmeRawBaseUrl(current.app.openLink),
-                            )
+                        if (readmeBlocks != null) {
+                            ModuleReadmeText(blocks = readmeBlocks, onOpenLink = onOpenReadmeLink)
                         } else {
                             Text(
                                 text = introduction,
@@ -1566,7 +1654,6 @@ private fun AppDetailHeading(
     downloadStateProvider: State<DownloadState?>,
     canOpenOtherAppStore: Boolean,
     canRedownload: Boolean,
-    canCancelDownload: Boolean,
     onShare: () -> Unit,
     onOpenOtherAppStore: () -> Unit,
     onAction: () -> Unit,
@@ -1574,7 +1661,6 @@ private fun AppDetailHeading(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
     onRedownload: () -> Unit,
-    onClearDownload: () -> Unit,
     onSaveImage: (String, String) -> Unit,
     canPickVersion: Boolean = false,
     onPickVersion: () -> Unit = {},
@@ -1643,12 +1729,10 @@ private fun AppDetailHeading(
                 DetailMoreMenu(
                     canOpenOtherAppStore = canOpenOtherAppStore,
                     canRedownload = canRedownload,
-                    canCancelDownload = canCancelDownload,
                     canPickVersion = canPickVersion,
                     onShare = onShare,
                     onOpenOtherAppStore = onOpenOtherAppStore,
                     onRedownload = onRedownload,
-                    onClearDownload = onClearDownload,
                     onPickVersion = onPickVersion,
                 )
             }
@@ -1656,61 +1740,34 @@ private fun AppDetailHeading(
     }
 }
 
-/** 顶栏与展开头部共用的 ⋮ 菜单按钮，弹窗锚定在按钮处。 */
+/** 下载操作旁的三点菜单，使用与下载管理相同的玻璃变换锚点。 */
 @Composable
 private fun DetailMoreMenu(
     canOpenOtherAppStore: Boolean,
     canRedownload: Boolean,
-    canCancelDownload: Boolean,
     canPickVersion: Boolean = false,
     onShare: () -> Unit,
     onOpenOtherAppStore: () -> Unit,
     onRedownload: () -> Unit,
-    onClearDownload: () -> Unit,
     onPickVersion: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-    val menuAnchor = rememberGlassPopupAnchor()
-    val menuIcon: @Composable () -> Unit = {
-        Icon(
-            imageVector = AppIcons.More,
-            contentDescription = stringResource(Res.string.more_options),
-            tint = MiuixTheme.colorScheme.onSecondaryVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-    Box(modifier) {
-        IconButton(
-            onClick = { showMenu = true },
-            modifier = Modifier
-                .glassPopupAnchor(menuAnchor, cornerRadius = 16.dp, floating = true),
-            backgroundColor = Color.Transparent,
-            cornerRadius = 100.dp,
-            minHeight = 32.dp,
-            minWidth = 32.dp,
-        ) {
-            Box(Modifier.glassPopupAnchorContent(menuAnchor)) { menuIcon() }
-        }
-        AppIconDropdownMenu(
-            show = showMenu,
-            onDismissRequest = { showMenu = false },
-            anchor = menuAnchor,
-            anchorContent = menuIcon,
-            items = buildList {
-                add(stringResource(Res.string.share) to onShare)
-                if (canOpenOtherAppStore) {
-                    add(stringResource(Res.string.open_in_other_app_store) to onOpenOtherAppStore)
-                }
-                if (canRedownload) {
-                    add(stringResource(Res.string.reinstall) to onRedownload)
-                }
-                if (canPickVersion) {
-                    add(stringResource(Res.string.manual_pick_version) to onPickVersion)
-                }
-            },
-        )
-    }
+    AppIconDropdownMenu(
+        modifier = modifier,
+        inline = true,
+        items = buildList {
+            add(stringResource(Res.string.share) to onShare)
+            if (canOpenOtherAppStore) {
+                add(stringResource(Res.string.open_in_other_app_store) to onOpenOtherAppStore)
+            }
+            if (canRedownload) {
+                add(stringResource(Res.string.reinstall) to onRedownload)
+            }
+            if (canPickVersion) {
+                add(stringResource(Res.string.manual_pick_version) to onPickVersion)
+            }
+        },
+    )
 }
 
 // 历史版本按钮与弹窗统一：复用 AppButton 的共享玻璃胶囊材质。
@@ -1746,10 +1803,6 @@ private fun PickVersionDialog(
     // 版本名映射：用于下游下载/另存显示
     fun versionNameOf(code: Long): String =
         versions.firstOrNull { it.versionCode == code }?.versionName ?: code.toString()
-    // 列表高度上限：给标题/搜索框/底部批量按钮留足空间，避免列表把底部按钮挤出可视区。
-    val listMaxHeight = with(LocalDensity.current) {
-        (LocalWindowInfo.current.containerSize.height.toDp() - 280.dp).coerceAtLeast(240.dp)
-    }
     HistorySheetDialog(
         show = show,
         title = stringResource(Res.string.manual_pick_version),
@@ -1759,15 +1812,26 @@ private fun PickVersionDialog(
         },
     ) {
         val glass = LocalAppBackgroundImage.current != null
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextField(
-                value = filter,
-                onValueChange = { value -> filter = value.trim() },
+        Column(
+            modifier = Modifier.navigationBarsPadding().padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            var filterExpanded by remember(show) { mutableStateOf(false) }
+            val focusManager = LocalFocusManager.current
+            AppSearchField(
+                query = filter,
+                onQueryChange = { filter = it.trim() },
+                onSearch = {
+                    filterExpanded = false
+                    focusManager.clearFocus()
+                },
+                expanded = filterExpanded,
+                onExpandedChange = { filterExpanded = it },
                 label = stringResource(Res.string.manual_update_version_code),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
-                colors = backgroundAwareTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+                // 普通面板本身就是 surfaceContainerHigh，沿用原有的对比底色。
+                plainBackgroundColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                    .compositeOver(MiuixTheme.colorScheme.surfaceContainerHigh),
             )
             when {
                 loading -> Row(
@@ -1799,7 +1863,7 @@ private fun PickVersionDialog(
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
                 else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = listMaxHeight),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     itemsIndexed(filtered) { _, entry ->
@@ -1828,9 +1892,8 @@ private fun PickVersionDialog(
                             }
                             Spacer(Modifier.width(8.dp))
                             // 默认多选：版本行右侧勾选圆（未选中空玻璃、选中玻璃+半透明蓝+对勾），紧贴右侧，整个圆可点。
-                            val checkGlass = LocalAppBackgroundImage.current != null
                             val checkColors = if (isChecked) {
-                                if (checkGlass) {
+                                if (glass) {
                                     ButtonDefaults.buttonColors(
                                         color = glassAccentFill(),
                                         contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
@@ -1839,7 +1902,7 @@ private fun PickVersionDialog(
                                     ButtonDefaults.buttonColorsPrimary()
                                 }
                             } else {
-                                ButtonDefaults.buttonColors(color = Color.Transparent)
+                                ButtonDefaults.buttonColors(color = if (glass) Color.Transparent else glassNeutralSolid())
                             }
                             AppButton(
                                 onClick = {
@@ -1855,11 +1918,10 @@ private fun PickVersionDialog(
                                 cornerRadius = 100.dp,
                                 insideMargin = PaddingValues(0.dp),
                                 colors = checkColors,
-                                glassCapsule = checkGlass,
+                                glassCapsule = glass,
                                 glassPreserveContainer = true,
                                 glassCornerRadius = 13.dp,
                                 glassShowShadow = false,
-                                glassBackdrop = LocalPageGlassBackdrop.current,
                             ) {
                                 if (isChecked) {
                                     com.app.market.ui.component.AppButtonText(
@@ -1884,11 +1946,11 @@ private fun PickVersionDialog(
                     cornerRadius = 100.dp,
                     minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                    colors = if (glass) ButtonDefaults.buttonColors(
-                        color = glassNeutralSolid(),
-                        contentColor = ButtonDefaults.buttonColors().contentColor,
-                    ) else ButtonDefaults.buttonColors(),
-                    glassCapsule = true,
+                    colors = ButtonDefaults.buttonColors(
+                        color = if (glass) glassNeutralSolid() else glassNeutralSolid().copy(alpha = 1f),
+                        contentColor = MiuixTheme.colorScheme.onSurface,
+                    ),
+                    glassCapsule = glass,
                     glassPreserveContainer = true,
                     glassCornerRadius = 50.dp,
                     glassShowShadow = false,
@@ -1908,7 +1970,7 @@ private fun PickVersionDialog(
                         color = glassAccentFill(),
                         contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
                     ) else ButtonDefaults.buttonColorsPrimary(),
-                    glassCapsule = true,
+                    glassCapsule = glass,
                     glassPreserveContainer = true,
                     glassCornerRadius = 50.dp,
                     glassShowShadow = false,
@@ -2353,64 +2415,6 @@ private fun LsposedChip(text: String, highlight: Boolean) {
     )
 }
 
-/** 自述文件 / 版本 / 信息 三段页签。 */
-@Composable
-private fun LsposedModuleTabRow(
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    titles: List<String> = listOf("自述文件", "版本", "信息"),
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // 背景模式与榜单子标签一致：液态胶囊材质，选中项加粗、主色文字
-        val backgroundMode = LocalAppBackgroundImage.current != null
-        titles.forEachIndexed { index, title ->
-            val isSelected = index == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (backgroundMode) {
-                            Modifier.backgroundCapsuleMaterial()
-                        } else {
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSelected) {
-                                        MiuixTheme.colorScheme.secondaryVariant
-                                    } else {
-                                        MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                                    },
-                                )
-                        },
-                    )
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = when {
-                        backgroundMode && isSelected -> MiuixTheme.colorScheme.primary
-                        isSelected -> MiuixTheme.colorScheme.onSurface
-                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
-        }
-    }
-}
-
-
-
-
-
 private fun String.isMarkdownDoc(): Boolean {
     val clean = substringBefore('#').lowercase()
     return clean.endsWith(".md") || clean.endsWith(".markdown")
@@ -2431,6 +2435,11 @@ internal fun markdownToHtml(markdown: String): String {
         val image = refs[m.groupValues[2].ifBlank { m.groupValues[1] }.lowercase()]
         val target = refs[m.groupValues[3].ifBlank { m.groupValues[1] }.lowercase()]
         if (image != null && target != null) "<a href=\"$target\"><img src=\"$image\" alt=\"${m.groupValues[1]}\"></a>" else m.value
+    }
+    source = Regex("!\\[([^]\\n]*)]\\[([^]\\n]*)]").replace(source) { match ->
+        val alt = match.groupValues[1]
+        val image = refs[match.groupValues[2].ifBlank { alt }.trim().lowercase()]
+        if (image != null) "<img src=\"$image\" alt=\"${escapeHtmlText(alt).replace("\"", "&quot;")}\">" else match.value
     }
     source = Regex("(?<!!)\\[([^]\\n]+)]\\[([^]\\n]*)]").replace(source) { m ->
         val target = refs[m.groupValues[2].ifBlank { m.groupValues[1] }.lowercase()]
@@ -2501,6 +2510,12 @@ internal fun markdownToHtml(markdown: String): String {
             trimmed.all { it == '-' || it == '*' || it == '_' } && trimmed.length >= 3 -> {
                 if (inList) { out.append("</ul>"); inList = false }
                 out.append("<hr/>")
+            }
+
+            Regex("""(?i)</?(?:p|div|center|h[1-6])(?:\s[^>]*)?>""").matches(trimmed) -> {
+                if (inList) { out.append("</ul>"); inList = false }
+                // 单独占一行的 HTML 容器保留到闭合处，让内部图片继承对齐方式。
+                out.append(trimmed)
             }
 
             else -> {
@@ -2709,6 +2724,7 @@ private fun isPrereleaseTag(tag: String): Boolean {
 @Composable
 private fun LsposedModuleVersions(
     current: AppDetail,
+    changeLogBlocks: List<ReadmeBlock>,
     viewModel: AppDetailViewModel,
     showBadges: Boolean = false,
     actionText: String,
@@ -2764,9 +2780,7 @@ private fun LsposedModuleVersions(
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            val translatedLatest = LocalTranslatedLatest.current
-            val changeLogText = translatedLatest ?: current.changeLog
-            if (changeLogText.isNotBlank()) {
+            if (changeLogBlocks.isNotEmpty()) {
                 Text(
                     text = "What's Changed",
                     style = MiuixTheme.textStyles.title3,
@@ -2774,10 +2788,7 @@ private fun LsposedModuleVersions(
                     color = MiuixTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                com.app.market.ui.component.ModuleReadmeText(
-                    html = markdownToHtml(changeLogText),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ModuleReadmeText(blocks = changeLogBlocks)
             }
             Box(
                 Modifier
@@ -2935,10 +2946,8 @@ private fun ReleaseHistoryCard(
                         val releaseLog = LocalTranslatedLogs.current[release.tagName.ifBlank { release.name }]
                             ?: release.changeLog
                         if (releaseLog.isNotBlank()) {
-                            com.app.market.ui.component.ModuleReadmeText(
-                                html = remember(releaseLog) { markdownToHtml(releaseLog) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            val blocks by rememberDetailBlocks(releaseLog, markdown = true)
+                            ModuleReadmeText(blocks = blocks)
                         }
                         if (release.assets.isNotEmpty()) {
                             // 与最新版卡片同款分割线：正文与附件行之间隔开
@@ -2999,6 +3008,7 @@ private fun LsposedModuleInfo(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        LsposedModuleHeader(detail)
         if (detail.homepageUrl.isNotBlank()) {
             Card(
                 modifier = Modifier
@@ -3115,12 +3125,8 @@ private fun LsposedReadmeDoc(
             )
         } else {
             // .md 原文转成 HTML 再交给 README 渲染器（和 GitHub 网页一样的排版）
-            val html = remember(loaded) { markdownToHtml(loaded) }
-            com.app.market.ui.component.ModuleReadmeText(
-                html = html,
-                onOpenLink = onOpenLink,
-                linkBaseUrl = url.substringBeforeLast('/') + "/",
-            )
+            val blocks by rememberDetailBlocks(loaded, markdown = true, linkBaseUrl = url.substringBeforeLast('/') + "/")
+            ModuleReadmeText(blocks = blocks, onOpenLink = onOpenLink)
         }
     }
 }

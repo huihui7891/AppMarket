@@ -41,6 +41,11 @@ object ProxyPreferenceKeys {
     /** Clash 订阅地址（用于拉取节点列表）。 */
     val SubscriptionUrl = StringPreferenceKey(NS, "subscription_url")
 
+    /** GitHub 公开请求的镜像开关和地址前缀。 */
+    val GithubMirrorEnabled = BooleanPreferenceKey(NS, "github_mirror_enabled")
+    val GithubMirror = StringPreferenceKey(NS, "github_mirror")
+    const val DEFAULT_GITHUB_MIRROR = "https://v6.gh-proxy.org"
+
     /** 当前选中的订阅节点标识 name（空 = 使用手动填写的主机/端口）。 */
     val SelectedNode = StringPreferenceKey(NS, "selected_node")
 

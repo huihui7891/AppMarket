@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import com.app.market.ui.theme.GlassTokens
 import com.app.market.ui.theme.LocalAppBackgroundImage
@@ -49,9 +50,24 @@ internal fun liquidCapsulePopupVisuals(isDark: Boolean): GlassPopupVisuals {
 }
 
 @Composable
+internal fun clearLiquidMaterial(radius: Dp): GlassMaterial = remember(radius) {
+    GlassMaterial(
+        blurRadius = radius,
+        first = GlassColorLayer(
+            color = Color.Transparent,
+            mode = GlassColorBlendMode.SrcOver,
+        ),
+    )
+}
+
+@Composable
 internal fun appDropdownPopupVisuals(): GlassPopupVisuals =
-    if (LocalAppBackgroundImage.current != null) {
-        liquidCapsulePopupVisuals(isSystemInDarkTheme())
+    if (LocalAppBackgroundImage.current != null && (LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current) != null) {
+        liquidCapsulePopupVisuals(isSystemInDarkTheme()).copy(
+            // 保留胶囊的液态玻璃样式，用半透明主题色减弱封面对菜单文字的干扰。
+            material = glassDialogMaterial(),
+            containerColor = Color.Transparent,
+        )
     } else {
         GlassPopupDefaults.visuals()
     }
@@ -93,6 +109,27 @@ internal fun Modifier.imageBackgroundCapsule(
     blurRadius: Dp? = null,
     tintAlpha: Float? = null,
 ): Modifier {
+    val visuals = imageBackgroundCapsuleVisuals(blurRadius, tintAlpha)
+    val shape = GlassShape(cornerRadius)
+    return glassPanel(
+        backdrop = backdrop,
+        shape = shape,
+        style = visuals.style,
+        alpha = visuals.alpha,
+        material = visuals.material,
+        stroke = visuals.stroke,
+        shadow = if (showShadow) visuals.shadow else null,
+        shading = false,
+        fallback = Modifier.clip(shape).background(visuals.containerColor),
+    )
+}
+
+/** 让原生玻璃标签沿用背景图的采样参数，无需在标签外再画一层玻璃。 */
+@Composable
+internal fun imageBackgroundCapsuleVisuals(
+    blurRadius: Dp? = null,
+    tintAlpha: Float? = null,
+): GlassPopupVisuals {
     val visuals = liquidCapsulePopupVisuals(isSystemInDarkTheme())
     val os4 = LocalLiquidBottomBarStyle.current == "os4"
     val capsuleStyle = if (os4) visuals.style.copy(
@@ -101,7 +138,9 @@ internal fun Modifier.imageBackgroundCapsule(
             big = visuals.style.blur.big * 0.75f,
         ),
     ) else visuals.style
-    val capsuleMaterial = if (os4) {
+    val capsuleMaterial = if (tintAlpha == 0f) {
+        clearLiquidMaterial(blurRadius ?: 3.dp)
+    } else if (os4) {
         null
     } else {
         visuals.material?.let { mat ->
@@ -117,16 +156,5 @@ internal fun Modifier.imageBackgroundCapsule(
             }
         }
     }
-    val shape = GlassShape(cornerRadius)
-    return glassPanel(
-        backdrop = backdrop,
-        shape = shape,
-        style = capsuleStyle,
-        alpha = visuals.alpha,
-        material = capsuleMaterial,
-        stroke = visuals.stroke,
-        shadow = if (showShadow) visuals.shadow else null,
-        shading = false,
-        fallback = Modifier.clip(shape).background(visuals.containerColor),
-    )
+    return visuals.copy(style = capsuleStyle, material = capsuleMaterial)
 }

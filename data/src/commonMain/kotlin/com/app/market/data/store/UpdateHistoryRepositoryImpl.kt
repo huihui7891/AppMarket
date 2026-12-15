@@ -45,7 +45,8 @@ internal class UpdateHistoryRepositoryImpl(
 
     override suspend fun markPending(entry: UpdateHistoryEntry) = serialized {
         val pending = read(HistoryPreferenceKeys.PendingUpdates).filterNot { it.packageName == entry.packageName }
-        write(HistoryPreferenceKeys.PendingUpdates, listOf(entry) + pending)
+        val updates = if (entry.previousVersionName.isNotBlank()) listOf(entry) else emptyList()
+        write(HistoryPreferenceKeys.PendingUpdates, updates + pending)
     }
 
     override suspend fun commitPending(packageName: String) = serialized {
@@ -95,14 +96,16 @@ internal class UpdateHistoryRepositoryImpl(
         return arr.mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null
             val pkg = o.str("packageName")
-            if (pkg.isBlank()) return@mapNotNull null
+            val previousVersionName = o.str("previousVersionName")
+            // 旧版把首次安装也写进了更新历史；这些条目没有安装前版本。
+            if (pkg.isBlank() || previousVersionName.isBlank()) return@mapNotNull null
             UpdateHistoryEntry(
                 appId = o.long("appId"),
                 packageName = pkg,
                 displayName = o.str("displayName", pkg),
                 versionName = o.str("versionName"),
                 versionCode = o.long("versionCode"),
-                previousVersionName = o.str("previousVersionName"),
+                previousVersionName = previousVersionName,
                 icon = o.str("icon"),
                 changeLog = o.str("changeLog"),
                 installedAt = o.long("installedAt"),

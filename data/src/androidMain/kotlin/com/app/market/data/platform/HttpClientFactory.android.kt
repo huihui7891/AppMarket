@@ -57,7 +57,7 @@ fun marketProxySelector(proxy: ProxySettingsRepository): ProxySelector = object 
 
 /** Android uses the platform TLS stack required by vendor risk control. */
 fun createAndroidHttpClient(proxy: ProxySettingsRepository): HttpClient = HttpClient(OkHttp) {
-    installSharedHttp()
+    installSharedHttp(proxy)
     engine {
         config {
             proxySelector(marketProxySelector(proxy))

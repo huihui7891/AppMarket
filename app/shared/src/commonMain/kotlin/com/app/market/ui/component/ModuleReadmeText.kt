@@ -1,10 +1,12 @@
 package com.app.market.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,6 +53,15 @@ fun ModuleReadmeText(
     linkBaseUrl: String = "",
 ) {
     val blocks = remember(html, linkBaseUrl) { parseReadmeBlocks(html, linkBaseUrl) }
+    ModuleReadmeText(blocks, modifier, onOpenLink)
+}
+
+@Composable
+internal fun ModuleReadmeText(
+    blocks: List<ReadmeBlock>,
+    modifier: Modifier = Modifier,
+    onOpenLink: (String) -> Unit = {},
+) {
     if (blocks.isEmpty()) return
     val linkColor = MiuixTheme.colorScheme.primary
     val codeSurface = MiuixTheme.colorScheme.surfaceContainerHigh
@@ -155,21 +166,7 @@ fun ModuleReadmeText(
                         .background(codeSurface),
                 )
 
-                // 图片：README 里的截图（GitHub 已经把地址补成绝对 URL）
-                ReadmeBlockKind.IMAGE -> {
-                    val url = block.imageUrl.orEmpty()
-                    if (url.isNotBlank()) {
-                        AppAsyncImage(
-                            url = url,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(codeSurface.copy(alpha = 0.25f)),
-                            contentScale = ContentScale.FillWidth,
-                        )
-                    }
-                }
+                ReadmeBlockKind.IMAGE -> block.image?.let { ReadmePicture(it, onOpenLink) }
 
                 // 表格：真网格（等宽列 + 表头底色 + 行分隔线），和 GitHub 一致
                 ReadmeBlockKind.TABLE -> {
@@ -189,31 +186,23 @@ fun ModuleReadmeText(
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 row.forEach { cell ->
-                                    val cellImage = cell.firstOrNull { it.imageUrl != null }?.imageUrl
-                                    if (cellImage != null) {
-                                        AppAsyncImage(
-                                            url = cellImage,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                            contentScale = ContentScale.FillWidth,
-                                        )
-                                        return@forEach
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                        cell.forEach { part ->
+                                            if (part.image != null) {
+                                                ReadmePicture(part.image, onOpenLink)
+                                            } else {
+                                                Text(
+                                                    text = remember(part, linkColor, onOpenLink) { part.toAnnotated(linkColor, onOpenLink) },
+                                                    style = bodyStyle.copy(
+                                                        fontSize = 13.sp,
+                                                        lineHeight = 18.sp,
+                                                        fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
+                                                    ),
+                                                    color = MiuixTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                        }
                                     }
-                                    Text(
-                                        text = remember(cell, linkColor, onOpenLink) { cell.toAnnotated(linkColor, onOpenLink) },
-                                        style = bodyStyle.copy(
-                                            fontSize = 13.sp,
-                                            lineHeight = 18.sp,
-                                            fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
-                                        ),
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    )
                                 }
                             }
                             if (rowIndex != table.rows.lastIndex) {
@@ -236,17 +225,57 @@ internal enum class ReadmeBlockKind {
     TITLE, HEADING1, HEADING2, HEADING3, PARAGRAPH, BULLET, CODE, QUOTE, DIVIDER, TABLE, IMAGE,
 }
 
+internal data class ReadmeImage(
+    val url: String,
+    val alt: String?,
+    val link: String?,
+    val width: Float?,
+    val widthFraction: Float?,
+    val height: Float?,
+    val align: String?,
+)
+
+@Composable
+private fun ReadmePicture(image: ReadmeImage, onOpenLink: (String) -> Unit) {
+    val alignment = when (image.align) {
+        "center" -> Alignment.Center
+        "right" -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
+        var bounds = when {
+            image.widthFraction != null -> Modifier.fillMaxWidth(image.widthFraction)
+            image.width != null -> Modifier.width(image.width.dp)
+            else -> Modifier
+        }
+        if (image.width != null && image.height != null) {
+            bounds = bounds.aspectRatio(image.width / image.height)
+        } else if (image.height != null) {
+            bounds = bounds.height(image.height.dp)
+        }
+        if (image.link != null) bounds = bounds.clickable { onOpenLink(image.link) }
+        // 保留原图的透明通道。未指定尺寸的小图标和徽章只缩小，不放大。
+        AppAsyncImage(
+            url = image.url,
+            contentDescription = image.alt,
+            modifier = bounds,
+            contentScale = if (image.width == null && image.widthFraction == null && image.height == null) {
+                ContentScale.Inside
+            } else ContentScale.Fit,
+        )
+    }
+}
+
 internal data class ReadmeSpan(
     val text: String,
     val bold: Boolean = false,
     val italic: Boolean = false,
     val mono: Boolean = false,
     val link: String? = null,
-    val imageUrl: String? = null,
 )
 
 internal data class ReadmeTable(
-    val rows: List<List<List<ReadmeSpan>>>,
+    val rows: List<List<List<ReadmeBlock>>>,
     val headerRows: Set<Int>,
 )
 
@@ -254,7 +283,7 @@ internal data class ReadmeBlock(
     val kind: ReadmeBlockKind,
     val spans: List<ReadmeSpan> = emptyList(),
     val table: ReadmeTable? = null,
-    val imageUrl: String? = null,
+    val image: ReadmeImage? = null,
 ) {
     fun toAnnotated(linkColor: Color, onOpenLink: (String) -> Unit): AnnotatedString =
         spans.toAnnotated(linkColor, onOpenLink)
@@ -292,15 +321,19 @@ internal fun List<ReadmeSpan>.toAnnotated(
 private val TagRegex = Regex("(?s)<[^>]*>")
 private val BlockNoiseRegex = Regex("(?is)<(script|style|svg|head|template)[^>]*>.*?</\\1>")
 private val AnchorPermalinkRegex = Regex("(?is)<a[^>]*class=\"anchor\"[^>]*>.*?</a>")
-private val ImageTagRegex = Regex("(?is)<img[^>]*>")
-private val ImageSrcRegex = Regex("(?is)src=\"([^\"]*)\"")
+private val AttributeRegex = Regex("""\s([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
+private fun String.attribute(name: String): String? = AttributeRegex.findAll(removeSuffix("/>"))
+    .firstOrNull { it.groupValues[1].equals(name, ignoreCase = true) }
+    ?.groupValues?.get(2)?.trim('"', '\'')?.trim()
+
+private fun String?.imageLength(): Float? = this?.lowercase()?.removeSuffix("px")
+    ?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
 private val WhitespaceRegex = Regex("[ \t\r\n\u00a0]+")
 private val TableRegex = Regex("(?is)<table[^>]*>(.*?)</table>")
 private val RowRegex = Regex("(?is)<tr[^>]*>(.*?)</tr>")
 private val CellRegex = Regex("(?is)<t([hd])[^>]*>(.*?)</t\\1>")
 private val CheckedInputRegex = Regex("(?is)<input[^>]*checked[^>]*>")
 private val InputRegex = Regex("(?is)<input[^>]*>")
-private val LinkHrefRegex = Regex("href=\"([^\"]*)\"")
 /** assets.lsposed.org 的仓库根（含 commit sha），用来把 README 里的相对链接补全。 */
 private val DocBaseRegex = Regex("(https://[^/\"']+/raw/[^/\"']+/[^/\"']+/[0-9a-fA-F]{7,}/)")
 
@@ -313,10 +346,6 @@ private fun unescapeEntities(text: String): String = text
     .replace("&#39;", "'")
     .replace("&apos;", "'")
     .replace("&amp;", "&")
-
-/** 单元格 / 行内文本：去标签 + 压空白。 */
-private fun plainText(html: String): String =
-    unescapeEntities(html.replace(TagRegex, " ")).replace(WhitespaceRegex, " ").trim()
 
 /** HTML → 块列表。只为 README 设计。 */
 private val DataPathRegex = Regex("(?is)data-path=\"([^\"]+)\"")
@@ -353,63 +382,38 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
         return base + raw.trimStart('/')
     }
 
-    // ① 图片：抽出来换成占位符，交给 flush 生成 IMAGE 块（原来是被整体丢弃的）
-    val images = ArrayList<String>()
-    val withImages = StringBuilder()
-    var imgCursor = 0
-    ImageTagRegex.findAll(html).forEach { match ->
-        withImages.append(html, imgCursor, match.range.first)
-        val src = ImageSrcRegex.find(match.value)?.groupValues?.get(1)
-        val url = src?.let(::resolve)
-        if (url != null) {
-            images += url
-            withImages.append("\n\n@@IMG${images.lastIndex}@@\n\n")
-        }
-        imgCursor = match.range.last + 1
-    }
-    withImages.append(html, imgCursor, html.length)
-    val source = withImages.toString()
-
-    // ② 再把表格整块抽出来，换成占位符，交给 flush 生成 TABLE 块
-    val tables = ArrayList<ReadmeTable>()
-    val withoutTables = StringBuilder()
-    var cursor = 0
-    TableRegex.findAll(source).forEach { match ->
-        withoutTables.append(source, cursor, match.range.first)
-        val body = match.groupValues[1]
-        val rows = ArrayList<List<List<ReadmeSpan>>>()
-        val headerRows = HashSet<Int>()
-        RowRegex.findAll(body).forEachIndexed { rowIndex, rowMatch ->
-            val cells = ArrayList<List<ReadmeSpan>>()
-            var sawHeader = false
-            CellRegex.findAll(rowMatch.groupValues[1]).forEach { cellMatch ->
-                if (cellMatch.groupValues[1].equals("h", ignoreCase = true)) sawHeader = true
-                val cellSpans = parseInlineSpans(cellMatch.groupValues[2], images)
-                cells += cellSpans
-            }
-            if (cells.isNotEmpty()) {
-                if (sawHeader) headerRows += rows.size
-                rows += cells
-            }
-        }
-        if (rows.isNotEmpty()) {
-            tables += ReadmeTable(rows = rows, headerRows = headerRows)
-            withoutTables.append("\n\n@@TABLE${tables.lastIndex}@@\n\n")
-        }
-        cursor = match.range.last + 1
-    }
-    withoutTables.append(source, cursor, source.length)
-
-    val cleaned = withoutTables.toString()
-        .replace(BlockNoiseRegex, "")
+    val source = html.replace(BlockNoiseRegex, "")
         .replace(AnchorPermalinkRegex, "")
-        // 任务列表：GitHub 会把 [ ] / [x] 渲染成复选框，纯文本里用符号表达
         .replace(CheckedInputRegex, "\u2611 ")
         .replace(InputRegex, "\u2610 ")
-        .replace(Regex("(?i)<br\\s*/?>"), "\n")
-        .replace(Regex("(?i)<hr[^>]*>"), "\n\n----\n\n")
-        .replace(Regex("(?i)</p>|</div>|</section>|</tr>"), "\n\n")
 
+    // 表格和正文使用相同的图文解析，单元格中的图片、说明和链接按原顺序保留。
+    val tables = ArrayList<ReadmeTable>()
+    val body = TableRegex.replace(source) { table ->
+        val rows = ArrayList<List<List<ReadmeBlock>>>()
+        val headerRows = HashSet<Int>()
+        RowRegex.findAll(table.groupValues[1]).forEach { row ->
+            val cells = ArrayList<List<ReadmeBlock>>()
+            CellRegex.findAll(row.groupValues[1]).forEach { cell ->
+                if (cell.groupValues[1].equals("h", ignoreCase = true)) headerRows += rows.size
+                cells += parseReadmeContent(cell.groupValues[2], ::resolve)
+            }
+            if (cells.isNotEmpty()) rows += cells
+        }
+        if (rows.isEmpty()) "" else {
+            tables += ReadmeTable(rows, headerRows)
+            "<readmetable index=\"${tables.lastIndex}\">"
+        }
+    }
+    return parseReadmeContent(body, ::resolve, tables)
+}
+
+private fun parseReadmeContent(
+    html: String,
+    resolve: (String) -> String?,
+    tables: List<ReadmeTable> = emptyList(),
+): List<ReadmeBlock> {
+    val alignments = mutableListOf<String?>()
     val blocks = ArrayList<ReadmeBlock>()
     var spans = ArrayList<ReadmeSpan>()
     var headingLevel = 0
@@ -439,23 +443,6 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
         if (raw.isBlank()) return
         val trimmedText = raw.trim()
 
-        // 表格占位符
-        val tableMatch = Regex("@@TABLE(\\d+)@@").find(trimmedText)
-        if (tableMatch != null) {
-            val index = tableMatch.groupValues[1].toIntOrNull()
-            val table = index?.let { tables.getOrNull(it) }
-            if (table != null) blocks += ReadmeBlock(kind = ReadmeBlockKind.TABLE, table = table)
-            return
-        }
-        // 图片占位符
-        val imageMatch = Regex("@@IMG(\\d+)@@").find(trimmedText)
-        if (imageMatch != null) {
-            val index = imageMatch.groupValues[1].toIntOrNull()
-            val url = index?.let { images.getOrNull(it) }
-            if (url != null) blocks += ReadmeBlock(kind = ReadmeBlockKind.IMAGE, imageUrl = url)
-            return
-        }
-
         val kind = when {
             !inCode && trimmedText.all { it == '-' } && trimmedText.length >= 3 -> ReadmeBlockKind.DIVIDER
             inCode -> ReadmeBlockKind.CODE
@@ -466,15 +453,12 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
             quote -> ReadmeBlockKind.QUOTE
             else -> ReadmeBlockKind.PARAGRAPH
         }
-        val trimmed = merged
-            .map { it.copy(text = it.text.trim()) }
-            .filter { it.text.isNotEmpty() }
-        if (trimmed.isNotEmpty()) blocks += ReadmeBlock(kind, trimmed)
+        // 只去掉段落两端的空白，保留行内样式之间的空格和代码缩进。
         if (!inCode) {
-            headingLevel = 0
-            bullet = false
-            quote = false
+            merged[0] = merged.first().copy(text = merged.first().text.trimStart())
+            merged[merged.lastIndex] = merged.last().copy(text = merged.last().text.trimEnd())
         }
+        blocks += ReadmeBlock(kind, merged)
     }
 
     fun addText(raw: String) {
@@ -484,20 +468,47 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
     }
 
     var index = 0
-    TagRegex.findAll(cleaned).forEach { match ->
-        if (match.range.first > index) addText(cleaned.substring(index, match.range.first))
+    TagRegex.findAll(html).forEach { match ->
+        if (match.range.first > index) addText(html.substring(index, match.range.first))
         index = match.range.last + 1
         val tag = match.value
         val name = Regex("<\\s*/?\\s*([a-zA-Z][a-zA-Z0-9]*)").find(tag)
             ?.groupValues?.get(1)?.lowercase() ?: return@forEach
         val closing = tag.startsWith("</")
         when (name) {
-            "h1", "h2", "h3", "h4", "h5", "h6" -> {
+            "p", "div", "center", "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 flush()
-                if (!closing) headingLevel = name.drop(1).toIntOrNull() ?: 1
+                if (closing) {
+                    if (alignments.isNotEmpty()) alignments.removeAt(alignments.lastIndex)
+                } else {
+                    val align = if (name == "center") "center" else tag.attribute("align")
+                    alignments.add(align ?: alignments.lastOrNull())
+                }
+                if (name.startsWith('h')) headingLevel = if (closing) 0 else name.drop(1).toInt()
             }
-
-            "p", "div", "section", "article", "ul", "ol", "table", "tr", "tbody", "details", "summary" -> flush()
+            "img" -> {
+                val url = tag.attribute("src")?.let(resolve) ?: return@forEach
+                flush()
+                val width = tag.attribute("width")
+                val fraction = width?.takeIf { it.endsWith('%') }?.dropLast(1).imageLength()
+                    ?.let { (it / 100f).coerceAtMost(1f) }
+                val image = ReadmeImage(
+                    url = url,
+                    alt = tag.attribute("alt")?.let(::unescapeEntities),
+                    link = link,
+                    width = width.imageLength(),
+                    widthFraction = fraction,
+                    height = tag.attribute("height").imageLength(),
+                    align = (tag.attribute("align") ?: alignments.lastOrNull())?.lowercase(),
+                )
+                blocks += ReadmeBlock(ReadmeBlockKind.IMAGE, image = image)
+            }
+            "readmetable" -> {
+                val table = tag.attribute("index")?.toIntOrNull()?.let { tables.getOrNull(it) } ?: return@forEach
+                flush()
+                blocks += ReadmeBlock(ReadmeBlockKind.TABLE, table = table)
+            }
+            "section", "article", "ul", "ol", "table", "tr", "tbody", "details", "summary" -> flush()
             "li" -> flush().also { bullet = !closing }
             "blockquote" -> {
                 flush()
@@ -513,74 +524,16 @@ internal fun parseReadmeBlocks(html: String, linkBaseUrl: String = ""): List<Rea
             "code" -> mono = if (inCode) true else !closing
             "strong", "b" -> bold += if (closing) -1 else 1
             "em", "i" -> italic += if (closing) -1 else 1
-            "a" -> {
-                link = if (closing) {
-                    null
-                } else {
-                    LinkHrefRegex.find(tag)?.groupValues?.get(1)?.let(::resolve)
-                }
+            "a" -> link = if (closing) null else tag.attribute("href")?.let(resolve)
+            "br" -> spans += ReadmeSpan("\n")
+            "hr" -> {
+                flush()
+                blocks += ReadmeBlock(ReadmeBlockKind.DIVIDER)
             }
-
-            "br" -> addText("\n")
-            "hr" -> flush()
             else -> Unit
         }
     }
-    if (index < cleaned.length) addText(cleaned.substring(index))
+    if (index < html.length) addText(html.substring(index))
     flush()
     return blocks
-}
-
-/** 单个表格单元格的简易行内解析：只保留加粗/斜体/行内代码/链接。 */
-private fun parseInlineSpans(html: String, images: List<String> = emptyList()): List<ReadmeSpan> {
-    val out = ArrayList<ReadmeSpan>()
-    var bold = 0
-    var italic = 0
-    var mono = 0
-    var link: String? = null
-    var index = 0
-    fun add(raw: String) {
-        val text = unescapeEntities(raw).replace(WhitespaceRegex, " ")
-        if (text.isEmpty()) return
-        // 单元格里也可能是一张图（README 的“预览”表格）：占位符还原成图片 span
-        val imageMatch = Regex("@@IMG(\\d+)@@").find(text)
-        val imageUrl = imageMatch?.groupValues?.get(1)?.toIntOrNull()?.let { images.getOrNull(it) }
-        if (imageUrl != null) {
-            out += ReadmeSpan(text = "", imageUrl = imageUrl)
-            return
-        }
-        out += ReadmeSpan(text = text, bold = bold > 0, italic = italic > 0, mono = mono > 0, link = link)
-    }
-    TagRegex.findAll(html).forEach { match ->
-        if (match.range.first > index) add(html.substring(index, match.range.first))
-        index = match.range.last + 1
-        val tag = match.value
-        val name = Regex("<\\s*/?\\s*([a-zA-Z][a-zA-Z0-9]*)").find(tag)
-            ?.groupValues?.get(1)?.lowercase() ?: return@forEach
-        val closing = tag.startsWith("</")
-        when (name) {
-            "strong", "b" -> bold += if (closing) -1 else 1
-            "em", "i" -> italic += if (closing) -1 else 1
-            "code" -> mono += if (closing) -1 else 1
-            "a" -> link = if (closing) null else LinkHrefRegex.find(tag)?.groupValues?.get(1)
-            "br" -> add("\n")
-            else -> Unit
-        }
-    }
-    if (index < html.length) add(html.substring(index))
-    val merged = ArrayList<ReadmeSpan>()
-    out.forEach { span ->
-        val last = merged.lastOrNull()
-        if (last != null && span.imageUrl == null && last.imageUrl == null &&
-            last.bold == span.bold && last.italic == span.italic &&
-            last.mono == span.mono && last.link == span.link
-        ) {
-            merged[merged.lastIndex] = last.copy(text = last.text + span.text)
-        } else {
-            merged += span
-        }
-    }
-    return merged.map { it.copy(text = it.text.trim()) }
-        .filter { it.text.isNotEmpty() || it.imageUrl != null }
-        .ifEmpty { listOf(ReadmeSpan(plainText(html))) }
 }

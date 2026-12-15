@@ -1,7 +1,5 @@
 package com.app.market.ui.navigation
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +19,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.app.market.ui.component.LocalMainTabActions
 import androidx.compose.foundation.layout.size
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
@@ -34,6 +32,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
@@ -66,7 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -129,7 +128,6 @@ import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
@@ -144,14 +142,12 @@ import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.abs
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyles
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
-import com.app.market.resources.multi_select_all
 import com.app.market.ui.component.AppButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.AppIcons
@@ -363,70 +359,99 @@ fun MainPage(
         HorizontalPager(
             modifier = pagerModifier,
             state = mainPagerState.pagerState,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = mainPagerState.pagerState,
+                snapAnimationSpec = PagerNavigationSpringSpec,
+            ),
             overscrollEffect = null,
             verticalAlignment = Alignment.Top,
         ) { page ->
-            when (tabs[page]) {
-                MainTab.Today -> TodayTab(
-                    viewModel = todayViewModel,
-                    updatesViewModel = updatesViewModel.takeIf { appManagementSupported },
-                    bottomPadding = bottomPadding,
-                    onClickViewUpdates = { tabs.indexOf(MainTab.Updates).takeIf { it >= 0 }?.let(mainPagerState::animateToPage) },
-                    onClickArticle = { article ->
-                        // 今日页条目一律先进卡片页（小米/ TapTap 的图文推荐、好游快爆的应用推荐都一样），
-                        // 卡片里再点应用才进详情，行为统一。
-                        if (article.rId.isNotBlank()) {
-                            navigator.push(Route.TodayArticle(article.rId))
-                        }
-                    },
-                )
-
-                // 游戏与应用合并成一个「榜单」页：页内切换游戏榜 / 软件榜
-                MainTab.Ranking -> RankingTab(
-                    viewModel = categoryViewModel,
-                    bottomPadding = bottomPadding,
-                    onOpenDetail = openDetail,
-                    isCurrentPage = selectedPage == tabs.indexOf(MainTab.Ranking),
-                )
-
-                MainTab.Updates -> UpdatesTab(
-                    viewModel = updatesViewModel,
-                    bottomPadding = bottomPadding,
-                    onOpenDetail = openDetail,
-                )
-
-                MainTab.Search -> SearchTab(
-                    viewModel = searchViewModel,
-                    updatesViewModel = updatesViewModel,
-                    bottomPadding = bottomPadding,
-                    onOpenDetail = openDetail,
-                    isCurrentPage = selectedPage == searchPage,
-                    focusRequestId = searchFocusRequestId,
-                )
-                MainTab.Downloads -> DownloadingAppsScreen(
-                    viewModel = downloadViewModel,
-                    onOpenDetail = { state ->
-                        val source = state.source
-                            ?: updatesViewModel.searchSources.value.firstOrNull()
-                            ?: AppSource.Default.first()
-                        navigator.push(
-                            Route.AppDetail(
-                                state.appId,
-                                state.packageName,
-                                state.displayName,
-                                source = source,
-                            ),
+            val tab = tabs[page]
+            val topRight = topRightFunctions[tab.topRightKey()] ?: "off"
+            val selectUpdates = tab == MainTab.Updates && multiSelectMode
+            val actions: @Composable RowScope.() -> Unit = {
+                when {
+                    selectUpdates -> TopRightSelectAllButton(
+                        onClick = { updatesViewModel.toggleMultiSelectAll() },
+                        active = updatesState.updates.isNotEmpty() && multiSelected.size >= updatesState.updates.size,
+                    )
+                    topRight == "search" -> TopRightSearchButton(onClick = { navigator.push(Route.Search) })
+                    topRight == "download" -> {
+                        val states by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
+                        val icons by downloadViewModel.iconOverrides.collectAsStateWithLifecycle()
+                        DownloadStatusButton(
+                            states = states.values,
+                            iconOverrides = icons,
+                            onClick = { navigator.push(Route.DownloadingApps) },
                         )
-                    },
-                    bottomPadding = bottomPadding,
-                )
+                    }
+                }
+            }
+            val showAction = tab != MainTab.Downloads && (selectUpdates || topRight == "search" || topRight == "download")
+            CompositionLocalProvider(LocalMainTabActions provides if (showAction) actions else null) {
+                when (tab) {
+                    MainTab.Today -> TodayTab(
+                        viewModel = todayViewModel,
+                        updatesViewModel = updatesViewModel.takeIf { appManagementSupported },
+                        bottomPadding = bottomPadding,
+                        onClickViewUpdates = { tabs.indexOf(MainTab.Updates).takeIf { it >= 0 }?.let(mainPagerState::animateToPage) },
+                        onClickArticle = { article ->
+                            // 今日页条目一律先进卡片页（小米/ TapTap 的图文推荐、好游快爆的应用推荐都一样），
+                            // 卡片里再点应用才进详情，行为统一。
+                            if (article.rId.isNotBlank()) {
+                                navigator.push(Route.TodayArticle(article.rId))
+                            }
+                        },
+                    )
 
-                MainTab.Settings -> SettingsTab(
-                    bottomPadding = bottomPadding,
-                    appManagementSupported = appManagementSupported,
-                    onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
-                    onNavigateTheme = { navigator.push(Route.ThemeSettings) },
-                )
+                    // 游戏与应用合并成一个「榜单」页：页内切换游戏榜 / 软件榜
+                    MainTab.Ranking -> RankingTab(
+                        viewModel = categoryViewModel,
+                        bottomPadding = bottomPadding,
+                        onOpenDetail = openDetail,
+                        isCurrentPage = selectedPage == tabs.indexOf(MainTab.Ranking),
+                    )
+
+                    MainTab.Updates -> UpdatesTab(
+                        viewModel = updatesViewModel,
+                        bottomPadding = bottomPadding,
+                        onOpenDetail = openDetail,
+                    )
+
+                    MainTab.Search -> SearchTab(
+                        viewModel = searchViewModel,
+                        updatesViewModel = updatesViewModel,
+                        bottomPadding = bottomPadding,
+                        onOpenDetail = openDetail,
+                        isCurrentPage = selectedPage == searchPage,
+                        focusRequestId = searchFocusRequestId,
+                        isMainTab = true,
+                    )
+                    MainTab.Downloads -> DownloadingAppsScreen(
+                        viewModel = downloadViewModel,
+                        onOpenDetail = { state ->
+                            val source = state.source
+                                ?: updatesViewModel.searchSources.value.firstOrNull()
+                                ?: AppSource.Default.first()
+                            navigator.push(
+                                Route.AppDetail(
+                                    state.appId,
+                                    state.packageName,
+                                    state.displayName,
+                                    source = source,
+                                ),
+                            )
+                        },
+                        bottomPadding = bottomPadding,
+                    )
+
+                    MainTab.Settings -> SettingsTab(
+                        bottomPadding = bottomPadding,
+                        appManagementSupported = appManagementSupported,
+                        onNavigateCategory = { navigator.push(Route.SettingsCategory(it)) },
+                        onNavigateTheme = { navigator.push(Route.ThemeSettings) },
+                    )
+                }
             }
         }
     }
@@ -480,23 +505,23 @@ fun MainPage(
         val barColor = if (blurActive) Color.Transparent else backgroundAwareContainerColor()
         val surfaceColor = LocalOpaqueSurface.current
         val backgroundImage = LocalAppBackgroundImage.current
-        val glassBackdrop = rememberLayerBackdrop {
-            if (backgroundImage == null) {
-                drawRect(surfaceColor)
-                drawContent()
-            } else if (size.width > 0f && size.height > 0f) {
-                val scale = maxOf(size.width / backgroundImage.width, size.height / backgroundImage.height)
-                val width = (backgroundImage.width * scale).roundToInt()
-                val height = (backgroundImage.height * scale).roundToInt()
-                drawImage(
-                    image = backgroundImage,
-                    dstOffset = IntOffset(((size.width - width) / 2f).roundToInt(), ((size.height - height) / 2f).roundToInt()),
-                    dstSize = IntSize(width, height),
-                )
-                // 底栏采样包括壁纸上方的页面内容，恢复滚动内容映射。
-                drawContent()
-            }
-        }
+        // rc06 自动录制页面内容，底栏只需在内容下方补上底色或壁纸。
+        val glassBackdrop = rememberLayerBackdrop(
+            onDrawUnderlay = {
+                if (backgroundImage == null) {
+                    drawRect(surfaceColor)
+                } else if (size.width > 0f && size.height > 0f) {
+                    val scale = maxOf(size.width / backgroundImage.width, size.height / backgroundImage.height)
+                    val width = (backgroundImage.width * scale).roundToInt()
+                    val height = (backgroundImage.height * scale).roundToInt()
+                    drawImage(
+                        image = backgroundImage,
+                        dstOffset = IntOffset(((size.width - width) / 2f).roundToInt(), ((size.height - height) / 2f).roundToInt()),
+                        dstSize = IntSize(width, height),
+                    )
+                }
+            },
+        )
         Scaffold(
             modifier = Modifier.fillMaxSize().backgroundAwarePage(),
             containerColor = backgroundAwareContainerColor(),
@@ -717,52 +742,6 @@ fun MainPage(
                         ),
                     padding.calculateBottomPadding(),
                 )
-                // 多选模式：右上角功能变为「全选」按钮
-                if (multiSelectMode) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .statusBarsPadding()
-                            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
-                    ) {
-                        TopRightSelectAllButton(
-                            onClick = { updatesViewModel.toggleMultiSelectAll() },
-                            active = updatesState.updates.isNotEmpty() &&
-                                multiSelected.size >= updatesState.updates.size,
-                        )
-                    }
-                } else {
-                // 右上角功能按当前页面配置显示：下载（图标 + 环形进度 + 总速度）/ 搜索 / 关闭
-                val currentTab = tabs.getOrNull(mainPagerState.selectedPage)
-                val currentTopRight = currentTab
-                    ?.let { topRightFunctions[it.topRightKey()] } ?: "off"
-                // 下载管理页自己也有一份速度（每个任务按钮下方），顶栏再画一个就成了两个速度，
-                // 所以下载 tab 上不显示顶栏下载入口
-                if ((currentTopRight == "download" || currentTopRight == "search") &&
-                    currentTab != MainTab.Downloads
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .zIndex(1f)
-                            .statusBarsPadding()
-                            // 整体再往上挪一点；右侧多留一点空间给速度文字
-                            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 18.dp),
-                    ) {
-                        if (currentTopRight == "search") {
-                            TopRightSearchButton(onClick = { navigator.push(Route.Search) })
-                        } else {
-                            val downloadStates by downloadViewModel.downloadStates.collectAsStateWithLifecycle()
-                            val downloadIcons by downloadViewModel.iconOverrides.collectAsStateWithLifecycle()
-                            DownloadStatusButton(
-                                states = downloadStates.values,
-                                iconOverrides = downloadIcons,
-                                onClick = { navigator.push(Route.DownloadingApps) },
-                            )
-                        }
-                    }
-                }
-                }
             }
         }
     }
@@ -862,51 +841,6 @@ class MainPagerState(
     fun syncPage() {
         if (!isNavigating && selectedPage != pagerState.currentPage) selectedPage =
             pagerState.currentPage
-    }
-}
-
-private suspend fun PagerState.springAnimateToPage(target: Int) {
-    if (target !in 0 until pageCount) return
-    var shouldSnapToTarget = false
-    scroll(MutatePriority.UserInput) {
-        val pageSize = layoutInfo.pageSize + layoutInfo.pageSpacing
-        val distance = target - currentPage - currentPageOffsetFraction
-        val scrollPixels = distance * pageSize
-        if (abs(scrollPixels) <= 0.5f) return@scroll
-
-        var consumedScroll = 0f
-        var skipScroll = false
-        Animatable(0f).animateTo(
-            targetValue = scrollPixels,
-            animationSpec = PagerNavigationSpringSpec,
-        ) {
-            if (skipScroll) return@animateTo
-
-            val delta = value - consumedScroll
-            if (abs(delta) > 0.5f) {
-                val consumed = scrollBy(delta)
-                consumedScroll += consumed
-                if (abs(delta - consumed) > 0.1f) {
-                    shouldSnapToTarget = true
-                    skipScroll = true
-                }
-            } else {
-                consumedScroll = value
-            }
-
-            if (abs(velocity) < 0.1f && abs(scrollPixels - consumedScroll) < 1.0f) {
-                skipScroll = true
-            }
-        }
-
-        val remaining = scrollPixels - consumedScroll
-        if (abs(remaining) > 0.5f) {
-            scrollBy(remaining)
-        }
-    }
-
-    if (shouldSnapToTarget || currentPage != target) {
-        scrollToPage(target)
     }
 }
 

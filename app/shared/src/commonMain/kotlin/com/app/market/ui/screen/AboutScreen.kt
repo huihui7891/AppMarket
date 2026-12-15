@@ -1,6 +1,5 @@
 package com.app.market.ui.screen
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -49,11 +49,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.app.market.platform.AppLauncherIcon
+import com.app.market.platform.supportsAboutIconCustomization
 import com.app.market.resources.Res
 import com.app.market.resources.about_appharbor
 import com.app.market.resources.about_license_intro_dhizuku
@@ -80,9 +83,9 @@ import com.app.market.resources.about_license_intro_installerx
 import com.app.market.resources.about_license_intro_appharbor
 import com.app.market.resources.about_license_intro_mihomo
 import com.app.market.resources.about_title
+import com.app.market.resources.about_icon_settings
 import com.app.market.resources.app_name
 import com.app.market.resources.back
-import com.app.market.resources.ic_launcher
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
@@ -91,7 +94,6 @@ import com.app.market.ui.component.blur.ColorBlendToken
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.component.blur.rememberBlurEnabled
 import com.app.market.ui.component.effect.OsBackground
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -111,7 +113,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -122,6 +123,7 @@ import com.app.market.ui.component.AppIcons
 fun AboutScreen(
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onCustomizeIcon: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
@@ -185,6 +187,7 @@ fun AboutScreen(
                 lazyListState = lazyListState,
                 scrollProgress = scrollProgress,
                 onOpenUrl = onOpenUrl,
+                onCustomizeIcon = onCustomizeIcon,
             )
         }
     }
@@ -197,6 +200,7 @@ private fun AboutContent(
     lazyListState: LazyListState,
     scrollProgress: State<Float>,
     onOpenUrl: (String) -> Unit,
+    onCustomizeIcon: () -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -274,18 +278,10 @@ private fun AboutContent(
                         scaleY = 1 - iconProgress() * 0.05f
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .squircleClip(24.dp)
-                        .background(Color.White),
-                ) {
-                    Image(
-                        modifier = Modifier.size(88.dp),
-                        painter = painterResource(Res.drawable.ic_launcher),
-                        contentDescription = "icon",
-                    )
-                }
+                AppLauncherIcon(
+                    contentDescription = stringResource(Res.string.app_name),
+                    modifier = Modifier.size(88.dp),
+                )
             }
             Text(
                 modifier = Modifier
@@ -347,8 +343,25 @@ private fun AboutContent(
                         .fillMaxWidth()
                         .height(logoHeightDp + 52.dp + logoPadding.calculateTopPadding() - scrollPadding.calculateTopPadding() + 126.dp),
                     contentAlignment = Alignment.TopCenter,
-                    content = { },
-                )
+                ) {
+                    // The list owns touch input above the parallax logo.
+                    if (supportsAboutIconCustomization) {
+                        val canCustomize by remember { derivedStateOf { scrollProgress.value < 0.5f } }
+                        Box(
+                            Modifier
+                                .offset(y = 92.dp)
+                                .size(88.dp)
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    enabled = canCustomize,
+                                    onClickLabel = stringResource(Res.string.about_icon_settings),
+                                    role = Role.Button,
+                                    onClick = onCustomizeIcon,
+                                ),
+                        )
+                    }
+                }
             }
 
             item(key = "about") {
@@ -376,9 +389,14 @@ private fun AboutContent(
                         ),
                     ) {
                         ArrowPreference(
-                            title = "AppMarket",
+                            title = "GitLab项目地址",
                             summary = "gitlab.com/FengGuan/AppMarket",
                             onClick = { onOpenUrl("https://gitlab.com/FengGuan/AppMarket") },
+                        )
+                        ArrowPreference(
+                            title = "GitHub项目地址",
+                            summary = "github.com/peacegm365/AppMarket",
+                            onClick = { onOpenUrl("https://github.com/peacegm365/AppMarket") },
                         )
                         // 「接收测试版」原来在「更新」分类里，收纳到 AppMarket（关于自身）这一块
                         val selfUpdateVm: UpdatesViewModel = koinViewModel()

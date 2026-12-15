@@ -57,10 +57,16 @@ sealed interface Route : NavKey {
     data object About : Route
 
     @Serializable
+    data object AboutIconSettings : Route
+
+    @Serializable
     data object ThemeSettings : Route
     /** 代理设置二级页（Clash 订阅 / 白黑名单 / 按来源开关）。 */
     @Serializable
     data object ProxySettings : Route
+    /** GitHub 镜像下载二级页（开关 + 镜像地址）。 */
+    @Serializable
+    data object GithubMirrorSettings : Route
     /** 杂项二级页（名称精简 / 剪贴板识别 / 精确搜索 / 日志）。 */
     @Serializable
     data object MiscSettings : Route

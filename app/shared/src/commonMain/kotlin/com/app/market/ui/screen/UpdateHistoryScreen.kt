@@ -2,7 +2,6 @@ package com.app.market.ui.screen
 
 import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
@@ -50,7 +49,6 @@ import com.app.market.resources.no_update_history
 import com.app.market.resources.update_history
 import com.app.market.resources.update_history_clear
 import com.app.market.resources.update_history_clear_confirm
-import com.app.market.resources.update_history_first_install
 import com.app.market.ui.component.UpdateChangeLogText
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.DialogActions
@@ -78,7 +76,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.stringResource
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -108,11 +108,9 @@ fun UpdateHistoryScreen(
         onBack = onBack,
         actions = {
             if (entries.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable { showClearDialog = true },
-                    contentAlignment = Alignment.Center,
+                IconButton(
+                    modifier = Modifier.size(48.dp),
+                    onClick = { showClearDialog = true },
                 ) {
                     Icon(
                         imageVector = AppIcons.Delete,
@@ -171,8 +169,9 @@ fun UpdateHistoryScreen(
                         isFirst = index == 0,
                         isLast = index == group.entries.lastIndex,
                         modifier = Modifier.animateItem(placementSpec = null),
+                        onClick = { detailEntry = entry; showDetail = true },
                     ) {
-                        HistoryRow(entry = entry, onShowDetail = { detailEntry = it; showDetail = true })
+                        HistoryRow(entry = entry)
                     }
                 }
             }
@@ -200,11 +199,7 @@ fun UpdateHistoryScreen(
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
-                "版本变化" to if (entry.previousVersionName.isEmpty()) {
-                    "首次安装 " + entry.versionName
-                } else {
-                    "${entry.previousVersionName} → ${entry.versionName}"
-                },
+                "版本变化" to "${entry.previousVersionName} → ${entry.versionName}",
                 "版本号" to entry.versionCode.takeIf { it > 0L }?.toString().orEmpty(),
                 "时间" to formatDateTimeFull(entry.installedAt),
             ),
@@ -229,41 +224,36 @@ private fun dayLabel(date: LocalDate): String {
 }
 
 @Composable
-private fun HistoryRow(
-    entry: UpdateHistoryEntry,
-    onShowDetail: (UpdateHistoryEntry) -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onShowDetail(entry) },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+private fun HistoryRow(entry: UpdateHistoryEntry) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HistoryRecordRow(
             icon = when {
-            // AppMarket 自己的记录（自更新）没有网络图标，用内置启动图标
-            entry.appId == SELF_UPDATE_APP_ID -> SelfAppIconMarker
-            else -> entry.icon
-        },
-            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
-            subtitle = if (entry.previousVersionName.isEmpty()) {
-                stringResource(Res.string.update_history_first_install, entry.versionName)
-            } else {
-                "${entry.previousVersionName} → ${entry.versionName}"
+                // AppMarket 自更新使用内置启动图标。
+                entry.appId == SELF_UPDATE_APP_ID -> SelfAppIconMarker
+                else -> entry.icon
             },
+            title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
+            subtitle = "${entry.previousVersionName} → ${entry.versionName}",
             time = formatTimeHm(entry.installedAt),
             sourceLabel = entry.source?.let { appSourceLabel(it) },
             sourceColor = entry.source?.let { appSourceBrandColor(it) } ?: MiuixTheme.colorScheme.primary,
         )
         val entryLog = entry.changeLog.toPlainStoreText()
-    if (entryLog.isNotBlank()) {
+        if (entryLog.isNotBlank()) {
             var expanded by rememberSaveable(entry.packageName, entry.installedAt) { mutableStateOf(false) }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize()) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize(
+                    animationSpec = folmeSpring(
+                        damping = 1f,
+                        response = 0.35f,
+                        visibilityThreshold = IntSize(1, 1),
+                    ),
+                ),
+            ) {
                 UpdateChangeLogText(
                     text = entryLog,
                     expanded = expanded,
                     onExpandedChange = { expanded = it },
-                    onOpenDetail = { onShowDetail(entry) },
                     onLongPress = null,
                 )
             }

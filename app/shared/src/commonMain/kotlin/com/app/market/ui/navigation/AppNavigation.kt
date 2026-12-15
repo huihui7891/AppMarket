@@ -32,6 +32,7 @@ import com.app.market.resources.update_available_title
 import com.app.market.resources.update_downloading
 import com.app.market.resources.update_now
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.screen.AboutIconSettingsScreen
 import com.app.market.ui.screen.AboutScreen
 import com.app.market.ui.screen.AppDetailScreen
 import com.app.market.ui.screen.DeviceProfileScreen
@@ -43,6 +44,7 @@ import com.app.market.ui.screen.InstallerSettingsScreen
 import com.app.market.ui.screen.MultiThreadSettingsScreen
 import com.app.market.ui.screen.SavedPackagesScreen
 import com.app.market.ui.screen.ProxySettingsScreen
+import com.app.market.ui.screen.GithubMirrorSettingsScreen
 import com.app.market.ui.screen.MiscSettingsScreen
 import com.app.market.ui.screen.TranslationSettingsScreen
 import com.app.market.ui.screen.SettingsCategoryScreen
@@ -350,7 +352,11 @@ fun AppNavigation(
                 AboutScreen(
                     onBack = { navigator.pop() },
                     onOpenUrl = { uriHandler.openUri(it) },
+                    onCustomizeIcon = { navigator.push(Route.AboutIconSettings) },
                 )
+            }
+            entry<Route.AboutIconSettings>(swipeDismiss = swipeBackDirection) {
+                AboutIconSettingsScreen(onBack = { navigator.pop() })
             }
             entry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<ThemeSettingsViewModel>()
@@ -358,6 +364,9 @@ fun AppNavigation(
             }
             entry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
                 ProxySettingsScreen(onBack = { navigator.pop() })
+            }
+            entry<Route.GithubMirrorSettings>(swipeDismiss = swipeBackDirection) {
+                GithubMirrorSettingsScreen(onBack = { navigator.pop() })
             }
             entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
                 MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
@@ -382,6 +391,7 @@ fun AppNavigation(
                     onNavigateTheme = { navigator.push(Route.ThemeSettings) },
                     onNavigateAbout = { navigator.push(Route.About) },
                     onNavigateProxy = { navigator.push(Route.ProxySettings) },
+                    onNavigateGithubMirror = { navigator.push(Route.GithubMirrorSettings) },
                     onNavigateMisc = { navigator.push(Route.MiscSettings) },
                     onNavigateTranslation = { navigator.push(Route.TranslationSettings) },
                 )

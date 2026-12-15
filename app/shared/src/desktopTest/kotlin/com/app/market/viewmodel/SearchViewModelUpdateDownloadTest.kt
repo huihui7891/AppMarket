@@ -181,7 +181,7 @@ private class RecordingDownloads : DownloadRepository {
     override val pendingUserAction = MutableStateFlow<InstallUserAction?>(null)
     val started = mutableListOf<DownloadMeta>()
 
-    override fun start(meta: DownloadMeta, installAfterDownload: Boolean) {
+    override fun start(meta: DownloadMeta, installAfterDownload: Boolean, saveUri: String?) {
         started += meta
     }
 
@@ -190,6 +190,7 @@ private class RecordingDownloads : DownloadRepository {
     override fun cancel(packageName: String, versionCode: Long) = Unit
     override fun cancel(key: DownloadTaskKey) = Unit
     override fun clear(packageName: String) = Unit
+    override fun clear(key: DownloadTaskKey) = Unit
     override fun consumePendingUserAction() = Unit
 }
 

@@ -27,15 +27,15 @@ import com.app.market.resources.update_available_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -265,9 +265,9 @@ class UpdatesViewModel(
                 // 对最近一次分源结果直接重合并，不用重新联网
                 val perSource = latestPerSourceResults
                 if (perSource.isNotEmpty()) {
-                    val merged = mergeByPriority(perSource.values.flatten(), nextPriority)
+                    val merged = mergeByPriority(dropAlreadyInstalled(perSource.values.flatten()), nextPriority)
                     _raw.update {
-                        it.copy(all = dropAlreadyInstalled(preserveKnownDeltaSizes(it.all, orderByPriority(merged))))
+                        it.copy(all = preserveKnownDeltaSizes(it.all, orderByPriority(merged)))
                     }
                 }
             }
@@ -430,7 +430,10 @@ class UpdatesViewModel(
             }.getOrDefault(emptyMap())
             // 登记本地版本：dropAlreadyInstalled 据此剔除已装上/已装更新版本的行，
             // 后续检查结果再把这些行带回来也会被同样剔掉
-            installed.forEach { (name, code) -> installedDuringCheck[name] = code }
+            // 查询挂起期间可能已收到新版本的安装通知，旧快照不能覆盖它。
+            installed.forEach { (name, code) ->
+                if (name !in installedDuringCheck) installedDuringCheck[name] = code
+            }
             val list = dropAlreadyInstalled(raw)
             if (list.isEmpty()) return@launch
             val ordered = orderByPriority(list)
@@ -485,15 +488,32 @@ class UpdatesViewModel(
             // 本次真正拿到完整结果的来源；只有这些来源的条目允许被覆盖
             val refreshedSources = linkedSetOf<AppSource>()
             val perSourceResults = mutableMapOf<AppSource, List<MarketAppInfo>>()
-            // 没有缓存时才把中间结果推给 UI；有缓存时等全部跑完一次性替换（和下拉刷新一致）
-            fun publish(list: List<MarketAppInfo>) {
-                if (keepPrevious) return
-                _raw.update { current ->
-                    current.copy(
-                        all = dropAlreadyInstalled(preserveKnownDeltaSizes(current.all, orderByPriority(list))),
-                        appListPermissionRequired = false,
-                    )
+            // 网络和超时留在后台。各来源只在 viewModelScope 的主线程汇总结果，
+            // 与包变更、缓存加载和优先级调整串行，避免并发覆盖已装版本和分源结果。
+            suspend fun collectSource(source: AppSource): Boolean {
+                var completed = false
+                flow<List<MarketAppInfo>> {
+                    withTimeoutOrNull(checkTimeoutFor(source)) {
+                        emitAll(sources.checkUpdatesFlow(source))
+                        completed = true
+                    }
+                }.flowOn(Dispatchers.Default).collect { updates ->
+                    perSourceResults[source] = updates
+                    latestPerSourceResults = perSourceResults.toMap()
+                    if (!keepPrevious) {
+                        val merged = mergeByPriority(
+                            dropAlreadyInstalled(perSourceResults.values.flatten()),
+                            prefs.updateSourcePriority.value,
+                        )
+                        _raw.update { current ->
+                            current.copy(
+                                all = preserveKnownDeltaSizes(current.all, orderByPriority(merged)),
+                                appListPermissionRequired = false,
+                            )
+                        }
+                    }
                 }
+                return completed
             }
             try {
                 // 多选：只勾了一路时走单源分支（保留原有的单源提示/对账行为），
@@ -501,11 +521,9 @@ class UpdatesViewModel(
                 val selectedSource = prefs.updateSources.value.ifEmpty {
                     AppSource.UpdateSourceOptions.toSet()
                 }.singleOrNull()
-                var latestLiveUpdates: List<MarketAppInfo>? = null
                 if (selectedSource == null) {
-                    // 全部来源：并发检查，单源失败不拖垮整体，同一应用取最高版本号展示
+                    // 多来源并发检查，按优先级合并仍可更新的版本。
                     val pendingSources = remainingCheckSources.toList()
-                    var succeededSources = 0
                     coroutineScope {
                         pendingSources.forEach { source ->
                             launch {
@@ -514,28 +532,7 @@ class UpdatesViewModel(
                                 var completed = false
                                 var cancelled = false
                                 try {
-                                    // 卡住的来源（lsposed / GitHub / GitLab 等自建源常见）不能拖住整体：
-                                    // 超时即视为该源失败，进度条推进，最后统一提示哪几个源跳过了。
-                                    // 关键：整段检查放到 Default 线程。
-                                    // viewModelScope 默认跑在 Main，一旦用户进设置页（大量包管理查询/重组），
-                                    // 主线程被占满，检查的续体迟迟拿不到线程，wall-clock 超时就会先到 —— 表现为
-                                    // 「检查更新时打开设置就提示检查超时」。放到 Default 后与 UI 线程解耦。
-                                    withContext(Dispatchers.Default) {
-                                    withTimeoutOrNull(checkTimeoutFor(source)) {
-                                    sources.checkUpdatesFlow(source).collect { updates ->
-                                        perSourceResults[source] = updates
-                                        latestPerSourceResults = perSourceResults.toMap()
-                                        val merged = mergeByPriority(
-                                            perSourceResults.values.flatten(),
-                                            prefs.updateSourcePriority.value,
-                                        )
-                                        latestLiveUpdates = merged
-                                        publish(merged)
-                                    }
-                                    completed = true
-                                    succeededSources++
-                                    }
-                                    }
+                                    completed = collectSource(source)
                                 } catch (e: CancellationException) {
                                     cancelled = true
                                     throw e
@@ -547,42 +544,26 @@ class UpdatesViewModel(
                                         "UpdateCheck[$source] failed: ${e::class.simpleName}: ${e.message}",
                                     )
                                 } finally {
-                                    if (cancelled) {
-                                        // 切后台被打断：保留在待检查列表，回前台续跑，不算超时
-                                    } else {
-                                        synchronized(refreshedSources) {
-                                            remainingCheckSources.remove(source)
-                                            // 只有完整跑完的来源才允许覆盖旧条目
-                                            if (completed) refreshedSources.add(source)
+                                    if (!cancelled) {
+                                        remainingCheckSources.remove(source)
+                                        if (completed) refreshedSources.add(source)
+                                        if (!completed && source !in perSourceResults) timedOut.add(source)
+                                        _raw.update { current ->
+                                            current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
                                         }
-                                        // 只有真正没跑完（超时）才计入「跳过」，空结果不算
-                                        if (!completed && perSourceResults[source] == null) {
-                                            synchronized(timedOut) { timedOut.add(source) }
-                                        }
-                                    }
-                                    _raw.update { current ->
-                                        current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
                                     }
                                 }
                             }
                         }
                     }
-                    if (succeededSources == 0) {
+                    if (refreshedSources.isEmpty()) {
                         throw IllegalStateException("All update sources failed")
                     }
                 } else {
                     var completed = false
                     var cancelled = false
                     try {
-                        withContext(Dispatchers.Default) {
-                        withTimeoutOrNull(checkTimeoutFor(selectedSource)) {
-                        sources.checkUpdatesFlow(selectedSource).collect { updates ->
-                            latestLiveUpdates = updates
-                            publish(updates)
-                        }
-                        completed = true
-                        }
-                        }
+                        completed = collectSource(selectedSource)
                     } catch (e: CancellationException) {
                         cancelled = true
                         throw e
@@ -592,9 +573,7 @@ class UpdatesViewModel(
                         } else {
                             remainingCheckSources.remove(selectedSource)
                             if (completed) refreshedSources.add(selectedSource)
-                            if (!completed && latestLiveUpdates == null) {
-                                synchronized(timedOut) { timedOut.add(selectedSource) }
-                            }
+                            if (!completed && selectedSource !in perSourceResults) timedOut.add(selectedSource)
                             _raw.update { current ->
                                 current.copy(checkDone = (current.checkDone + 1).coerceAtMost(current.checkTotal))
                             }
@@ -605,25 +584,13 @@ class UpdatesViewModel(
                 // 按来源对齐缓存：本轮「完整拉到结果」的来源，以这次结果为准 ——
                 // 缓存里属于这些来源、但这次结果里没有的应用，一律移除（来源撤下的更新不再残留）。
                 // 失败 / 超时 / 本轮没跑到的来源，旧条目原样保留，不会被空结果冲掉。
-                val freshFromRefreshed = (latestLiveUpdates ?: emptyList())
-                    .filter { it.source in refreshedSources }
+                val freshFromRefreshed = perSourceResults.filterKeys { it in refreshedSources }.values.flatten()
                 val keptFromBefore = listBeforeCheck.filter { it.source !in refreshedSources }
-                val orderedUpdates = if (refreshedSources.isEmpty()) {
-                    orderByPriority(listBeforeCheck)
-                } else {
-                    orderByPriority(
-                        mergeByPriority(
-                            freshFromRefreshed + keptFromBefore,
-                            prefs.updateSourcePriority.value,
-                        ),
-                    )
-                }
-                // 有来源成功时，即使它这次一条更新都没有，也照此覆盖（= 清掉该来源的失效缓存）；
-                // 只有「一个来源都没跑成」时才沿用检查前的列表。
-                val finalList = if (refreshedSources.isEmpty() && listBeforeCheck.isNotEmpty()) {
-                    listBeforeCheck
-                } else {
-                    orderedUpdates
+                // 两份快照都可能早于安装通知。先剔除已安装版本，再按来源选取仍可更新的版本。
+                // 展示和落盘共用这一份结果，超时保留的旧行也必须经过相同检查。
+                val candidates = dropAlreadyInstalled(freshFromRefreshed + keptFromBefore)
+                val finalList = if (refreshedSources.isEmpty()) candidates else {
+                    orderByPriority(mergeByPriority(candidates, prefs.updateSourcePriority.value))
                 }
                 _raw.update {
                     it.copy(

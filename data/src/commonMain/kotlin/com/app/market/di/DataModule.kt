@@ -166,7 +166,7 @@ private val commonDataModule = module {
     singleOf(::TapTapRepositoryImpl) { bind<TapTapRepository>() }
     singleOf(::CoolapkApi)
     single { GithubTokenHolder() }
-    single { ReleaseApi(get(), get()) }
+    single { ReleaseApi(get(), get(), get()) }
     singleOf(::ReleaseTokenRepositoryImpl) { bind<ReleaseTokenRepository>() }
     // cpuArchitecture 带默认值，同 LsposedRepository，显式传入避免 Koin 解析 String
     single { ReleaseSourceRepository(get(), get(), get(), get(), cpuArchitecture = "arm64-v8a,armeabi-v7a") }

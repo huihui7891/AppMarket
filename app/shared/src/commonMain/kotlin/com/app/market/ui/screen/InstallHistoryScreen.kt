@@ -1,14 +1,11 @@
 package com.app.market.ui.screen
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -143,14 +140,9 @@ fun InstallHistoryScreen(
                     CardSegmentContainer(
                         isFirst = index == 0,
                         isLast = index == items.lastIndex,
+                        onClick = { detailEntry = entry; showDetail = true },
                     ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { detailEntry = entry; showDetail = true },
-                        ) {
-                            InstallHistoryRow(entry = entry)
-                        }
+                        InstallHistoryRow(entry = entry)
                     }
                 }
             }

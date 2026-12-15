@@ -1,7 +1,6 @@
 package com.app.market.ui.component
 
 import com.app.market.ui.theme.isGlassMode
-import com.app.market.ui.theme.LocalAppBackgroundImage
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.toPlainStoreText
@@ -36,12 +35,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import kotlinx.coroutines.delay
-import com.app.market.ui.theme.PopupTheme
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.composed
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import com.app.market.resources.more_options
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -57,7 +63,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -105,12 +110,8 @@ import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.CardColors
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -625,7 +626,6 @@ fun AppRow(
                             text = app.changeLog.toPlainStoreText().ifBlank { noChangeLogText },
                             expanded = changeLogExpanded,
                             onExpandedChange = { changeLogExpanded = it },
-                            onOpenDetail = onOpenDetail,
                             onLongPress = onRowLongPress,
                         )
                     } else if (app.source == AppSource.GITHUB) {
@@ -755,18 +755,12 @@ internal fun UpdateChangeLogText(
     text: String,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    onOpenDetail: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val style = MiuixTheme.textStyles.body2
     val bodyColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val actionColor = MiuixTheme.colorScheme.primary
-    val actionBackground = if (LocalAppBackgroundImage.current != null) {
-        Color.Transparent
-    } else {
-        MiuixTheme.colorScheme.surfaceVariant
-    }
     val expandText = stringResource(Res.string.expand_change_log)
     val collapseText = stringResource(Res.string.collapse_change_log)
 
@@ -794,8 +788,6 @@ internal fun UpdateChangeLogText(
                     style = style,
                     color = bodyColor,
                     maxLines = Int.MAX_VALUE,
-                    onOpenDetail = onOpenDetail,
-                    onLongPress = onLongPress,
                 )
             }
 
@@ -806,8 +798,6 @@ internal fun UpdateChangeLogText(
                         style = style,
                         color = bodyColor,
                         maxLines = Int.MAX_VALUE,
-                        onOpenDetail = onOpenDetail,
-                        onLongPress = onLongPress,
                     )
                     ChangeLogActionText(
                         text = collapseText,
@@ -830,30 +820,16 @@ internal fun UpdateChangeLogText(
                         style = style,
                         color = bodyColor,
                         maxLines = CollapsedChangeLogMaxLines,
-                        onOpenDetail = onOpenDetail,
-                        onLongPress = onLongPress,
                         modifier = Modifier.weight(1f),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.width(24.dp).height(22.dp).background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        actionBackground,
-                                    ),
-                                ),
-                            ),
-                        )
-                        ChangeLogActionText(
-                            text = expandText,
-                            style = style,
-                            color = actionColor,
-                            onClick = { onExpandedChange(true) },
-                            onLongPress = onLongPress,
-                            modifier = Modifier.background(actionBackground),
-                        )
-                    }
+                    Spacer(Modifier.width(24.dp).height(22.dp))
+                    ChangeLogActionText(
+                        text = expandText,
+                        style = style,
+                        color = actionColor,
+                        onClick = { onExpandedChange(true) },
+                        onLongPress = onLongPress,
+                    )
                 }
             }
         }
@@ -866,8 +842,6 @@ private fun ChangeLogBodyText(
     style: TextStyle,
     color: Color,
     maxLines: Int,
-    onOpenDetail: () -> Unit,
-    onLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     BasicText(
@@ -875,12 +849,7 @@ private fun ChangeLogBodyText(
         style = style.copy(color = color),
         maxLines = maxLines,
         overflow = if (maxLines == CollapsedChangeLogMaxLines) TextOverflow.Ellipsis else TextOverflow.Clip,
-        modifier = modifier.pointerInput(text, onOpenDetail, onLongPress) {
-            detectTapGestures(
-                onLongPress = { onLongPress?.invoke() },
-                onTap = { onOpenDetail() },
-            )
-        },
+        modifier = modifier,
     )
 }
 
@@ -930,117 +899,134 @@ private fun appVersionSizeText(app: MarketAppInfo) = buildAnnotatedString {
     }
 }
 
-/** OS4 玻璃下拉菜单壳：窗口级承载（无全局变灰蒙层）+ GlassDropdownPopup 弹出动画。 */
+/** 弹窗在页面采样层之外。面板退出组合后立即释放全屏触摸层。 */
+@Composable
+private fun GlassMenuHost(
+    show: Boolean,
+    content: @Composable BoxScope.(Modifier) -> Unit,
+) {
+    var panelAttached by remember { mutableStateOf(false) }
+    if (!show && !panelAttached) return
+
+    // 面板退出组合才释放宿主，保留 Miuix 的收起动画。
+    val panelModifier = remember {
+        Modifier.composed {
+            DisposableEffect(Unit) {
+                panelAttached = true
+                onDispose { panelAttached = false }
+            }
+            Modifier
+        }
+    }
+    MiuixPopupUtils.PopupLayout(
+        visible = remember { mutableStateOf(true) },
+        enableWindowDim = false,
+        enableBackHandler = false,
+        enterTransition = EnterTransition.None,
+        exitTransition = ExitTransition.None,
+        renderInRootScaffold = true,
+    ) {
+        Box(Modifier.fillMaxSize()) { content(panelModifier) }
+    }
+}
+
+@Composable
+internal fun AppDropdownPopup(
+    show: Boolean,
+    anchorBounds: Rect,
+    anchor: GlassPopupAnchor,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val backdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+    val visuals = appDropdownPopupVisuals()
+    GlassMenuHost(show) { panelModifier ->
+        GlassDropdownPopup(
+            show = show,
+            onDismissRequest = onDismissRequest,
+            anchorBounds = anchorBounds,
+            backdrop = backdrop,
+            modifier = panelModifier,
+            anchor = anchor,
+            visuals = visuals,
+        ) {
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun AppGlassDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     anchorBounds: Rect,
     items: List<Pair<String, () -> Unit>>,
-    /** 触发按钮与弹窗共享的锚点：按钮挂 glassPopupAnchorValue 后，展开时按钮值淡出（与快捷切换一致）。 */
-    anchor: top.yukonga.miuix.kmp.glass.GlassPopupAnchor = rememberGlassPopupAnchor(),
+    anchor: GlassPopupAnchor = rememberGlassPopupAnchor(),
 ) {
-    val mounted = remember { mutableStateOf(false) }
-    val popupBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-    val popupVisuals = appDropdownPopupVisuals()
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            mounted.value = true
-        } else if (mounted.value) {
-            delay(700)
-            mounted.value = false
-        }
-    }
-    if (mounted.value) {
-        PopupTheme {
-        MiuixPopupUtils.PopupLayout(
-            visible = mounted,
-            enableWindowDim = false,
-            enableBackHandler = true,
-            enterTransition = EnterTransition.None,
-            exitTransition = ExitTransition.None,
-            renderInRootScaffold = true,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                GlassDropdownPopup(
-                    show = expanded,
-                    onDismissRequest = onDismissRequest,
-                    anchorBounds = anchorBounds,
-                    backdrop = popupBackdrop,
-                    visuals = popupVisuals,
-                    anchor = anchor,
-                ) {
-                    items.forEachIndexed { index, (text, action) ->
-                        GlassPopupItem(
-                            text = text,
-                            onClick = {
-                                onDismissRequest()
-                                action()
-                            },
-                        )
-                    }
-                }
-            }
-        }
+    AppDropdownPopup(
+        show = expanded,
+        onDismissRequest = onDismissRequest,
+        anchorBounds = anchorBounds,
+        anchor = anchor,
+    ) {
+        items.forEach { (text, action) ->
+            GlassPopupItem(
+                text = text,
+                onClick = {
+                    onDismissRequest()
+                    action()
+                },
+            )
         }
     }
 }
 
-/**
- * OS4 图标菜单壳：与 [AppGlassDropdownMenu] 相同的窗口级承载和背景材质，
- * 但用库自带 GlassIconDropdownMenu，从 ⋮ 按钮形变展开（与 InstallerX 记录页一致）。
- * 调用方按钮需挂 glassPopupAnchor(anchor, ...)，图标挂 glassPopupAnchorContent(anchor)。
- */
 @Composable
 internal fun AppIconDropdownMenu(
-    show: Boolean,
-    onDismissRequest: () -> Unit,
-    anchor: top.yukonga.miuix.kmp.glass.GlassPopupAnchor = rememberGlassPopupAnchor(),
-    anchorContent: @Composable () -> Unit,
     items: List<Pair<String, () -> Unit>>,
+    modifier: Modifier = Modifier,
+    inline: Boolean = false,
+    iconTint: Color = MiuixTheme.colorScheme.onSurfaceVariantActions,
 ) {
-    val mounted = remember { mutableStateOf(false) }
-    val popupBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-    val popupVisuals = appDropdownPopupVisuals()
-    LaunchedEffect(show) {
-        if (show) {
-            mounted.value = true
-        } else if (mounted.value) {
-            // 必须等库自己的收起 spring 动画（缩回锚点圆 + 淡出）收敛后再卸载承载窗口，
-            // 否则动画尾段被硬切，表现为「白色背景缩成圆后直接消失」。
-            delay(1000)
-            mounted.value = false
-        }
+    var show by remember { mutableStateOf(false) }
+    val anchor = rememberGlassPopupAnchor()
+    val hideAnchorSurface = !inline
+    val buttonSize = if (inline) 32.dp else GlassTopAppBarDefaults.ButtonSize
+    val menuIcon: @Composable () -> Unit = {
+        Icon(
+            imageVector = AppIcons.More,
+            contentDescription = stringResource(Res.string.more_options),
+            tint = iconTint,
+            modifier = Modifier.size(24.dp),
+        )
     }
-    val entries = listOf(
-        DropdownEntry(
-            items = items.map { (text, action) -> DropdownItem(text = text, onClick = action) },
-        ),
-    )
-    if (mounted.value) {
-        PopupTheme {
-            MiuixPopupUtils.PopupLayout(
-                visible = mounted,
-                enableWindowDim = false,
-                enableBackHandler = true,
-                enterTransition = EnterTransition.None,
-                exitTransition = ExitTransition.None,
-                renderInRootScaffold = true,
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    GlassIconDropdownMenu(
-                        show = show,
-                        onDismissRequest = onDismissRequest,
-                        anchor = anchor,
-                        anchorContent = anchorContent,
-                        entries = entries,
-                        backdrop = popupBackdrop,
-                        visuals = popupVisuals,
-                        collapseOnSelection = true,
-                    )
-                }
-            }
-        }
+    // 锚点和动画中的图标副本共用尺寸与内容。顶栏按钮的玻璃进度由 GlassTopAppBar 提供。
+    GlassIconButton(
+        onClick = { show = true },
+        modifier = modifier.glassPopupAnchor(anchor, cornerRadius = buttonSize / 2),
+        size = buttonSize,
+        surfaceAlpha = 0f,
+        shadow = null,
+        fill = if (hideAnchorSurface) Color.Transparent else GlassTopAppBarDefaults.buttonFill(),
+        stroke = if (hideAnchorSurface) null else GlassTopAppBarDefaults.buttonStroke(),
+    ) {
+        Box(Modifier.glassPopupAnchorContent(anchor)) { menuIcon() }
+    }
+    val backdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+    val visuals = appDropdownPopupVisuals()
+    GlassMenuHost(show) { panelModifier ->
+        GlassIconDropdownMenu(
+            show = show,
+            onDismissRequest = { show = false },
+            anchor = anchor,
+            anchorContent = menuIcon,
+            entries = listOf(
+                DropdownEntry(items = items.map { (text, action) -> DropdownItem(text = text, onClick = action) }),
+            ),
+            backdrop = backdrop,
+            modifier = panelModifier,
+            visuals = visuals,
+        )
     }
 }
 

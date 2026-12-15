@@ -2,30 +2,20 @@ package com.app.market.ui.component
 
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxSize
-import kotlinx.coroutines.delay
-import com.app.market.ui.theme.PopupTheme
-import top.yukonga.miuix.kmp.material.GlassStyles
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
-import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -36,77 +26,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.widget.MiuixDropdown
-import top.yukonga.miuix.kmp.basic.DropdownDefaults
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 import kotlin.math.roundToInt
 
-/**
- * 更新来源优先级选择框。
- *
- * 完全套用 miuix 下拉的组成（源码 popup/WindowDropdownPopup.kt）：
- * `WindowListPopup(Align.End)` + `ListPopupColumn` + `DropdownImpl` 同构行。
- * 行布局/字号/字重/颜色/内边距逐项取自 basic/Dropdown.kt 的 `DropdownImpl`，
- * 仅把尾部 Check 图标槽位换成 ≡ 拖动手柄；整行长按、或直接按住 ≡ 均可拖动排序。
- * 关闭即保存（与下拉选择即生效一致）。
- */
-/** 与其他玻璃下拉同一套外壳：窗口级承载（无全局变灰蒙层）+ GlassDropdownPopup 弹出动画，锚定到设置行。 */
-@Composable
-private fun GlassWindowListPopup(
-    show: Boolean,
-    anchorBounds: Rect,
-    anchor: GlassPopupAnchor,
-    onDismissRequest: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val mounted = remember { mutableStateOf(false) }
-    val pageBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-    LaunchedEffect(show) {
-        if (show) {
-            mounted.value = true
-        } else if (mounted.value) {
-            delay(700)
-            mounted.value = false
-        }
-    }
-    if (mounted.value) {
-        PopupTheme {
-        MiuixPopupUtils.PopupLayout(
-            visible = mounted,
-            enableWindowDim = false,
-            enableBackHandler = true,
-            enterTransition = EnterTransition.None,
-            exitTransition = ExitTransition.None,
-            renderInRootScaffold = true,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                GlassDropdownPopup(
-                    show = show,
-                    onDismissRequest = onDismissRequest,
-                    anchorBounds = anchorBounds,
-                    backdrop = pageBackdrop,
-                    visuals = appDropdownPopupVisuals(),
-                    anchor = anchor,
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-    }
-}
-
+/** 来源优先级支持整行长按拖动和直接拖动手柄，关闭面板时提交。 */
 @Composable
 fun UpdateSourcePriorityPicker(
     show: Boolean,
@@ -150,8 +81,7 @@ fun UpdateSourcePriorityPicker(
         dragOffset = 0f
     }
 
-    // 与 WindowDropdownPopup 的组装逐项一致（默认锚点/默认 200dp 最小宽度/Align.End）
-    GlassWindowListPopup(
+    AppDropdownPopup(
         show = show,
         anchorBounds = anchorBounds,
         anchor = anchor,
@@ -160,25 +90,48 @@ fun UpdateSourcePriorityPicker(
             onDismissRequest()
         },
     ) {
-        ListPopupColumn {
-            localOrder.forEach { source ->
-                key(source) {
-                    val dragging = draggingSource == source
-                    val colors = DropdownDefaults.dropdownColors()
-                    val topPadding =
-                        if (source == localOrder.first()) DropdownDefaults.FirstLastVerticalPadding
-                        else DropdownDefaults.MiddleVerticalPadding
-                    val bottomPadding =
-                        if (source == localOrder.last()) DropdownDefaults.FirstLastVerticalPadding
-                        else DropdownDefaults.MiddleVerticalPadding
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+        localOrder.forEach { source ->
+            key(source) {
+                val dragging = draggingSource == source
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = GlassPopupDefaults.ItemMinHeight)
+                        .onSizeChanged { rowHeightPx = it.height.toFloat() }
+                        .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
+                        .pointerInput(source) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { startDrag(source) },
+                                onDragEnd = { endDrag() },
+                                onDragCancel = { endDrag() },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    applyDrag(amount.y)
+                                },
+                            )
+                        }
+                        .padding(
+                            horizontal = GlassPopupDefaults.ItemPaddingHorizontal,
+                            vertical = GlassPopupDefaults.ItemPaddingVertical,
+                        ),
+                ) {
+                    Text(
+                        text = appSourceLabel(source),
+                        modifier = Modifier.weight(1f),
+                        fontSize = MiuixTheme.textStyles.body1.fontSize,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // 手柄可直接拖动，其他区域长按后拖动。
+                    Box(
                         modifier = Modifier
-                            .onSizeChanged { rowHeightPx = it.height.toFloat() }
-                            .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
+                            .padding(start = GlassPopupDefaults.ItemIconGap)
+                            .size(GlassPopupDefaults.ItemIconSize)
                             .pointerInput(source) {
-                                detectDragGesturesAfterLongPress(
+                                detectDragGestures(
                                     onDragStart = { startDrag(source) },
                                     onDragEnd = { endDrag() },
                                     onDragCancel = { endDrag() },
@@ -187,61 +140,23 @@ fun UpdateSourcePriorityPicker(
                                         applyDrag(amount.y)
                                     },
                                 )
-                            }
-                            .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
-                            .padding(top = topPadding, bottom = bottomPadding),
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        // 文本块与 DropdownImpl 的 innerRow 一致（限宽 216dp）
-                        Row(
-                            modifier = Modifier.widthIn(max = DropdownDefaults.MaxItemTextWidth),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Start,
-                        ) {
-                            Text(
-                                text = appSourceLabel(source),
-                                fontSize = MiuixTheme.textStyles.body1.fontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.contentColor,
-                            )
-                        }
-                        // 尾部 ≡ 手柄：与 DropdownImpl 的 Check 图标同槽位
-                        //（padding(start=12dp) + size(20dp)），按住即可拖动（无需长按）
-                        Box(
-                            modifier = Modifier
-                                .padding(start = DropdownDefaults.CheckIconStartPadding)
-                                .size(DropdownDefaults.CheckIconSize)
-                                .pointerInput(source) {
-                                    detectDragGestures(
-                                        onDragStart = { startDrag(source) },
-                                        onDragEnd = { endDrag() },
-                                        onDragCancel = { endDrag() },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            applyDrag(amount.y)
-                                        },
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "≡",
-                                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.summaryColor,
-                            )
-                        }
+                        Text(
+                            text = "≡",
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        )
                     }
                 }
             }
         }
     }
 }
-/**
- * 更新来源多选面板。
- *
- * 与 [UpdateSourcePriorityPicker] 共用同一套玻璃弹层外壳与行样式，
- * 只是尾部的拖动柄换成勾选标记：点一行即切换该来源是否参与更新检查，关闭面板时提交。
- */
+
+/** 更新与搜索的来源多选共用 Miuix 菜单项，关闭面板时提交。 */
 @Composable
 fun UpdateSourceSelectionPicker(
     show: Boolean,
@@ -254,7 +169,7 @@ fun UpdateSourceSelectionPicker(
 ) {
     val haptics = LocalHapticFeedback.current
     val localSelected = remember(show) { mutableStateListOf<AppSource>().apply { addAll(selected) } }
-    GlassWindowListPopup(
+    AppDropdownPopup(
         show = show,
         anchorBounds = anchorBounds,
         anchor = anchor,
@@ -264,79 +179,22 @@ fun UpdateSourceSelectionPicker(
             onDismissRequest()
         },
     ) {
-        ListPopupColumn {
-            options.forEach { source ->
-                key(source) {
-                    val checked = source in localSelected
-                    val colors = DropdownDefaults.dropdownColors()
-                    val topPadding =
-                        if (source == options.first()) DropdownDefaults.FirstLastVerticalPadding
-                        else DropdownDefaults.MiddleVerticalPadding
-                    val bottomPadding =
-                        if (source == options.last()) DropdownDefaults.FirstLastVerticalPadding
-                        else DropdownDefaults.MiddleVerticalPadding
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                if (checked) localSelected.remove(source) else localSelected.add(source)
-                            }
-                            .padding(horizontal = DropdownDefaults.InsideHorizontalPadding)
-                            .padding(top = topPadding, bottom = bottomPadding),
-                    ) {
-                        Row(
-                            modifier = Modifier.widthIn(max = DropdownDefaults.MaxItemTextWidth),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Start,
-                        ) {
-                            // 字号/字重与原生下拉项一致（DropdownImpl 用 headline1 + Medium），
-                            // 选中项文字取主题色，和系统下拉的选中态完全一样
-                            Text(
-                                text = appSourceLabel(source),
-                                fontSize = MiuixTheme.textStyles.headline1.fontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = if (checked) MiuixTheme.colorScheme.primary else colors.contentColor,
-                            )
-                        }
-                        // 尾部勾选槽位与 DropdownImpl 的 Check 图标同规格：
-                        // 用主题色画勾（两条圆头线），避免「✓」字体在不同机型上大小/基线乱跳
-                        Box(
-                            modifier = Modifier
-                                .padding(start = DropdownDefaults.CheckIconStartPadding)
-                                .size(DropdownDefaults.CheckIconSize),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (checked) {
-                                val checkColor = MiuixTheme.colorScheme.primary
-                                androidx.compose.foundation.Canvas(Modifier.size(DropdownDefaults.CheckIconSize)) {
-                                    val w = size.width
-                                    val h = size.height
-                                    val stroke = w * 0.11f
-                                    val path = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(w * 0.20f, h * 0.52f)
-                                        lineTo(w * 0.42f, h * 0.74f)
-                                        lineTo(w * 0.80f, h * 0.28f)
-                                    }
-                                    drawPath(
-                                        path = path,
-                                        color = checkColor,
-                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                            width = stroke,
-                                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        options.forEach { source ->
+            key(source) {
+                val checked = source in localSelected
+                GlassPopupItem(
+                    text = appSourceLabel(source),
+                    selected = checked,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        if (checked) localSelected.remove(source) else localSelected.add(source)
+                    },
+                )
             }
         }
     }
 }
+
 /**
  * 搜索页的来源快捷切换：就是原本的单选下拉框（[MiuixDropdown]），
  * 仅在「设置里的多选来源」超过一个时，于**首位**多出一项「聚合/全部」——

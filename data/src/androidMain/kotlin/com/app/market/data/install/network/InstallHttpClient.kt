@@ -7,6 +7,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
+import com.app.market.data.platform.installGithubMirror
 import com.app.market.data.platform.marketProxySelector
 import com.app.market.domain.repository.ProxySettingsRepository
 
@@ -20,6 +21,7 @@ internal class InstallHttpClient(private val proxySettings: ProxySettingsReposit
         install(HttpCookies) {
             storage = AcceptAllCookiesStorage()
         }
+        installGithubMirror(proxySettings)
         install(HttpTimeout) {
             requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
             connectTimeoutMillis = 20_000L

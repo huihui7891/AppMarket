@@ -1,9 +1,8 @@
-# GitLab CI：Android 构建 + Pages 发布
+# GitLab CI：Android 构建
 # 全部 job 只能手动触发：push / MR / tag 不会创建任何 pipeline（完全不会自动跑）。
 # 出包方式：CI/CD → Pipelines → Run pipeline（选分支） 。
 stages:
   - build
-  - deploy
 
 # 编译 Android：签名材料从 CI 变量读取（SIGNING_KEY / KEY_STORE_PASSWORD / ALIAS / KEY_PASSWORD）。
 # 缺 SIGNING_KEY 时退化为 debug 构建，保证 job 仍能验证编译。
@@ -72,17 +71,3 @@ build-android:
     - if: $CI_PIPELINE_SOURCE == "pipeline"
     - when: never
 
-# 把 website/ 发布到 GitLab Pages（同样手动）
-pages:
-  stage: deploy
-  script:
-    - mkdir -p public
-    - cp -r website/. public/
-    - ls -R public | head -40
-  artifacts:
-    paths:
-      - public
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_PIPELINE_SOURCE == "pipeline"
-    - when: never

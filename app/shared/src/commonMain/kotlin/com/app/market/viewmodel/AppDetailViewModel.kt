@@ -24,7 +24,9 @@ import com.app.market.platform.UiPlatform
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.actionKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
@@ -230,8 +232,10 @@ class AppDetailViewModel(
                     versionName = "", versionCode = 0L, icon = "", apkSize = 0L,
                     ratingScore = 0.0, openLink = "https://github.com/$path", source = source))
             }
-            val cached = runCatchingCancellable { prefs.readPageCache(cacheKey) }.getOrNull()
-                ?.let(PageCacheCodec::decodeDetail)
+            val cached = withContext(Dispatchers.Default) {
+                runCatchingCancellable { prefs.readPageCache(cacheKey) }.getOrNull()
+                    ?.let(PageCacheCodec::decodeDetail)
+            }
             if (cached != null) {
                 val local = cached.withInstalledState()
                 _moduleReleasesLoading.value = true
@@ -240,14 +244,18 @@ class AppDetailViewModel(
                 loadModuleAssets(local.app)
             }
             try {
-                val detail = sources.appDetail(source, appId, packageName, externalQuery).withInstalledState()
+                val detail = withContext(Dispatchers.Default) {
+                    sources.appDetail(source, appId, packageName, externalQuery).withInstalledState()
+                }
                 _moduleReleasesLoading.value = true
                 _uiState.update {
                     it.copy(loading = false, errorMessage = "", detail = detail, actionKind = detail.app.actionKind())
                 }
-                val encoded = PageCacheCodec.encodeDetail(detail)
-                if (encoded != cached?.let(PageCacheCodec::encodeDetail)) {
-                    runCatchingCancellable { prefs.writePageCache(cacheKey, encoded) }
+                withContext(Dispatchers.Default) {
+                    val encoded = PageCacheCodec.encodeDetail(detail)
+                    if (encoded != cached?.let(PageCacheCodec::encodeDetail)) {
+                        runCatchingCancellable { prefs.writePageCache(cacheKey, encoded) }
+                    }
                 }
                 loadOptionalSections(source, detail)
                 loadModuleAssets(detail.app)
@@ -329,7 +337,8 @@ class AppDetailViewModel(
             return
         }
         val identity = "${app.source.token}:${app.openLink.ifBlank { app.packageName }}"
-        val cacheKey = "module_releases_v1:$identity"
+        // 旧版 GitHub 发布缓存内含当时的镜像前缀，新缓存只存原始附件地址。
+        val cacheKey = if (app.source == AppSource.GITHUB) "module_releases_v2:$identity" else "module_releases_v1:$identity"
         if (moduleCacheIdentity == identity && releasesJob?.isActive == true) return
         if (moduleCacheIdentity != identity) {
             moduleCacheIdentity = identity
@@ -340,14 +349,14 @@ class AppDetailViewModel(
         val releasesGeneration = ++moduleReleasesGeneration
         releasesJob?.cancel()
         assetsJob = viewModelScope.launch {
-            runCatchingCancellable { sources.moduleAssets(app.source, app) }
-                .onSuccess { assets ->
-                    _moduleAssets.value = assets
-                    if (assets.none { it.name == _selectedAssetName.value }) {
-                        _selectedAssetName.value = assets.firstOrNull()?.name
-                    }
+            runCatchingCancellable {
+                withContext(Dispatchers.Default) { sources.moduleAssets(app.source, app) }
+            }.onSuccess { assets ->
+                _moduleAssets.value = assets
+                if (assets.none { it.name == _selectedAssetName.value }) {
+                    _selectedAssetName.value = assets.firstOrNull()?.name
                 }
-                .onFailure { uiPlatform.showToast(it.message ?: "获取下载附件失败") }
+            }.onFailure { uiPlatform.showToast(it.message ?: "获取下载附件失败") }
         }
         _moduleReleasesLoading.value = true
         releasesJob = viewModelScope.launch {

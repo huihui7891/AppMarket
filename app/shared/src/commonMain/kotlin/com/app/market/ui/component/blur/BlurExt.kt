@@ -80,17 +80,25 @@ fun rememberBlurEnabled(): State<Boolean> {
 fun rememberBackgroundGlassBackdrop(): LayerBackdrop? {
     val image = LocalAppBackgroundImage.current ?: return null
     if (!isRuntimeShaderSupported()) return null
-    val surface = LocalOpaqueSurface.current
-    return rememberLayerBackdrop {
-        drawRect(surface)
-        if (size.width > 0f && size.height > 0f) {
-            val scale = maxOf(size.width / image.width, size.height / image.height)
-            val width = (image.width * scale).roundToInt()
-            val height = (image.height * scale).roundToInt()
-            drawImage(image, dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - width) / 2f).roundToInt(), ((size.height - height) / 2f).roundToInt()), dstSize = IntSize(width, height))
-        }
-        // 采样层只记录底图，避免将使用该采样层的卡片再次录入。
-    }
+    // rc06 会自动录制内容，纯壁纸采样层要挂在独立的空节点上。
+    return rememberLayerBackdrop(
+        backgroundColor = LocalOpaqueSurface.current,
+        onDrawUnderlay = {
+            if (size.width > 0f && size.height > 0f) {
+                val scale = maxOf(size.width / image.width, size.height / image.height)
+                val width = (image.width * scale).roundToInt()
+                val height = (image.height * scale).roundToInt()
+                drawImage(
+                    image,
+                    dstOffset = androidx.compose.ui.unit.IntOffset(
+                        ((size.width - width) / 2f).roundToInt(),
+                        ((size.height - height) / 2f).roundToInt(),
+                    ),
+                    dstSize = IntSize(width, height),
+                )
+            }
+        },
+    )
 }
 
 /**
@@ -106,11 +114,7 @@ fun BackgroundGlassProvider(content: @Composable () -> Unit) {
 @Composable
 fun rememberBlurBackdrop(): LayerBackdrop? {
     if (!rememberBlurEnabled().value || !isRuntimeShaderSupported() || LocalAppBackgroundImage.current != null) return null
-    val surfaceColor = LocalOpaqueSurface.current
-    return rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
+    return rememberLayerBackdrop(backgroundColor = LocalOpaqueSurface.current)
 }
 
 @Composable

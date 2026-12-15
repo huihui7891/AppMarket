@@ -2,16 +2,12 @@ package com.app.market.ui.navigation
 
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.unit.IntOffset
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 
-internal val PagerNavigationSpringSpec: SpringSpec<Float> = spring(
-    stiffness = 322.2f,
-    dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
-    visibilityThreshold = 0.5f,
-)
-
-/** 与 [PagerNavigationSpringSpec] 同参数的位移版本，供 AnimatedContent 的横向滑动复用。 */
-internal val PagerNavigationOffsetSpec: SpringSpec<androidx.compose.ui.unit.IntOffset> = spring(
-    stiffness = 322.2f,
-    dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
-    visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1),
+/** 榜单的水平位移需要 IntOffset，弹簧参数跟随 Miuix 的翻页动画。 */
+internal val PagerNavigationOffsetSpec: SpringSpec<IntOffset> = spring(
+    stiffness = PagerNavigationSpringSpec.stiffness,
+    dampingRatio = PagerNavigationSpringSpec.dampingRatio,
+    visibilityThreshold = IntOffset(1, 1),
 )

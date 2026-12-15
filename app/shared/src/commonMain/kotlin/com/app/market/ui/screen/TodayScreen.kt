@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -67,8 +66,8 @@ import com.app.market.resources.view
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppIcon
-import com.app.market.ui.component.HidingMainTabScaffold
-import com.app.market.ui.component.LoadingBox
+import com.app.market.ui.component.MainTabScaffold
+import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.widget.MiuixDropdown
 import com.app.market.ui.component.PageVerticalPadding
@@ -130,15 +129,15 @@ fun TodayTab(
             .collect { shouldLoadMore -> if (shouldLoadMore) viewModel.loadMore() }
     }
 
-    HidingMainTabScaffold(
+    MainTabScaffold(
         title = stringResource(Res.string.nav_today),
+        isContentScrolled = listState.canScrollBackward,
         bottomTransitionHeight = if (enableFloatingBottomBar) {
             bottomPadding + PageVerticalPadding
         } else {
             0.dp
         },
-    ) { topPadding, backdropModifier, scrollBehavior ->
-        val initialLoading = state.feedLoading && state.feed.items.isEmpty()
+    ) { innerPadding, scrollBehavior ->
         // 今日来源快捷切换：与搜索页同款下拉，切换后立即重载今日内容
         val todaySourceOptions = com.app.market.domain.model.market.AppSource.orderLikeUpdateSources(
             com.app.market.domain.model.market.AppSource.entries.filter { it.capabilities.supportsTodayFeed }
@@ -149,41 +148,35 @@ fun TodayTab(
             isRefreshing = state.feedRefreshingByPull,
             onRefresh = viewModel::refreshFeed,
             pullToRefreshState = refreshState,
-            // contentPadding 的顶部值用来定位刷新图标：对齐标题栏下沿，别吸在屏幕顶端
-            contentPadding = PaddingValues(top = topPadding),
+            contentPadding = innerPadding,
+            topAppBarScrollBehavior = scrollBehavior,
             refreshTexts = listOf("", "", "", ""),
         ) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(TodayGridMinCellWidth),
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = topPadding,
-                bottom = bottomPadding + PageVerticalPadding,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = PageVerticalPadding),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    MiuixDropdown(
-                        invertOnBackground = true,
-                        items = todaySourceOptions.map { appSourceLabel(it) },
-                        selectedIndex = todaySourceIndex,
-                        onSelectedIndexChange = { index ->
-                            viewModel.switchTodaySource(todaySourceOptions[index])
-                        },
-                    )
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(TodayGridMinCellWidth),
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollEndHaptic()
+                    .overScrollVertical(),
+                contentPadding = innerPadding.mainTabPadding(bottomPadding),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = PageVerticalPadding),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        MiuixDropdown(
+                            invertOnBackground = true,
+                            items = todaySourceOptions.map { appSourceLabel(it) },
+                            selectedIndex = todaySourceIndex,
+                            onSelectedIndexChange = { index ->
+                                viewModel.switchTodaySource(todaySourceOptions[index])
+                            },
+                        )
+                    }
                 }
-            }
                 items(state.feed.items, key = { "feed-${it.rId.ifBlank { it.articleLink }}" }) { item ->
                     FeaturedArticleCard(
                         item = item,
@@ -225,7 +218,7 @@ fun TodayTab(
                         )
                     }
                 }
-        }
+            }
         }
     }
 }

@@ -116,6 +116,8 @@ import com.app.market.resources.xiaomi_island_optimization
 import com.app.market.resources.xiaomi_island_optimization_summary
 import com.app.market.resources.proxy_setting
 import com.app.market.resources.proxy_setting_summary
+import com.app.market.resources.proxy_github_mirror
+import com.app.market.resources.proxy_github_mirror_summary
 import com.app.market.ui.component.GitHubLoginDialog
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
@@ -165,6 +167,7 @@ fun SettingsCategoryScreen(
     onNavigateTheme: () -> Unit,
     onNavigateAbout: () -> Unit,
     onNavigateProxy: () -> Unit,
+    onNavigateGithubMirror: () -> Unit,
     onNavigateMisc: () -> Unit,
     onNavigateTranslation: () -> Unit,
 ) {
@@ -632,6 +635,12 @@ fun SettingsCategoryScreen(
                                 title = stringResource(Res.string.proxy_setting),
                                 summary = stringResource(Res.string.proxy_setting_summary),
                                 onClick = onNavigateProxy,
+                            )
+                            // GitHub 镜像：GitHub 来源的 APK 下载走镜像
+                            ArrowPreference(
+                                title = stringResource(Res.string.proxy_github_mirror),
+                                summary = stringResource(Res.string.proxy_github_mirror_summary),
+                                onClick = onNavigateGithubMirror,
                             )
                             ArrowPreference(
                                 title = "杂项",

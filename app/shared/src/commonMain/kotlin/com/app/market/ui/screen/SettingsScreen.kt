@@ -1,17 +1,15 @@
 package com.app.market.ui.screen
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.resources.Res
 import com.app.market.resources.theme
 import com.app.market.resources.theme_summary
@@ -27,6 +25,7 @@ import com.app.market.resources.settings_section_sources
 import com.app.market.resources.settings_section_sources_summary
 import com.app.market.resources.settings_section_updates_summary
 import com.app.market.ui.component.MainTabScaffold
+import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.PageVerticalPadding
 import org.jetbrains.compose.resources.stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
@@ -44,18 +43,19 @@ fun SettingsTab(
     onNavigateCategory: (String) -> Unit,
     onNavigateTheme: () -> Unit = {},
 ) {
-
-    MainTabScaffold(title = stringResource(Res.string.nav_settings)) { topPadding, backdropModifier, scrollBehavior ->
+    val listState = rememberLazyListState()
+    MainTabScaffold(
+        title = stringResource(Res.string.nav_settings),
+        isContentScrolled = listState.canScrollBackward,
+    ) { innerPadding, scrollBehavior ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().then(backdropModifier).scrollEndHaptic().overScrollVertical()
+            state = listState,
+            modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = topPadding + PageVerticalPadding,
-                bottom = bottomPadding + PageVerticalPadding,
-            ),
+            contentPadding = innerPadding.mainTabPadding(bottomPadding, horizontal = 0.dp),
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Card(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = PageVerticalPadding)) {
                     ArrowPreference(
                         title = stringResource(Res.string.settings_section_sources),
                         summary = stringResource(Res.string.settings_section_sources_summary),
@@ -90,7 +90,7 @@ fun SettingsTab(
                         title = stringResource(Res.string.general),
                         summary = stringResource(Res.string.settings_section_general_summary),
                         onClick = { onNavigateCategory(SettingsCategories.GENERAL) },
-)
+                    )
                 }
             }
         }

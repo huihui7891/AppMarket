@@ -25,16 +25,15 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import com.app.market.ui.component.LocalPageGlassBackdrop
-import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.blur.Backdrop
 import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
-import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -67,11 +66,12 @@ fun AppPreferenceRow(
     popupAnchor: GlassPopupAnchor? = null,
 ) {
     val haptics = LocalHapticFeedback.current
+    val rowModifier = if (popupAnchor != null) modifier.glassPopupAnchorRow(popupAnchor) else modifier
     BasicComponent(
         modifier = if (onBoundsChanged != null) {
-            modifier.onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) }
+            rowModifier.onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) }
         } else {
-            modifier
+            rowModifier
         },
         title = title,
         summary = summary,

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,7 +30,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -87,6 +85,7 @@ import com.app.market.resources.update
 import com.app.market.resources.update_source
 import com.app.market.resources.update_source_all
 import com.app.market.resources.update_source_aggregate
+import com.app.market.ui.component.AppSearchField
 import com.app.market.ui.component.SearchSourceSwitch
 import com.app.market.ui.component.blur.BackgroundGlassProvider
 import com.app.market.ui.component.backgroundCapsuleMaterial
@@ -95,7 +94,10 @@ import com.app.market.ui.component.backgroundAwareContainerColor
 import com.app.market.ui.component.AdaptiveTopAppBar
 import com.app.market.ui.component.AppRow
 import com.app.market.ui.component.LoadingBox
+import com.app.market.ui.component.MainTabScaffold
+import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.PageVerticalPadding
+import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.model.AppActionKind
@@ -107,18 +109,11 @@ import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.DropdownDefaults
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
-import top.yukonga.miuix.kmp.popup.WindowDropdownDialog
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -136,6 +131,7 @@ fun SearchTab(
     onOpenDetail: (MarketAppInfo) -> Unit,
     isCurrentPage: Boolean = true,
     focusRequestId: Int = 0,
+    isMainTab: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
@@ -156,18 +152,23 @@ fun SearchTab(
             .distinctUntilChanged()
             .collect { atBottom -> if (atBottom) viewModel.loadMore() }
     }
+    val scrollBehavior = MiuixScrollBehavior()
     // Reset scroll to top on every completed search (epoch changes even for a same-keyword re-search).
     LaunchedEffect(state.searchEpoch) {
-        if (state.searchEpoch > 0) listState.scrollToItem(0)
+        if (state.searchEpoch > 0) {
+            listState.scrollToItem(0)
+            if (isMainTab) scrollBehavior.state.heightOffset = 0f
+        }
     }
 
-    val scrollBehavior = MiuixScrollBehavior()
-    val isWideScreen = rememberIsWideScreen()
-    // 大标题折叠时把搜索框上方 12dp 收到 0；宽屏顶栏不折叠，恒为 0
-    val collapsingTopPadding = Modifier.collapsingTopPadding(
-        max = if (isWideScreen) 0.dp else 12.dp,
-        fraction = { scrollBehavior.state.collapsedFraction },
-    )
+    val collapsingTopPadding = if (isMainTab) {
+        Modifier.padding(top = PageVerticalPadding)
+    } else {
+        Modifier.collapsingTopPadding(
+            max = if (rememberIsWideScreen()) 0.dp else 12.dp,
+            fraction = { scrollBehavior.state.collapsedFraction },
+        )
+    }
     var searchExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -179,6 +180,10 @@ fun SearchTab(
     LaunchedEffect(focusRequestId) {
         if (isCurrentPage && focusRequestId != handledFocusRequestId) {
             handledFocusRequestId = focusRequestId
+            if (isMainTab) {
+                listState.scrollToItem(0)
+                scrollBehavior.state.heightOffset = 0f
+            }
             searchExpanded = true
             // Let InputField apply its expanded state before requesting focus. This is required by
             // its Android 8 focus workaround, which temporarily disables the collapsed text field.
@@ -212,10 +217,81 @@ fun SearchTab(
         onBackCompleted = cancelSearch,
     )
 
+    val searchField: @Composable () -> Unit = {
+        val hasWallpaper = LocalAppBackgroundImage.current != null
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppSearchField(
+                query = state.keyword,
+                onQueryChange = viewModel::setKeyword,
+                onSearch = {
+                    viewModel.runSearch()
+                    dismissSearchInput()
+                },
+                expanded = searchExpanded,
+                onExpandedChange = { searchExpanded = it },
+                label = stringResource(Res.string.search_hint),
+                interactionSource = interactionSource,
+                modifier = Modifier
+                    .focusRequester(focusRequester)
+                    .weight(1f)
+                    .padding(horizontal = if (isMainTab) 0.dp else 12.dp)
+                    .padding(bottom = 6.dp).then(collapsingTopPadding),
+            )
+            AnimatedVisibility(
+                visible = searchActive,
+                enter = expandHorizontally() + fadeIn(),
+                exit = shrinkHorizontally() + fadeOut(),
+            ) {
+                Text(
+                    text = stringResource(Res.string.cancel),
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(start = 4.dp, end = if (isMainTab) 4.dp else 16.dp)
+                        .padding(bottom = 6.dp).then(collapsingTopPadding)
+                        .then(if (hasWallpaper) Modifier.backgroundCapsuleMaterial() else Modifier)
+                        .clickable(interactionSource = null, indication = null, onClick = cancelSearch)
+                        .then(if (hasWallpaper) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
+                )
+            }
+        }
+    }
+
+    val results: @Composable (PaddingValues, ScrollBehavior) -> Unit = { padding, behavior ->
+        SearchResultsList(
+            state = state,
+            listState = listState,
+            downloadStates = downloadStates,
+            contentPadding = padding,
+            scrollBehavior = behavior,
+            searchField = if (isMainTab) searchField else null,
+            viewModel = viewModel,
+            updatesViewModel = updatesViewModel,
+            onSearchHistory = { item ->
+                viewModel.searchWith(item)
+                dismissSearchInput()
+            },
+            onOpenDetail = onOpenDetail,
+        )
+    }
+    if (isMainTab) {
+        MainTabScaffold(
+            title = stringResource(Res.string.nav_search),
+            isContentScrolled = listState.canScrollBackward,
+            scrollBehavior = scrollBehavior,
+        ) { innerPadding, behavior ->
+            results(innerPadding.mainTabPadding(bottomPadding), behavior)
+        }
+        return
+    }
+
+    // 独立搜索页保留原有顶栏与输入框。
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
     val barColor = if (blurActive) Color.Transparent else backgroundAwareContainerColor()
-
     Scaffold(
         modifier = Modifier.backgroundAwarePage(),
         containerColor = backgroundAwareContainerColor(),
@@ -225,59 +301,7 @@ fun SearchTab(
                     title = stringResource(Res.string.nav_search),
                     color = barColor,
                     scrollBehavior = scrollBehavior,
-                    bottomContent = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            top.yukonga.miuix.kmp.theme.MiuixTheme(
-                                colors = if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) {
-                                    MiuixTheme.colorScheme.copy(onSurfaceContainerHigh = MiuixTheme.colorScheme.onSurface)
-                                } else MiuixTheme.colorScheme,
-                            ) {
-                            androidx.compose.runtime.CompositionLocalProvider(
-                                top.yukonga.miuix.kmp.theme.LocalContentColor provides MiuixTheme.colorScheme.onSurface,
-                            ) {
-                            InputField(
-                                query = state.keyword,
-                                onQueryChange = viewModel::setKeyword,
-                                onSearch = {
-                                    viewModel.runSearch()
-                                    dismissSearchInput()
-                                },
-                                expanded = searchExpanded,
-                                onExpandedChange = { searchExpanded = it },
-                                label = stringResource(Res.string.search_hint),
-                                interactionSource = interactionSource,
-                                color = if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Color.Transparent else MiuixTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .focusRequester(focusRequester)
-                                    .weight(1f)
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 6.dp).then(collapsingTopPadding)
-                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.backgroundCapsuleMaterial() else Modifier),
-                            )
-                            }
-                            }
-                            AnimatedVisibility(
-                                visible = searchActive,
-                                enter = expandHorizontally() + fadeIn(),
-                                exit = shrinkHorizontally() + fadeOut(),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.cancel),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MiuixTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(start = 4.dp, end = 16.dp)
-                                        .padding(bottom = 6.dp).then(collapsingTopPadding)
-                                        .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.backgroundCapsuleMaterial() else Modifier)
-                                        .clickable(interactionSource = null, indication = null, onClick = cancelSearch)
-                                        .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
-                                )
-                            }
-                        }
-                    },
+                    bottomContent = searchField,
                 )
             }
         },
@@ -290,7 +314,6 @@ fun SearchTab(
             bottom = bottomPadding + PageVerticalPadding,
         )
         BackgroundGlassProvider {
-            Box(Modifier.fillMaxHeight()) {
             Crossfade(
                 targetState = state.loading && state.results.isEmpty(),
                 modifier = Modifier
@@ -317,28 +340,13 @@ fun SearchTab(
                         }
                     }
                 } else {
-                    SearchResultsList(
-                        state = state,
-                        listState = listState,
-                        downloadStates = downloadStates,
-                        contentPadding = contentPadding,
-                        scrollBehavior = scrollBehavior,
-                        viewModel = viewModel,
-                        updatesViewModel = updatesViewModel,
-                        onSearchHistory = { item ->
-                            viewModel.searchWith(item)
-                            dismissSearchInput()
-                        },
-                        onOpenDetail = onOpenDetail,
-                    )
+                    results(contentPadding, scrollBehavior)
                 }
-            }
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 /** 顶部留白按 [fraction] 从 [max] 收到 0，在布局阶段求值，组合不订阅折叠进度。 */
 private fun Modifier.collapsingTopPadding(max: Dp, fraction: () -> Float): Modifier = layout { measurable, constraints ->
     val extra = (max.toPx() * (1f - fraction())).roundToInt().coerceAtLeast(0)
@@ -348,6 +356,7 @@ private fun Modifier.collapsingTopPadding(max: Dp, fraction: () -> Float): Modif
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SearchResultsList(
     state: SearchUiState,
@@ -355,6 +364,7 @@ private fun SearchResultsList(
     downloadStates: State<Map<String, DownloadState>>,
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
+    searchField: (@Composable () -> Unit)?,
     viewModel: SearchViewModel,
     updatesViewModel: UpdatesViewModel,
     onSearchHistory: (String) -> Unit,
@@ -366,7 +376,6 @@ private fun SearchResultsList(
     val openText = stringResource(Res.string.open)
     val reserveText = stringResource(Res.string.reserve)
     val noResults = stringResource(Res.string.no_results)
-    // 来源快捷切换（多选）：外观同原来的下拉，点开是设置页同款勾选面板
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -375,109 +384,117 @@ private fun SearchResultsList(
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(PageVerticalPadding),
             contentPadding = contentPadding,
-            ) {
-        // 左上角来源快捷切换（单选下拉，首位可为「全部/聚合」）
-        item(key = "source-dropdown") {
-            SearchSourceSwitch(
-                options = AppSource.SearchSourceOptions,
-                configuredSources = state.configuredSources,
-                temporarySource = state.temporarySource,
-                currentSources = state.sources,
-                onSelectSingle = { viewModel.selectQuickSource(it) },
-                onSelectAggregate = { viewModel.selectQuickSource(null) },
-                invertOnBackground = true,
-                allLabel = stringResource(Res.string.update_source_all),
-                aggregateLabel = stringResource(Res.string.update_source_aggregate),
-            )
-        }
-        // Compact spinner only for a re-search (results present) — a fresh search uses the centered
-        // full-screen one; the gate also prevents a stray spinner mid-Crossfade (loading true, no results).
-        if (state.loading && state.results.isNotEmpty()) item(key = "loading") { LoadingBox() }
-        if (state.errorMessage.isNotEmpty()) {
-            item(key = "error") {
-                com.app.market.ui.component.ErrorDetails(
-                    raw = state.errorMessage,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    color = MiuixTheme.colorScheme.onErrorContainer,
+        ) {
+            // 主标签中把搜索框放在列表首项，独立页仍由顶栏承载。
+            if (searchField != null) {
+                item(key = "search-header") { searchField() }
+            }
+            // 左上角来源快捷切换（单选下拉，首位可为「全部/聚合」）
+            item(key = "source-dropdown") {
+                SearchSourceSwitch(
+                    options = AppSource.SearchSourceOptions,
+                    configuredSources = state.configuredSources,
+                    temporarySource = state.temporarySource,
+                    currentSources = state.sources,
+                    onSelectSingle = { viewModel.selectQuickSource(it) },
+                    onSelectAggregate = { viewModel.selectQuickSource(null) },
+                    invertOnBackground = true,
+                    allLabel = stringResource(Res.string.update_source_all),
+                    aggregateLabel = stringResource(Res.string.update_source_aggregate),
                 )
             }
-        } else if (state.showNoResults) {
-            item(key = "empty") {
-                Text(
-                    noResults,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+            // 主标签加载中仍保留输入框和来源选择，避免切换列表时丢失焦点。
+            if (state.loading && state.results.isEmpty() && searchField != null) {
+                item(key = "initial-loading") { LoadingBox(Modifier.fillParentMaxHeight(0.5f)) }
+                return@LazyColumn
             }
-        }
+            if (state.loading && state.results.isNotEmpty()) item(key = "loading") { LoadingBox() }
+            if (state.errorMessage.isNotEmpty()) {
+                item(key = "error") {
+                    com.app.market.ui.component.ErrorDetails(
+                        raw = state.errorMessage,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        color = MiuixTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            } else if (state.showNoResults) {
+                item(key = "empty") {
+                    Text(
+                        noResults,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
 
-        if (state.results.isEmpty() && state.keyword.isBlank() && state.history.isNotEmpty()) {
-            item(key = "history") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(Res.string.search_history),
-                            style = MiuixTheme.textStyles.title4,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = stringResource(Res.string.clear_history),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.backgroundCapsuleMaterial() else Modifier)
-                                .clickable(interactionSource = null, indication = null) { showClearHistoryDialog = true }
-                                .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
-                        )
-                    }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        state.history.forEach { item ->
-                            val selected = state.selectedHistory == item
-                            Box(
+            if (state.results.isEmpty() && state.keyword.isBlank() && state.history.isNotEmpty()) {
+                item(key = "history") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(Res.string.search_history),
+                                style = MiuixTheme.textStyles.title4,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(Res.string.clear_history),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) {
-                                        Modifier.backgroundCapsuleMaterial()
-                                    } else {
-                                        Modifier.squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 14.dp)
-                                    })
-                                    .combinedClickable(
-                                        onClick = { onSearchHistory(item) },
-                                        onLongClick = { viewModel.selectHistory(item) },
-                                    ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.backgroundCapsuleMaterial() else Modifier)
+                                    .clickable(interactionSource = null, indication = null) { showClearHistoryDialog = true }
+                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
+                            )
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            state.history.forEach { item ->
+                                val selected = state.selectedHistory == item
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) {
+                                            Modifier.backgroundCapsuleMaterial()
+                                        } else {
+                                            Modifier.squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 14.dp)
+                                        })
+                                        .combinedClickable(
+                                            onClick = { onSearchHistory(item) },
+                                            onLongClick = { viewModel.selectHistory(item) },
+                                        ),
                                 ) {
-                                    Text(item, style = MiuixTheme.textStyles.body1)
-                                    AnimatedVisibility(
-                                        visible = selected,
-                                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = AppIcons.Close,
-                                            contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier
-                                                .clickable(
-                                                    interactionSource = null,
-                                                    indication = null,
-                                                    onClick = { viewModel.removeHistory(item) },
-                                                )
-                                                .padding(start = 8.dp)
-                                                .size(13.dp),
-                                        )
+                                        Text(item, style = MiuixTheme.textStyles.body1)
+                                        AnimatedVisibility(
+                                            visible = selected,
+                                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.Close,
+                                                contentDescription = null,
+                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                modifier = Modifier
+                                                    .clickable(
+                                                        interactionSource = null,
+                                                        indication = null,
+                                                        onClick = { viewModel.removeHistory(item) },
+                                                    )
+                                                    .padding(start = 8.dp)
+                                                    .size(13.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -485,42 +502,41 @@ private fun SearchResultsList(
                     }
                 }
             }
-        }
 
-        items(state.results, key = { "result:${it.app.source.token}:${it.app.packageName}" }) { item ->
-            val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
-            val app = if (item.app.installedVersionCode > 0L) item.app else
-                iconOverrides[item.app.packageName]?.let { item.app.copy(icon = it) } ?: item.app
-            val packageName = app.packageName
-            val downloadState by remember(packageName) {
-                derivedStateOf { downloadStates.value[packageName] }
+            items(state.results, key = { "result:${it.app.source.token}:${it.app.packageName}" }) { item ->
+                val iconOverrides by viewModel.iconOverrides.collectAsStateWithLifecycle()
+                val app = if (item.app.installedVersionCode > 0L) item.app else
+                    iconOverrides[item.app.packageName]?.let { item.app.copy(icon = it) } ?: item.app
+                val packageName = app.packageName
+                val downloadState by remember(packageName) {
+                    derivedStateOf { downloadStates.value[packageName] }
+                }
+                AppRow(
+                    app = app,
+                    modifier = Modifier.animateItem(placementSpec = null),
+                    actionText = when (item.actionKind) {
+                        AppActionKind.INSTALL -> installText
+                        AppActionKind.UPDATE -> updateText
+                        AppActionKind.OPEN -> openText
+                        AppActionKind.RESERVE -> reserveText
+                    },
+                    actionKind = item.actionKind,
+                    downloadState = downloadState,
+                    onOpenDetail = { onOpenDetail(app) },
+                    onAction = { viewModel.onAction(item) },
+                    onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
+                    onInstallDownloaded = viewModel::installDownloaded,
+                    onCancel = viewModel::cancelDownload,
+                    onCancelPreparing = { viewModel.cancelDownloadPreparation(packageName) },
+                    showSearchTags = true,
+                    // 搜索页多来源时强制显示来源角标，不随「来源显示」关闭（否则多个来源的结果无法区分）
+                    showSourceTag = state.sources.size > 1,
+                )
             }
-            AppRow(
-                app = app,
-                modifier = Modifier.animateItem(placementSpec = null),
-                actionText = when (item.actionKind) {
-                    AppActionKind.INSTALL -> installText
-                    AppActionKind.UPDATE -> updateText
-                    AppActionKind.OPEN -> openText
-                    AppActionKind.RESERVE -> reserveText
-                },
-                actionKind = item.actionKind,
-                downloadState = downloadState,
-                onOpenDetail = { onOpenDetail(app) },
-                onAction = { viewModel.onAction(item) },
-                onResumeDownload = { viewModel.download(app, item.actionKind == AppActionKind.UPDATE) },
-                onInstallDownloaded = viewModel::installDownloaded,
-                onCancel = viewModel::cancelDownload,
-                onCancelPreparing = { viewModel.cancelDownloadPreparation(packageName) },
-                showSearchTags = true,
-                // 搜索页多来源时强制显示来源角标，不随「来源显示」关闭（否则多个来源的结果无法区分）
-                showSourceTag = state.sources.size > 1,
-            )
-        }
 
-        if (state.loadingMore) {
-            item(key = "loadmore") { LoadingBox() }
-        }
+            if (state.loadingMore) {
+                item(key = "loadmore") { LoadingBox() }
+            }
         }
 
         PopupTheme {

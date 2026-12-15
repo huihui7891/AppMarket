@@ -3,6 +3,8 @@ package com.app.market.install
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.app.market.domain.model.download.DownloadPhase
+import com.app.market.domain.model.download.taskKey
 import com.app.market.domain.repository.DownloadRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -13,9 +15,11 @@ class InstallNotificationActionReceiver : BroadcastReceiver(), KoinComponent {
 
     override fun onReceive(context: Context, intent: Intent) {
         val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() } ?: return
+        val current = downloads.states.value[packageName] ?: return
+        if (current.phase != DownloadPhase.QUEUED && current.phase != DownloadPhase.DOWNLOADING) return
         when (intent.action) {
-            ACTION_PAUSE -> downloads.cancel(packageName)
-            ACTION_CANCEL -> downloads.clear(packageName)
+            ACTION_PAUSE -> downloads.cancel(current.taskKey)
+            ACTION_CANCEL -> downloads.clear(current.taskKey)
         }
     }
 
