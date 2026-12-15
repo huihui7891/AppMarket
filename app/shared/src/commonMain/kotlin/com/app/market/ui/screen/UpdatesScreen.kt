@@ -91,7 +91,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -151,6 +150,7 @@ import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.ModuleReadmeText
 import com.app.market.ui.component.MainTabScaffold
+import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.APP_MARKET_LABEL
@@ -172,6 +172,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
@@ -207,14 +208,13 @@ fun UpdatesTab(
     val listState = rememberLazyListState()
 
     MainTabScaffold(
-        title = stringResource(Res.string.nav_updates)
-    ) { topPadding, backdropModifier, scrollBehavior ->
-        val listPadding = PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            top = PageVerticalPadding,
-            bottom = bottomPadding + PageVerticalPadding,
-        )
+        title = stringResource(Res.string.nav_updates),
+        isContentScrolled = state.updates.isNotEmpty() && listState.canScrollBackward,
+    ) { innerPadding, scrollBehavior ->
+        val listPadding = innerPadding.mainTabPadding(bottomPadding, top = PageVerticalPadding)
+        LaunchedEffect(state.updates.isEmpty()) {
+            if (state.updates.isEmpty()) scrollBehavior.state.heightOffset = 0f
+        }
         val content = when {
             state.updates.isNotEmpty() -> UpdatesContent.Cards
             state.loading -> UpdatesContent.Loading
@@ -222,77 +222,67 @@ fun UpdatesTab(
             state.checkFailed -> UpdatesContent.Error
             else -> UpdatesContent.Empty
         }
-        Column(Modifier.fillMaxSize().padding(top = topPadding)) {
-            // Fade between the full-screen states and the card list; keyed on the state shape so a data
-            // refresh doesn't re-fade the whole tree (cards animate individually via animateItem).
-            Crossfade(
-                targetState = content,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(com.app.market.ui.component.backgroundAwareContainerColor())
-                    .then(backdropModifier), label = "updates"
-            ) { target ->
-            when (target) {
-                // 检测中显示原本的全屏进度条
-                UpdatesContent.Loading -> UpdatesCheckingProgress(
-                    done = state.checkDone,
-                    total = state.checkTotal,
-                    modifier = Modifier.fillMaxSize().padding(listPadding),
-                )
-                UpdatesContent.PermissionRequired -> AppListPermissionRequiredState(
-                    modifier = Modifier.fillMaxSize().padding(listPadding),
-                    uiPlatform = uiPlatform,
-                )
-
-                // 「全部已是最新」和「检查失败」两个空态也要能下拉重新检查：
-                // 之前只有卡片列表包了 PullToRefresh，没有更新时下拉完全没反应
-                UpdatesContent.Error -> RefreshableHint(
-                    text = stringResource(Res.string.update_check_failed),
-                    padding = listPadding,
-                    refreshing = false,
-                    onRefresh = { viewModel.refresh() },
-                )
-
-                UpdatesContent.Empty -> RefreshableHint(
-                    text = stringResource(Res.string.no_updates),
-                    padding = listPadding,
-                    refreshing = false,
-                    onRefresh = { viewModel.refresh() },
-                )
-
-                UpdatesContent.Cards -> Column(Modifier.fillMaxSize()) {
-                    val pullToRefreshState = rememberPullToRefreshState()
-                    PullToRefresh(
-                        // 检测中的进度只看卡片顶部那条进度（「检查更新中 x/y」），
-                        // 不再让下拉刷新头部弹那个转圈动画；下拉手势仍然可用（松手就收回去）
-                        isRefreshing = false,
-                        onRefresh = { viewModel.refresh() },
-                        pullToRefreshState = pullToRefreshState,
-                        contentPadding = PaddingValues(),
-                        // 下拉只作为「重新检查」的触发手势：不显示任何刷新文案，
-                        // 进度统一由卡片顶部的检查进度条表达
-                        refreshTexts = listOf("", "", "", ""),
-                    ) {
-                    UpdatesCardList(
-                        updates = state.updates,
-                        downloadStates = downloadStates,
-                        checkDone = state.checkDone,
-                        checkTotal = state.checkTotal,
-                        listState = listState,
-                        listPadding = listPadding,
-                        viewModel = viewModel,
-                        onOpenDetail = onOpenDetail,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+        Crossfade(
+            targetState = content,
+            modifier = Modifier.fillMaxSize(),
+            label = "updates",
+        ) { target ->
+            Column(Modifier.fillMaxSize()) {
+                when (target) {
+                    // 检测中显示原本的全屏进度条
+                    UpdatesContent.Loading -> UpdatesCheckingProgress(
+                        done = state.checkDone,
+                        total = state.checkTotal,
+                        modifier = Modifier.fillMaxSize().padding(listPadding),
                     )
+                    UpdatesContent.PermissionRequired -> AppListPermissionRequiredState(
+                        modifier = Modifier.fillMaxSize().padding(listPadding),
+                        uiPlatform = uiPlatform,
+                    )
+
+                    // 「全部已是最新」和「检查失败」两个空态也要能下拉重新检查：
+                    // 之前只有卡片列表包了 PullToRefresh，没有更新时下拉完全没反应
+                    UpdatesContent.Error, UpdatesContent.Empty -> RefreshableHint(
+                        text = stringResource(
+                            if (target == UpdatesContent.Error) Res.string.update_check_failed else Res.string.no_updates,
+                        ),
+                        padding = listPadding,
+                        scrollBehavior = scrollBehavior,
+                        onRefresh = { viewModel.refresh() },
+                    )
+
+                    UpdatesContent.Cards -> {
+                        val pullToRefreshState = rememberPullToRefreshState()
+                        PullToRefresh(
+                            // 检测中的进度只看卡片顶部那条进度（「检查更新中 x/y」），
+                            // 不再让下拉刷新头部弹那个转圈动画；下拉手势仍然可用（松手就收回去）
+                            isRefreshing = false,
+                            onRefresh = { viewModel.refresh() },
+                            pullToRefreshState = pullToRefreshState,
+                            contentPadding = innerPadding,
+                            topAppBarScrollBehavior = scrollBehavior,
+                            // 下拉只作为「重新检查」的触发手势：不显示任何刷新文案，
+                            // 进度统一由卡片顶部的检查进度条表达
+                            refreshTexts = listOf("", "", "", ""),
+                        ) {
+                            UpdatesCardList(
+                                updates = state.updates,
+                                downloadStates = downloadStates,
+                                checkDone = state.checkDone,
+                                checkTotal = state.checkTotal,
+                                listState = listState,
+                                listPadding = listPadding,
+                                viewModel = viewModel,
+                                onOpenDetail = onOpenDetail,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .scrollEndHaptic()
+                                    .overScrollVertical(),
+                            )
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -344,7 +334,7 @@ private fun UpdatesCardList(
                     .padding(bottom = 20.dp)
                     .fillMaxWidth(),
             ) {
-BoxWithConstraints(
+                BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth().onGloballyPositioned { cardLeftX = it.localToWindow(Offset.Zero).x },
                 ) {
                     // 进度块只从左侧铺到 batchProgress 位置：这个宽度就是「蓝色已经盖到哪里」
@@ -1026,15 +1016,16 @@ private fun UpdatesCheckingProgress(done: Int, total: Int, modifier: Modifier = 
 private fun RefreshableHint(
     text: String,
     padding: PaddingValues,
-    refreshing: Boolean,
+    scrollBehavior: ScrollBehavior,
     onRefresh: () -> Unit,
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     PullToRefresh(
-        isRefreshing = refreshing,
+        isRefreshing = false,
         onRefresh = onRefresh,
         pullToRefreshState = pullToRefreshState,
-        contentPadding = PaddingValues(),
+        contentPadding = padding,
+        topAppBarScrollBehavior = scrollBehavior,
         refreshTexts = listOf("", "", "", ""),
     ) {
         Box(

@@ -1,20 +1,26 @@
 package com.app.market.ui.component
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.app.market.ui.theme.LocalAppBackgroundImage
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.utils.SinkFeedback
+import top.yukonga.miuix.kmp.utils.pressable
 
 /**
  * One slice of a visual card that has been split into independent lazy items: the first
@@ -39,6 +45,7 @@ fun CardSegmentContainer(
     horizontalPadding: Dp = 12.dp,
     containerColor: Color? = null,
     containerBrush: Brush? = null,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.defaultColors()
@@ -50,12 +57,30 @@ fun CardSegmentContainer(
         useGlass -> Modifier.backgroundCardMaterial(topCorner, bottomCorner, segmented = !(isFirst && isLast))
         else -> Modifier.plainSegmentMaterial(topCorner, bottomCorner, baseColor, containerBrush)
     }
+    val segmentModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        // 缩放包住整片背景，按压高亮留在圆角裁剪内。
+        Modifier
+            .pressable(
+                interactionSource = interactionSource,
+                indication = remember { SinkFeedback() },
+                delay = null,
+            )
+            .then(surfaceModifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+    } else {
+        surfaceModifier
+    }
     CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding)
-                .then(surfaceModifier),
+                .then(segmentModifier),
             content = content,
         )
     }

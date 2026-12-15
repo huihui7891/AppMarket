@@ -27,7 +27,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.IOException
@@ -232,6 +234,7 @@ internal class SegmentedDownloader(
         private val partsLock = Any()
         private val splitLock = Any()
         private val saveLock = Any()
+        private val progressLock = Mutex()
         private val parts = ArrayList<Part>(initial.size)
         private var lastSavedAt = 0L
         private var lastSettingsAt = 0L
@@ -277,6 +280,13 @@ internal class SegmentedDownloader(
 
         fun doneBytes(): Long = synchronized(partsLock) { parts.sumOf { it.done } }
 
+        /** 串行发布同一份快照及其累计字节，避免并发分片回调交错。 */
+        private suspend fun emitProgress() = progressLock.withLock {
+            val currentParts = snapshot()
+            onParts(currentParts)
+            onBytes(currentParts.sumOf { it.downloaded })
+        }
+
         fun allCompleted(): Boolean = synchronized(partsLock) { parts.all { it.isCompleted } }
 
         /** 所有未完成的分片都已重试失败，调度没必要再等。 */
@@ -317,8 +327,7 @@ internal class SegmentedDownloader(
             target.parentFile?.mkdirs()
             saveState(force = true)
             RandomAccessFile(target, "rw").use { it.setLength(total) }
-            onParts(snapshot())
-            onBytes(doneBytes())
+            emitProgress()
             try {
                 coroutineScope {
                     jobScope = this
@@ -345,8 +354,7 @@ internal class SegmentedDownloader(
                 throw InstallPipelineException(InstallFailureCode.NETWORK, "分片下载未完成")
             }
             saveState(force = true)
-            onParts(snapshot())
-            onBytes(doneBytes())
+            emitProgress()
             if (!statePath.delete() && statePath.exists()) {
                 throw InstallPipelineException(InstallFailureCode.STORAGE, "无法清理下载状态文件")
             }
@@ -447,8 +455,7 @@ internal class SegmentedDownloader(
                     } catch (_: Exception) {
                     }
                 }
-                onParts(snapshot())
-                onBytes(doneBytes())
+                emitProgress()
                 saveState(force = false)
             }
         }
@@ -564,33 +571,19 @@ internal class SegmentedDownloader(
                         val allowed = (minOf(part.to, range.to) - part.current + 1)
                             .coerceAtMost(buffer.size.toLong()).toInt()
                         if (allowed <= 0) break
-                        // 聚合小块读取，减少随机写次数；只更新已落盘的断点。
-                        var buffered = 0
-                        var ended = false
-                        // 每批只创建一个计时器；超时先提交已收到的数据，下轮继续等待。
-                        val batchFinished = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
-                            while (buffered < allowed) {
-                                val remaining = (minOf(part.to, range.to) - part.current + 1 - buffered)
-                                    .coerceAtMost((allowed - buffered).toLong()).toInt()
-                                if (remaining <= 0) break
-                                val read = channel.readAvailable(buffer, buffered, remaining)
-                                if (read < 0) {
-                                    ended = true
-                                    break
-                                }
-                                if (read == 0) {
-                                    if (buffered > 0) break
-                                    delay(READ_WAIT_MS)
-                                } else {
-                                    buffered += read
-                                }
-                            }
-                            true
+                        val read = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
+                            channel.readAvailable(buffer, 0, allowed)
+                        } ?: throw IOException("分片读取超时：${part.current}-${part.to}")
+                        if (read < 0) {
+                            throw IOException("分片响应提前结束：${part.current}-${part.to}")
                         }
-                        if (batchFinished == null && buffered == 0) ended = true
-                        synchronized(splitLock) {
+                        if (read == 0) {
+                            delay(READ_WAIT_MS)
+                            continue
+                        }
+                        val written = synchronized(splitLock) {
                             // 网络读取期间可能已劈分；只提交仍属于本分片的数据。
-                            val writable = minOf(buffered.toLong(), part.remainingLength).toInt()
+                            val writable = minOf(read.toLong(), part.remainingLength).toInt()
                             if (writable > 0) {
                                 try {
                                     file.write(buffer, 0, writable)
@@ -599,10 +592,9 @@ internal class SegmentedDownloader(
                                 }
                                 part.current += writable
                             }
+                            writable
                         }
-                        if (ended && !part.isCompleted && part.current <= range.to) {
-                            throw IOException("分片响应提前结束或读取超时：${part.current}-${part.to}")
-                        }
+                        if (written > 0) emitProgress()
                     }
                 }
             }
@@ -704,7 +696,7 @@ internal class SegmentedDownloader(
         /** 通道暂时无可读字节时的等待间隔，避免自旋。 */
         const val READ_WAIT_MS = 100L
 
-        /** 进度与分片快照的上报间隔。 */
+        /** 无数据时的状态刷新间隔；下载进度在每次写入后即时上报。 */
         const val HEARTBEAT_MS = 350L
 
         /** 下载期间重新读取多线程设置的间隔。 */

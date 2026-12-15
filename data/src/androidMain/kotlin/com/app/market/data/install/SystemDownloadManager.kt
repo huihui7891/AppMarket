@@ -6,9 +6,13 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.database.ContentObserver
 import android.net.Uri
+import com.app.market.data.platform.githubMirrorUrl
+import com.app.market.data.platform.isGithubMirrorHeader
 import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.model.install.InstallRequest
+import com.app.market.domain.repository.ProxySettingsRepository
+import io.ktor.http.Url
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -26,6 +30,7 @@ import java.io.File
  */
 internal class SystemDownloadManager(
     private val context: Context,
+    private val proxy: ProxySettingsRepository,
 ) {
     private val transfers by lazy { context.getSharedPreferences("system_download_tasks", Context.MODE_PRIVATE) }
     private val manager get() = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -121,15 +126,17 @@ internal class SystemDownloadManager(
             dm.remove(previousId)
             transfers.edit().remove(key).apply()
         }
-        // 只有确认没有可接回的系统任务，才清理旧半成品并重新入队。
+        // 系统下载不经过 Ktor，只有新入队时才套用当前镜像，续传仍复用原系统任务。
+        val mirrored = proxy.githubMirrorUrl(Url(url))
         if (target.exists()) target.delete()
-        val systemRequest = DownloadManager.Request(Uri.parse(url)).apply {
+        val systemRequest = DownloadManager.Request(Uri.parse(mirrored?.toString() ?: url)).apply {
             // 系统通知与「下载」应用里显示的标题：用应用名，落点文件名仍由 target 决定
             setTitle(request.displayName)
             setDescription(request.versionName)
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationUri(Uri.fromFile(target))
             headers.forEach { (name, value) ->
+                if (mirrored != null && !isGithubMirrorHeader(name)) return@forEach
                 // Range/Host/Content-Length 由系统自行管理，不透传；空值头系统会抛异常，跳过
                 if (!name.equals("Range", true) &&
                     !name.equals("Host", true) &&
@@ -162,7 +169,7 @@ internal class SystemDownloadManager(
             else null
         }
 
-    /** 系统变更即时触发查询；低频兜底用于漏发通知的 ROM。 */
+    /** 系统变更即时触发查询；每秒兜底查询用于漏发通知的 ROM。 */
     private suspend fun waitForDownload(
         dm: DownloadManager,
         downloadId: Long,
@@ -234,6 +241,6 @@ internal class SystemDownloadManager(
 
     private companion object {
         val DOWNLOADS_URI = Uri.parse("content://downloads/my_downloads")
-        const val QUERY_FALLBACK_MS = 2_000L
+        const val QUERY_FALLBACK_MS = 1_000L
     }
 }

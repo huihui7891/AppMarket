@@ -23,7 +23,16 @@ sealed interface InstallEvent {
         val savedPackageId: String,
     ) : InstallEvent
 
-    data class Failed(val code: InstallFailureCode, val message: String) : InstallEvent
+    data class Failed(
+        val code: InstallFailureCode,
+        val message: String,
+        val stage: InstallFailureStage = InstallFailureStage.DOWNLOAD,
+    ) : InstallEvent
+}
+
+enum class InstallFailureStage {
+    DOWNLOAD,
+    INSTALL,
 }
 
 enum class InstallFailureCode {

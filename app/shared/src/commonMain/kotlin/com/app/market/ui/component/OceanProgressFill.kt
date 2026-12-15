@@ -1,17 +1,25 @@
 package com.app.market.ui.component
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.app.market.domain.model.download.DownloadPhase
+import com.app.market.domain.model.download.DownloadState
+import com.app.market.domain.model.download.taskKey
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,11 +44,27 @@ fun OceanProgressFill(progress: Float, color: Color, modifier: Modifier = Modifi
     }
 }
 
-/**
- * 下载进度按钮专用海浪，振幅比例比更新页小。
- */
+// iOS Core Animation 的 easeOut。高频更新时从当前显示值继续向新目标移动。
+private val DownloadEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+
 @Composable
-fun DownloadWaveFill(progress: Float, color: Color, modifier: Modifier = Modifier) {
+internal fun animatedDownloadProgress(state: DownloadState): State<Float> {
+    val target = ((state.progress ?: 0f) / 100f).coerceIn(0f, 1f)
+    if (state.phase != DownloadPhase.QUEUED && state.phase != DownloadPhase.DOWNLOADING) {
+        return rememberUpdatedState(target)
+    }
+    return key(state.taskKey) {
+        animateFloatAsState(
+            targetValue = target,
+            animationSpec = tween(durationMillis = if (target == 1f) 90 else 160, easing = DownloadEaseOut),
+            label = "downloadProgress",
+        )
+    }
+}
+
+/** 下载进度按钮专用海浪，振幅比例比更新页小。 */
+@Composable
+fun DownloadWaveFill(progress: State<Float>, color: Color, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "downloadWave")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -49,7 +73,7 @@ fun DownloadWaveFill(progress: Float, color: Color, modifier: Modifier = Modifie
         label = "downloadWavePhase",
     )
     Canvas(modifier) {
-        val fraction = progress.coerceIn(0f, 1f)
+        val fraction = progress.value
         if (fraction <= 0f) return@Canvas
         val edge = size.width * fraction
         // 后层略大、相位超前、半透明；前层为正常色，振幅都控制在按钮高度的小比例内

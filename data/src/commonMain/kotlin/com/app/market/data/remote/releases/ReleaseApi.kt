@@ -2,12 +2,14 @@ package com.app.market.data.remote.releases
 
 import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.StringPreferenceKey
+import com.app.market.data.platform.githubMirrorPrefix
 import com.app.market.data.remote.fdroid.fdjArray
 import com.app.market.data.remote.fdroid.fdjLong
 import com.app.market.data.remote.fdroid.fdjObject
 import com.app.market.data.remote.fdroid.fdjString
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.repository.ProxySettingsRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -49,9 +51,12 @@ internal data class ReleaseSearchHit(
 internal class ReleaseApi(
     private val client: HttpClient,
     private val preferences: PreferencesDataSource,
+    private val proxy: ProxySettingsRepository,
 ) {
     private val githubTokenKey = StringPreferenceKey("release_sources", "github.token")
-    private suspend fun githubToken(): String = preferences.read(githubTokenKey).orEmpty().trim()
+    // 公开 API 走镜像时不读取个人令牌。登录与额度查询单独请求 GitHub 本站。
+    private suspend fun githubToken(): String =
+        if (proxy.githubMirrorPrefix() == null) preferences.read(githubTokenKey).orEmpty().trim() else ""
     private val json = Json { ignoreUnknownKeys = true }
 
     /** 用令牌换取 GitHub 登录名，令牌无效时抛出 [MarketException]。 */
@@ -299,6 +304,9 @@ internal class ReleaseApi(
             configure()
         }
         if (response.status.value == 404) return null
+        if (url.startsWith("$GITHUB_API/") && response.status.value !in 200..299 && proxy.githubMirrorPrefix() != null) {
+            throw MarketException("GitHub 镜像请求失败（HTTP ${response.status.value}）")
+        }
         if (!url.startsWith("$GITHUB_API/") && response.status.value !in 200..299) {
             throw MarketException("来源请求失败：HTTP ${response.status.value}")
         }

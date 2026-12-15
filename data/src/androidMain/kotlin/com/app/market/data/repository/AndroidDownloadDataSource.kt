@@ -26,10 +26,12 @@ import com.app.market.domain.model.install.DeltaFallback
 import com.app.market.domain.model.install.InstallArtifact
 import com.app.market.domain.model.install.InstallEvent
 import com.app.market.domain.model.install.InstallFailureCode
+import com.app.market.domain.model.install.InstallFailureStage
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.install.InstallUserAction
 import com.app.market.domain.model.installer.InstallerMode
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
@@ -95,7 +97,7 @@ internal class AndroidDownloadDataSource(
     }
     private val mutableTaskStates = MutableStateFlow<Map<DownloadTaskKey, DownloadState>>(emptyMap())
     override val taskStates: StateFlow<Map<DownloadTaskKey, DownloadState>> = mutableTaskStates.asStateFlow()
-    /** 每个下载任务的差分测速表；任务结束/长时间无进度后由 [SpeedMeter] 自行归零。 */
+    /** 每个下载任务独立测速；启动或恢复任务时重新建立采样基准。 */
     private val speedMeters = ConcurrentHashMap<DownloadTaskKey, SpeedMeter>()
     /** 每任务已传字节的单调峰值：写安装会话阶段 completed 从 0 重新累计，不许拉低已显示的进度。 */
     private val completedMeters = ConcurrentHashMap<DownloadTaskKey, Long>()
@@ -159,7 +161,8 @@ internal class AndroidDownloadDataSource(
                 if (existing.any { it.phase in ActivePhases }) return@withLock null
                 // 暂停/失败的同版本任务保留原 id，复用暂存数据实现断点续传；其余记录清掉
                 val resumable = existing.lastOrNull {
-                    it.phase in ResumablePhases
+                    it.phase in ResumablePhases && it.installAfterDownload == installAfterDownload &&
+                        (saveUri == null || it.request.saveUri == saveUri)
                 }
                 existing.forEach { stale ->
                     if (stale.id == resumable?.id) return@forEach
@@ -172,7 +175,9 @@ internal class AndroidDownloadDataSource(
                 InstallTaskRecord(
                     id = id,
                     appId = meta.appId,
-                    request = meta.toInstallRequest(id, saveToDownloads, deltaUpdateEnabled, saveUri),
+                    request = meta.toInstallRequest(
+                        id, saveToDownloads, deltaUpdateEnabled, saveUri ?: resumable?.request?.saveUri,
+                    ),
                     installAfterDownload = installAfterDownload,
                     progress = resumable?.progress,
                 ).also {
@@ -190,14 +195,18 @@ internal class AndroidDownloadDataSource(
         job.start()
     }
 
-    override suspend fun resumeSystemDownload(key: DownloadTaskKey): Boolean {
+    override suspend fun resumeExistingDownload(key: DownloadTaskKey): Boolean {
         restored.await()
         val record = lifecycleMutex.withLock {
             val existing = tasks.all().filter { it.taskKey == key }
-            val paused = existing.lastOrNull { it.phase == DownloadPhase.PAUSED } ?: return false
-            if (!systemDownloader.canResume(paused.id)) return false
+            val task = existing.lastOrNull { it.phase in ResumablePhases } ?: return false
+            // 豌豆荚详情接口只给最新版。历史版本必须继续使用记录里的下载地址和另存路径。
+            val useOriginal = !task.installAfterDownload && key.source == AppSource.WANDOUJIA
+            if (!useOriginal && (task.phase != DownloadPhase.PAUSED || !systemDownloader.canResume(task.id))) {
+                return false
+            }
             if (existing.none { it.phase in ActivePhases }) {
-                updateRecord(paused.id) { it.copy(phase = DownloadPhase.QUEUED, errorMessage = "") }
+                updateRecord(task.id) { it.copy(phase = DownloadPhase.QUEUED, errorMessage = "", failureStage = null) }
             } else null
         }
         if (record != null) launchTask(record)
@@ -213,24 +222,18 @@ internal class AndroidDownloadDataSource(
                 .onFailure { error ->
                     val message = error.message ?: "Saved package is unavailable"
                     publishFailureAction(InstallFailureCode.STORAGE, message)
-                    mutableStates.update { states ->
-                        states + (packageName to current.copy(
-                            phase = DownloadPhase.FAILED,
-                            savedPackageId = null,
-                            errorMessage = message,
-                        ))
-                    }
                     runCatching {
-                        tasks.all()
-                            .filter { it.request.packageName == packageName }
-                            .forEach { record ->
-                                tasks.update(record.id) {
-                                    it.copy(
-                                        phase = DownloadPhase.FAILED,
-                                        errorMessage = message,
-                                    )
-                                }
+                        val record = tasks.all().firstOrNull { it.savedPackageId == savedId }
+                        if (record != null && packageStore.get(savedId) == null) {
+                            updateRecord(record.id) {
+                                it.copy(
+                                    phase = DownloadPhase.FAILED,
+                                    savedPackageId = null,
+                                    errorMessage = message,
+                                    failureStage = InstallFailureStage.INSTALL,
+                                )
                             }
+                        }
                     }.onFailure { persistenceError ->
                         debugLog("InstallTask") { "Unable to persist saved package failure: $persistenceError" }
                     }
@@ -273,6 +276,42 @@ internal class AndroidDownloadDataSource(
                         it.phase !in setOf(DownloadPhase.DOWNLOADED, DownloadPhase.FAILED)
             } ?: return@launch
             pauseTask(record.id)
+        }
+    }
+
+    override fun clear(key: DownloadTaskKey) {
+        val savedId = mutableTaskStates.value[key]?.savedPackageId
+        pendingStarts.remove(key)?.cancel()
+        scope.launch {
+            restored.await()
+            try {
+                val (record, job) = lifecycleMutex.withLock {
+                    val record = tasks.all().lastOrNull { it.taskKey == key }
+                    if (record == null) {
+                        // 下载地址尚未返回时，可能只有按包名发布的排队占位。
+                        mutableStates.update { states ->
+                            if (states[key.packageName]?.taskKey == key) states - key.packageName else states
+                        }
+                        return@launch
+                    }
+                    // 等待锁期间同一行可能已重新下载，不能连带删除新文件。
+                    if (record.savedPackageId != savedId) return@launch
+                    val job = activeJobs[record.id]
+                    savedId?.let { packageStore.delete(it) }
+                    job?.cancel()
+                    tasks.remove(record.id)
+                    removePublishedState(record)
+                    record to job
+                }
+                systemDownloader.cancelTransfer(record.id)
+                installer.cancel(record.id)
+                job?.join()
+                staging.clear(record.id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                publishFailureAction(InstallFailureCode.STORAGE, error.message ?: "删除安装包失败")
+            }
         }
     }
 
@@ -321,7 +360,9 @@ internal class AndroidDownloadDataSource(
             // 「全部更新」会一次拉起几十个任务，不限并发会切碎带宽并塞满暂存区
             val needsSlot = record.request.artifacts.any { it.source !is InstallSource.Local }
             if (needsSlot) {
-                updateRecord(taskId) { it.copy(phase = DownloadPhase.QUEUED, errorMessage = "") }
+                updateRecord(taskId) {
+                    it.copy(phase = DownloadPhase.QUEUED, errorMessage = "", failureStage = null)
+                }
                 downloadSlots.acquire(refreshCapacity = ::syncDownloadSlotsCapacity)
             }
             try {
@@ -337,6 +378,7 @@ internal class AndroidDownloadDataSource(
                             else -> DownloadPhase.INSTALLING
                         },
                         errorMessage = "",
+                        failureStage = null,
                     )
                 }
                 val events = if (record.installAfterDownload) {
@@ -358,10 +400,13 @@ internal class AndroidDownloadDataSource(
             throw error
         } catch (error: Throwable) {
             val message = error.message ?: "Task failed"
+            val current = tasks.get(taskId)
+            val stage = current?.failureStage ?: current?.failureStageForFailure()
             recordFailure(taskId, InstallFailureCode.UNKNOWN, message) {
                 it.copy(
                     phase = DownloadPhase.FAILED,
                     errorMessage = message,
+                    failureStage = stage,
                 )
             }
         } finally {
@@ -372,10 +417,13 @@ internal class AndroidDownloadDataSource(
     override suspend fun onUnhandledFailure(taskId: String, error: Throwable) {
         if (error is CancellationException) return
         val message = error.message ?: "Installation failed"
+        val record = tasks.get(taskId) ?: return
+        val stage = record.failureStage ?: record.failureStageForFailure()
         recordFailure(taskId, InstallFailureCode.UNKNOWN, message) {
             it.copy(
                 phase = DownloadPhase.FAILED,
                 errorMessage = message,
+                failureStage = stage,
             )
         }
     }
@@ -393,7 +441,10 @@ internal class AndroidDownloadDataSource(
         // 否则确认页一旦被忽略/拉起失败，任务永远停在该状态
         // 系统要求用户确认时，安装已经交给外部界面，保留可重试的安装按钮。
         updateRecord(taskId) {
-            it.copy(phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED)
+            it.copy(
+                phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
+                failureStage = if (it.savedPackageId == null) InstallFailureStage.INSTALL else null,
+            )
         }
     }
 
@@ -419,6 +470,7 @@ internal class AndroidDownloadDataSource(
                     it.copy(
                         phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
                         errorMessage = text,
+                        failureStage = InstallFailureStage.INSTALL,
                     )
                 }
                 return
@@ -444,6 +496,7 @@ internal class AndroidDownloadDataSource(
             it.copy(
                 phase = if (hasSavedPackage) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
                 errorMessage = failureMessage,
+                failureStage = InstallFailureStage.INSTALL,
             )
         }
     }
@@ -461,31 +514,39 @@ internal class AndroidDownloadDataSource(
         // The receiver already published its confirmed snapshot; fallback paths must publish it here.
         if (installedNow == null || (!alreadyNotified && !packageChanges.onPackageChanged(packageName, installed = true))) return
         val completed = lifecycleMutex.withLock {
-            val matches = tasks.all().filter { record ->
-                record.request.packageName == packageName &&
-                    (record.id == completedTaskId ||
-                        (record.installAfterDownload &&
-                            (record.phase in PendingResultPhases ||
-                                (record.phase == DownloadPhase.DOWNLOADED &&
-                                    (record.sessionId != null || record.externalInstallerPackage != null))) &&
-                            (record.request.versionCode <= 0L || installedNow >= record.request.versionCode)))
-            }
-            matches.forEach { record ->
-                val autoDelete = runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(false)
-                if (autoDelete) {
-                    record.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
-                }
-                tasks.remove(record.id)
-                staging.clear(record.id)
-                removePublishedState(record)
-            }
-            matches
+            val records = tasks.all()
+            // 回执有任务 ID 时只处理该任务。广播仅带包名，同版本有多个候选时等待各自的回执。
+            val record = if (completedTaskId != null) {
+                records.firstOrNull { it.id == completedTaskId && it.request.packageName == packageName }
+            } else {
+                records.singleOrNull { it.matchesPendingInstall(packageName, installedNow) }
+            } ?: return@withLock false
+            finishInstall(record)
+            staging.clear(record.id)
+            removePublishedState(record)
+            true
         }
-        if (completed.isNotEmpty()) runManualDexopt(packageName)
+        if (completed) runManualDexopt(packageName)
         // This broadcast is the authoritative signal that PackageManager now sees the package.
         // Emit it even when the install-result callback already removed our task record.
-        AppLog.log("onPackageChanged: $packageName installedNow=$installedNow, removed ${completed.size} task(s)")
+        AppLog.log("onPackageChanged: $packageName installedNow=$installedNow, completed=$completed")
         mutableInstalledPackages.emit(packageName)
+    }
+
+    private fun InstallTaskRecord.matchesPendingInstall(packageName: String, versionCode: Long): Boolean =
+        request.packageName == packageName && installAfterDownload && failureStage == null &&
+            (phase in PendingResultPhases || phase == DownloadPhase.DOWNLOADED) &&
+            (sessionId != null || externalInstallerPackage != null) &&
+            (request.versionCode <= 0L || request.versionCode == versionCode)
+
+    private suspend fun finishInstall(record: InstallTaskRecord) {
+        if (runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(false)) {
+            record.savedPackageId?.let { savedId ->
+                runCatching { packageStore.delete(savedId) }
+                    .onFailure { error -> debugLog("InstallTask") { "Unable to delete $savedId: $error" } }
+            }
+        }
+        tasks.remove(record.id)
     }
 
     /** 手动 dex 优化（安装成功后 pm compile）；仅 Root/Shizuku，其余模式静默跳过。 */
@@ -524,15 +585,14 @@ internal class AndroidDownloadDataSource(
         while (elapsed < timeout) {
             // 转入 AWAITING_USER_ACTION 后进度由用户掌握，不能按超时判失败
             val current = tasks.get(taskId) ?: return
-            if (current.sessionId != record.sessionId ||
+            if (current.failureStage != null || current.sessionId != record.sessionId ||
                 (current.phase != DownloadPhase.INSTALLING && !(standardPending && current.phase == DownloadPhase.DOWNLOADED))
             ) return
-            val installed = packages.freshInstalledVersionCode(packageName)
-            // 有明确目标版本时仍需比对，避免「本机本来就装了别的版本」被误判成功；
-            // 但来源没给版本（expected<=0）时，包已可见即视为成功——第三方源 versionCode
-            // 与已装包不可比，旧逻辑下装成功也匹配不上，任务永久停在「安装中」。
-            val confirmed = installed != null && (expected <= 0L || installed >= expected)
-            if (confirmed) {
+            // 轮询没有系统成功回执，必须看到本次会话之后的实际安装，不能拿原有高版本判成功。
+            val installed = packageChanges.installedVersionSince(packageName, record.modifiedAt)
+            if (installed != null && (expected <= 0L || installed == expected) &&
+                tasks.all().singleOrNull { it.matchesPendingInstall(packageName, installed) }?.id == taskId
+            ) {
                 onPackageChanged(packageName, completedTaskId = taskId)
                 return
             }
@@ -545,7 +605,9 @@ internal class AndroidDownloadDataSource(
     /** 无回执的 INSTALLING / AWAITING_USER_ACTION 收敛回可操作相位：有本地包退回 DOWNLOADED，否则判失败。 */
     private suspend fun timeOutInstall(taskId: String, message: String) {
         val record = tasks.get(taskId) ?: return
-        if (record.phase !in PendingResultPhases) return
+        if (record.phase !in PendingResultPhases &&
+            !(record.phase == DownloadPhase.DOWNLOADED && record.sessionId != null)
+        ) return
         AppLog.log("timeOutInstall: ${record.request.packageName} phase=${record.phase} msg=$message")
         debugLog("InstallTask") { "No install result for ${record.request.packageName}, releasing $taskId" }
         updateRecord(taskId) {
@@ -553,6 +615,7 @@ internal class AndroidDownloadDataSource(
                 phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
                 externalInstallerPackage = null,
                 errorMessage = message,
+                failureStage = InstallFailureStage.INSTALL,
             )
         }
     }
@@ -592,13 +655,11 @@ internal class AndroidDownloadDataSource(
                 // 安装器在解压/校验阶段仍会抛 Progress 事件，此时 percent 从 100 掉回小值，
                 // 造成「进度满后回退再增长」的观感。一旦到过 100% 就锁住，不再回退。
                 val reachedFull = (current.progress ?: 0f) >= 100f
-                // 进度只增不减：增量降级为全量/分母确定会让瞬时值跳变（回退又猛涨）；
-                // total 未定时（percent == null）保持原值不清空。
+                // 下载进度直接使用真实值；total 未定时保留原值，到达 100% 后不再回退。
                 val nextPercent = when {
                     reachedFull -> 100f
                     percent == null -> current.progress
-                    // 真实值直出：增量降级为全量时进度会回退（224MB补丁→348MB整包），
-                    // 靠 300ms 动画平滑回退；锁住不放才会「卡在 55% 不动」。
+                    // 增量降级为全量或分母确定时，立即显示修正后的百分比。
                     else -> percent
                 }
                 val keepPhase = reachedFull && current.phase != DownloadPhase.DOWNLOADING
@@ -675,6 +736,7 @@ internal class AndroidDownloadDataSource(
                         phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
                         externalInstallerPackage = null,
                         errorMessage = event.message,
+                        failureStage = event.stage,
                     )
                 }
             }
@@ -714,8 +776,11 @@ internal class AndroidDownloadDataSource(
         mutableTaskStates.update { it - key }
         val replacement = mutableTaskStates.value.values.lastOrNull { it.packageName == key.packageName }
         mutableStates.update { states ->
-            if (replacement == null) states - key.packageName
-            else states + (key.packageName to replacement)
+            when {
+                states[key.packageName]?.taskKey != key -> states
+                replacement == null -> states - key.packageName
+                else -> states + (key.packageName to replacement)
+            }
         }
     }
 
@@ -732,6 +797,7 @@ internal class AndroidDownloadDataSource(
                 it.copy(
                     phase = DownloadPhase.FAILED,
                     errorMessage = message,
+                    failureStage = it.failureStageForFailure(),
                 )
             }
             if (propagateFailure) throw error
@@ -745,19 +811,10 @@ internal class AndroidDownloadDataSource(
     ) {
         val record = lifecycleMutex.withLock {
             val saved = packageStore.get(savedPackageId) ?: error("Saved package is unavailable")
-            val existing = tasks.all().filter { it.request.packageName == saved.packageName }
-            // 安装来源必须跟着安装包走：保存的安装包重装时丢了 marketSource，
-            // installer 就会被写成默认的小米商店（Google Play 分发的应用直接拒跑跳商店）
-            val priorSource = saved.source
-                ?: existing.lastOrNull()?.request?.marketSource
-                ?: mutableStates.value[saved.packageName]?.source
-            check(existing.none { it.phase in ActivePhases }) {
+            val existing = tasks.all().firstOrNull { it.savedPackageId == savedPackageId }
+            val priorSource = saved.source ?: existing?.request?.marketSource
+            check(existing?.phase !in ActivePhases) {
                 "An installation for ${saved.displayName} is already active"
-            }
-            existing.forEach {
-                tasks.remove(it.id)
-                staging.clear(it.id)
-                removePublishedState(it)
             }
 
             val id = UUID.randomUUID().toString()
@@ -786,7 +843,7 @@ internal class AndroidDownloadDataSource(
             )
             InstallTaskRecord(
                 id = id,
-                appId = appId ?: mutableStates.value[saved.packageName]?.appId ?: 0L,
+                appId = appId ?: existing?.appId ?: 0L,
                 request = request,
                 installAfterDownload = true,
                 // 外部安装器保留「安装」按钮，只有自身执行安装才显示「安装中」。
@@ -795,6 +852,7 @@ internal class AndroidDownloadDataSource(
             ).also {
                 tasks.put(it)
                 publishState(it)
+                if (existing != null) staging.clear(existing.id)
             }
         }
         launchTask(record, propagateLaunchFailure)
@@ -818,33 +876,23 @@ internal class AndroidDownloadDataSource(
     }
 
     private suspend fun restoreTasks() {
-        runCatching { packageStore.sweepPrivateInstalledPackages() }
-            .onFailure { error -> debugLog("InstallTask") { "Private package sweep failed: $error" } }
         val records = tasks.all()
         if (records.isEmpty()) {
             staging.retainOnly(emptyList())
             reclaimSessions(emptyList())
             return
         }
-        val installed = runCatching {
-            packages.installedVersionCodes(records.map { it.request.packageName })
-        }.getOrDefault(emptyMap())
         val restoredExternalMode = usesExternalInstaller()
         records.forEach { original ->
-            val installedVersion = installed[original.request.packageName]
-            // 目标版本已装上就清理残留：自更新安装会杀死进程，任务可能以 PAUSED/DOWNLOADED
-            // 等任意相位持久化，仅清 INSTALLING/AWAITING 会把「已暂停」的僵尸任务留在下载页
-            val goalReached = original.request.versionCode > 0L &&
-                    installedVersion != null && installedVersion >= original.request.versionCode
-            if (goalReached ||
-                (original.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) &&
-                    original.request.versionCode > 0L &&
-                    installedVersion != null && installedVersion >= original.request.versionCode)
+            // 仅在会话交出后确实发生安装、且能唯一定位任务时收尾。已装同版或更高版本不代表本次成功。
+            val packageName = original.request.packageName
+            val versionCode = original.request.versionCode
+            if (versionCode > 0L && original.modifiedAt > 0L &&
+                original.matchesPendingInstall(packageName, versionCode) &&
+                records.singleOrNull { it.matchesPendingInstall(packageName, versionCode) }?.id == original.id &&
+                packageChanges.installedVersionSince(packageName, original.modifiedAt) == versionCode
             ) {
-                if (original.externalInstallerPackage != null && !original.request.saveToDownloads) {
-                    original.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
-                }
-                tasks.remove(original.id)
+                finishInstall(original)
                 return@forEach
             }
             var record = if (original.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING)) {
@@ -857,7 +905,10 @@ internal class AndroidDownloadDataSource(
                 (record.externalInstallerPackage != null || restoredExternalMode || record.phase == DownloadPhase.AWAITING_USER_ACTION)
             ) {
                 record = tasks.update(record.id) {
-                    it.copy(phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED)
+                    it.copy(
+                        phase = if (it.savedPackageId != null) DownloadPhase.DOWNLOADED else DownloadPhase.FAILED,
+                        failureStage = if (it.savedPackageId == null) InstallFailureStage.INSTALL else it.failureStage,
+                    )
                 } ?: record
             }
             // 长期无进展说明回执已丢；留着会拦下用户的所有后续操作
@@ -867,8 +918,9 @@ internal class AndroidDownloadDataSource(
                 timeOutInstall(record.id, "安装结果未回传，请重试")
                 record = tasks.get(record.id) ?: record
             }
+            val savedId = record.savedPackageId
             if (record.phase == DownloadPhase.DOWNLOADED &&
-                (record.savedPackageId == null || packageStore.get(record.savedPackageId) == null)
+                (savedId == null || packageStore.get(savedId) == null)
             ) {
                 record = tasks.update(record.id) {
                     it.copy(
@@ -883,8 +935,6 @@ internal class AndroidDownloadDataSource(
         val surviving = tasks.all()
         staging.retainOnly(surviving.map { it.id })
         reclaimSessions(surviving)
-        runCatching { packageStore.sweepOrphans() }
-            .onFailure { error -> debugLog("InstallTask") { "Saved package sweep failed: $error" } }
     }
 
     private suspend fun reclaimSessions(records: List<InstallTaskRecord>) {
@@ -937,6 +987,7 @@ internal class AndroidDownloadDataSource(
         phase = phase,
         savedPackageId = savedPackageId,
         errorMessage = errorMessage,
+        failureStage = failureStage,
         icon = request.icon,
         versionName = request.versionName,
         versionCode = request.versionCode,
@@ -1011,6 +1062,16 @@ internal class AndroidDownloadDataSource(
         return "${index}_$safe".let { if (it.endsWith(".apk", true)) it else "$it.apk" }
     }
 
+    private fun InstallTaskRecord.failureStageForFailure(): InstallFailureStage =
+        if (installAfterDownload && (
+                request.artifacts.all { it.source is InstallSource.Local } ||
+                    phase == DownloadPhase.INSTALLING ||
+                    phase == DownloadPhase.AWAITING_USER_ACTION ||
+                    sessionId != null ||
+                    (progress ?: 0f) >= 100f
+            )
+        ) InstallFailureStage.INSTALL else InstallFailureStage.DOWNLOAD
+
     private val InstallTaskRecord.taskKey: DownloadTaskKey
         get() = DownloadTaskKey(
             request.packageName,
@@ -1078,59 +1139,34 @@ private class MutablePermits(initial: Int) {
 }
 
 /**
- * 相邻进度事件差分测速：字节增量 / 时间增量，指数平滑避免跳动；
- * 超过 [IDLE_RESET_NANOS] 无进度（暂停/恢复、任务重启）时归零重新起步。
- */
-/**
- * 滑动窗口测速：窗口内（字节总增量 / 时间总增量）求平均，天然平滑、不受毫秒级回调
- * 间隔造成的瞬时尖峰影响；显示值每秒最多发布一次，UI 上的速度 1 秒刷新一次。
+ * 每秒按累计字节的增量测速；两次测速之间保留上次结果，进度更新不受测速间隔限制。
  */
 private class SpeedMeter {
-    /** (累计字节, 采样时间纳秒) 样本队列。 */
-    private val samples = ArrayDeque<Pair<Long, Long>>()
-    private var lastPublishedAtNanos = 0L
+    private var lastCompleted = 0L
+    private var sampledCompleted = 0L
+    private var sampledAtNanos: Long? = null
     private var lastPublishedBps = 0L
 
     @Synchronized
     fun onProgress(completed: Long, nowNanos: Long): Long {
-        val last = samples.lastOrNull()
-        // 完成字节取单调峰值：下层偶尔会把计数回退（降级为全量、写会话阶段重计），
-        // 直接用原始值会算出远超实际带宽的假速度
-        val monotonic = maxOf(completed, last?.first ?: 0L)
-        // 样本间隔过小则丢弃，避免并发分片回调在毫秒级间隔里制造尖峰
-        if (last == null || nowNanos - last.second >= MIN_SAMPLE_INTERVAL_NANOS) {
-            samples.addLast(monotonic to nowNanos)
-            val cutoff = nowNanos - WINDOW_NANOS
-            while (samples.size > 2 && samples.first().second < cutoff) {
-                samples.removeFirst()
-            }
+        // 分片重试、增量降级或写安装会话时计数可能回退，测速始终使用单调峰值。
+        lastCompleted = maxOf(lastCompleted, completed)
+        val previousAt = sampledAtNanos
+        if (previousAt == null) {
+            sampledAtNanos = nowNanos
+            sampledCompleted = lastCompleted
+            return lastPublishedBps
         }
-        val first = samples.firstOrNull()
-        val newest = samples.lastOrNull()
-        // 窗口跨度不足 1 秒时不发布：刚起步那一两个样本间隔极短，算出来的瞬时值是几十倍的假峰值
-        val windowBps = if (first != null && newest != null && newest.second - first.second >= MIN_WINDOW_NANOS) {
-            val dt = newest.second - first.second
-            val delta = newest.first - first.first
-            if (dt > 0L && delta > 0L) delta * 1_000_000_000L / dt else 0L
-        } else {
-            lastPublishedBps
-        }
-        // 显示值每秒最多发布一次
-        if (nowNanos - lastPublishedAtNanos >= PUBLISH_INTERVAL_NANOS) {
-            lastPublishedAtNanos = nowNanos
-            lastPublishedBps = windowBps
+        val elapsed = nowNanos - previousAt
+        if (elapsed >= SAMPLE_INTERVAL_NANOS) {
+            lastPublishedBps = (lastCompleted - sampledCompleted) * 1_000_000_000L / elapsed
+            sampledCompleted = lastCompleted
+            sampledAtNanos = nowNanos
         }
         return lastPublishedBps
     }
 
     private companion object {
-        /** 窗口长度 3 秒：太长会让显示速度滞后于真实速度。 */
-        const val WINDOW_NANOS = 3_000_000_000L
-        /** 样本最小间隔 200 毫秒。 */
-        const val MIN_SAMPLE_INTERVAL_NANOS = 200_000_000L
-        /** 计算速度所需的最小窗口跨度：不足 500 毫秒不发布，避免起步尖峰。 */
-        const val MIN_WINDOW_NANOS = 500_000_000L
-        /** 显示值发布节流：300 毫秒，降低「速度显示慢半拍」观感。 */
-        const val PUBLISH_INTERVAL_NANOS = 300_000_000L
+        const val SAMPLE_INTERVAL_NANOS = 1_000_000_000L
     }
 }

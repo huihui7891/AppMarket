@@ -17,6 +17,7 @@ import com.app.market.data.install.storage.MediaStorePackageStore
 import com.app.market.data.platform.debugLog
 import com.app.market.domain.model.install.InstallEvent
 import com.app.market.domain.model.install.InstallFailureCode
+import com.app.market.domain.model.install.InstallFailureStage
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.installer.InstallerMode
@@ -30,7 +31,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.job
@@ -61,6 +61,11 @@ internal class AndroidInstallRepositoryImpl(
         var sessionId: Int? = null
         var committed = false
         var access: PackageInstallerAccess? = null
+        var failureStage = if (request.artifacts.all { it.source is InstallSource.Local }) {
+            InstallFailureStage.INSTALL
+        } else {
+            InstallFailureStage.DOWNLOAD
+        }
         try {
             var mode = preferences.mode()
             // 每次安装前同步一次提权命令，避免重启后持有者回落成 su
@@ -87,6 +92,7 @@ internal class AndroidInstallRepositoryImpl(
             }
             // 「另存应用安装包」：下载一完成就把副本写到用户指定文件夹
             ApkCopySaver.save(context, request, staged, preferences)
+            failureStage = InstallFailureStage.INSTALL
             // 64 位专用机型（abilist 只有 arm64-v8a）遇到只带 32 位原生库的包，系统会在
             // 会话里抛 INSTALL_FAILED_NO_MATCHING_ABIS，用户看到的就是一串看不懂的英文码。
             // 包已经下完了，先扫一遍 APK 的 lib/ 目录，提前给出人话说明，别白等一次安装。
@@ -159,6 +165,10 @@ internal class AndroidInstallRepositoryImpl(
             )
             committed = true
             send(InstallEvent.Committed(createdSessionId, saved?.id))
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            val failure = error.toInstallFailure()
+            send(InstallEvent.Failed(failure.code, failure.message ?: "Installation failed", failureStage))
         } finally {
             withContext(NonCancellable) {
                 runCatching { session?.close() }
@@ -169,10 +179,6 @@ internal class AndroidInstallRepositoryImpl(
                 activeJobs.remove(request.id, job)
             }
         }
-    }.catch { error ->
-        if (error is CancellationException) throw error
-        val failure = error.toInstallFailure()
-        emit(InstallEvent.Failed(failure.code, failure.message ?: "Installation failed"))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun cancel(id: String) {

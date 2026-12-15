@@ -70,62 +70,23 @@ internal class MediaStorePackageStore(
         }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
-        val saved = index.get(id) ?: return@withContext
-        saved.artifacts.forEach { artifact -> deleteUri(Uri.parse(artifact.uri)) }
+        val entries = index.all()
+        val saved = entries.firstOrNull { it.id == id } ?: return@withContext
+        // 不同来源另存到同一目录时可能同名，仍被其他记录引用的文件留到最后一份删除。
+        val otherUris = entries.asSequence().filter { it.id != id }
+            .flatMap { it.artifacts.asSequence() }.map { it.uri }.toSet()
+        saved.artifacts.forEach { artifact ->
+            if (artifact.uri !in otherUris) deleteUri(Uri.parse(artifact.uri))
+        }
         index.remove(id)
-        cleanupEmptyDirs()
-    }
-
-    /** 清掉保存路径下已经空了的子目录（split APK 分组目录在包删除后留空壳）。 */
-    private suspend fun cleanupEmptyDirs() {
-        val root = runCatching { File(preferences.packageSaveDirectory()) }.getOrNull() ?: return
-        root.listFiles()?.forEach { dir ->
-            if (dir.isDirectory) {
-                runCatching { if (dir.listFiles()?.isEmpty() == true) dir.delete() }
+        if (saved.artifacts.size > 1) {
+            // 只处理这个 split 包的空目录，不能遍历删除用户保存路径中的其他空文件夹。
+            val root = runCatching { File(preferences.packageSaveDirectory()) }.getOrNull() ?: return@withContext
+            val path = Uri.parse(saved.artifacts.first().uri).path ?: return@withContext
+            val dir = File(path).parentFile ?: return@withContext
+            if (dir.parentFile == root && dir.isDirectory && dir.listFiles()?.isEmpty() == true) {
+                runCatching { dir.delete() }
             }
-        }
-    }
-
-    /** 清理索引中已安装版本的安装包。 */
-    suspend fun sweepOrphans() = withContext(Dispatchers.IO) {
-        if (!runCatching { preferences.deletePackageAfterInstall() }.getOrDefault(false)) {
-            return@withContext Unit
-        }
-        runCatching { sweepInstalledPackages() }
-        runCatching { cleanupEmptyDirs() }
-    }
-
-    /** 清理私有目录中版本不高于已安装版本的安装包。 */
-    suspend fun sweepPrivateInstalledPackages() = withContext(Dispatchers.IO) {
-        val root = File(context.filesDir, com.app.market.domain.repository.InstallerPreferencesRepository.PRIVATE_PACKAGE_SAVE_DIRECTORY).canonicalFile
-        sweepInstalledPackages { saved ->
-            saved.artifacts.isNotEmpty() && saved.artifacts.all { artifact ->
-                val uri = Uri.parse(artifact.uri)
-                if (uri.scheme != "file" && uri.scheme != null) false
-                else runCatching {
-                    val path = File(requireNotNull(uri.path)).canonicalFile.path
-                    path.startsWith(root.path + File.separator)
-                }.getOrDefault(false)
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private suspend fun sweepInstalledPackages(
-        include: (SavedPackage) -> Boolean = { true },
-    ) {
-        index.all().forEach { saved ->
-            if (!include(saved)) return@forEach
-            if (saved.versionCode <= 0L) return@forEach
-            val installed = runCatching {
-                val info = context.packageManager.getPackageInfo(saved.packageName, 0)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                    info.longVersionCode
-                } else {
-                    info.versionCode.toLong()
-                }
-            }.getOrNull() ?: return@forEach
-            if (installed >= saved.versionCode) delete(saved.id)
         }
     }
 
@@ -156,10 +117,12 @@ internal class MediaStorePackageStore(
     }.getOrDefault(false)
 
     private fun deleteUri(uri: Uri) {
-        when (uri.scheme) {
-            "content" -> context.contentResolver.delete(uri, null, null)
-            "file", null -> File(requireNotNull(uri.path)).delete()
+        val deleted = when (uri.scheme) {
+            "content" -> context.contentResolver.delete(uri, null, null) > 0 || !canRead(uri)
+            "file", null -> File(requireNotNull(uri.path)).let { !it.exists() || it.delete() }
+            else -> false
         }
+        check(deleted) { "删除安装包失败：${uri.lastPathSegment}" }
     }
 
     private fun sanitizeFileName(value: String): String =

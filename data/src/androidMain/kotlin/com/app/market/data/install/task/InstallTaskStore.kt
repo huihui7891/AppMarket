@@ -4,12 +4,10 @@ import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.StringPreferenceKey
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.install.InstallArtifact
+import com.app.market.domain.model.install.InstallFailureStage
 import com.app.market.domain.model.install.InstallRequest
 import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.market.AppSource
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -26,17 +24,16 @@ internal data class InstallTaskRecord(
     val sessionId: Int? = null,
     val externalInstallerPackage: String? = null,
     val errorMessage: String = "",
+    val failureStage: InstallFailureStage? = null,
     val modifiedAt: Long = System.currentTimeMillis(),
 )
 
-/** 安装任务记录。读走内存，写合并落盘——持久化只为跨进程存活。 */
+/** 状态变更串行写入，落盘后再对外发布。实时下载进度只在内存中更新。 */
 internal class InstallTaskStore(
     private val preferences: PreferencesDataSource,
-    private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
-    private var records: MutableList<InstallTaskRecord>? = null
-    private var flushScheduled = false
+    private var records: List<InstallTaskRecord>? = null
 
     suspend fun all(): List<InstallTaskRecord> = mutex.withLock { loaded().toList() }
 
@@ -45,10 +42,11 @@ internal class InstallTaskStore(
     }
 
     suspend fun put(record: InstallTaskRecord) = mutex.withLock {
-        val current = loaded()
-        current.removeAll { it.id == record.id }
-        current += record.copy(modifiedAt = System.currentTimeMillis())
-        scheduleFlush()
+        // 从已下载转入安装时，用同一份安装包的新任务原子替换旧记录。
+        val remaining = loaded().filterNot {
+            it.id == record.id || (record.savedPackageId != null && it.savedPackageId == record.savedPackageId)
+        }
+        writeLocked(remaining + record.copy(modifiedAt = System.currentTimeMillis()))
     }
 
     suspend fun update(id: String, transform: (InstallTaskRecord) -> InstallTaskRecord): InstallTaskRecord? = mutex.withLock {
@@ -56,42 +54,33 @@ internal class InstallTaskStore(
         val index = current.indexOfFirst { it.id == id }
         if (index < 0) return@withLock null
         val updated = transform(current[index]).copy(modifiedAt = System.currentTimeMillis())
-        current[index] = updated
-        scheduleFlush()
+        writeLocked(current.toMutableList().apply { this[index] = updated })
         updated
     }
 
     suspend fun remove(id: String) = mutex.withLock {
-        loaded().removeAll { it.id == id }
-        scheduleFlush()
+        val current = loaded()
+        val remaining = current.filterNot { it.id == id }
+        if (remaining.size != current.size) writeLocked(remaining)
     }
 
-    private suspend fun loaded(): MutableList<InstallTaskRecord> = records ?: readFromDisk().also { records = it }
+    private suspend fun loaded(): List<InstallTaskRecord> = records ?: readFromDisk().also { records = it }
 
-    private suspend fun readFromDisk(): MutableList<InstallTaskRecord> {
-        val raw = preferences.read(RecordsKey)?.takeIf { it.isNotBlank() } ?: return mutableListOf()
+    private suspend fun readFromDisk(): List<InstallTaskRecord> {
+        val raw = preferences.read(RecordsKey)?.takeIf { it.isNotBlank() } ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
-            MutableList(array.length()) { index -> array.optJSONObject(index)?.toRecord() }
-                .filterNotNull()
-                .toMutableList()
-        }.getOrDefault(mutableListOf())
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.toRecord()
+            }
+        }.getOrDefault(emptyList())
     }
 
-    /** 合并同一批状态流转的写入；调用方已持有 [mutex]。标志在取快照时清零，否则落盘期间的变更会被吞掉。 */
-    private fun scheduleFlush() {
-        if (flushScheduled) return
-        flushScheduled = true
-        scope.launch {
-            delay(FLUSH_DELAY_MS)
-            val snapshot = mutex.withLock {
-                flushScheduled = false
-                records?.toList()
-            } ?: return@launch
-            val array = JSONArray()
-            snapshot.forEach { array.put(it.toJson()) }
-            runCatching { preferences.put(RecordsKey, array.toString()) }
-        }
+    private suspend fun writeLocked(snapshot: List<InstallTaskRecord>) {
+        val array = JSONArray()
+        snapshot.forEach { array.put(it.toJson()) }
+        preferences.put(RecordsKey, array.toString())
+        records = snapshot
     }
 
     private fun InstallTaskRecord.toJson(): JSONObject = JSONObject().apply {
@@ -104,6 +93,8 @@ internal class InstallTaskStore(
         savedPackageId?.let { put("savedPackageId", it) }
         sessionId?.let { put("sessionId", it) }
         externalInstallerPackage?.let { put("externalInstallerPackage", it) }
+        failureStage?.let { put("failureStage", it.name) }
+        put("errorMessage", errorMessage)
         put("modifiedAt", modifiedAt)
     }
 
@@ -120,6 +111,9 @@ internal class InstallTaskStore(
             savedPackageId = optString("savedPackageId").takeIf { it.isNotBlank() },
             sessionId = if (has("sessionId")) optInt("sessionId") else null,
             externalInstallerPackage = optString("externalInstallerPackage").takeIf { it.isNotBlank() },
+            errorMessage = optString("errorMessage"),
+            failureStage = optString("failureStage").takeIf { it.isNotBlank() }
+                ?.let { name -> runCatching { InstallFailureStage.valueOf(name) }.getOrNull() },
             modifiedAt = optLong("modifiedAt"),
         )
     }
@@ -132,6 +126,7 @@ internal class InstallTaskStore(
         put("versionCode", versionCode)
         put("icon", icon)
         put("saveToDownloads", saveToDownloads)
+        saveUri?.let { put("saveUri", it) }
         sourceSavedPackageId?.let { put("sourceSavedPackageId", it) }
         marketSource?.let { put("marketSource", it.token) }
         put("changeLog", changeLog)
@@ -159,6 +154,7 @@ internal class InstallTaskStore(
             icon = optString("icon"),
             artifacts = artifacts,
             saveToDownloads = optBoolean("saveToDownloads", true),
+            saveUri = optString("saveUri").takeIf { it.isNotBlank() },
             sourceSavedPackageId = optString("sourceSavedPackageId").takeIf { it.isNotBlank() },
             marketSource = AppSource.fromToken(optString("marketSource")),
             changeLog = optString("changeLog"),
@@ -240,7 +236,6 @@ internal class InstallTaskStore(
     }
 
     private companion object {
-        const val FLUSH_DELAY_MS = 150L
         val RecordsKey = StringPreferenceKey("installer_tasks", "records")
     }
 }

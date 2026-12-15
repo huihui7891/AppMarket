@@ -43,7 +43,7 @@ internal actual val platformDataModule: Module = module {
     // ReleaseApkInspector：Release 附件检查，由平台实现提供
     single<ReleaseApkInspector> { JvmReleaseApkInspector(get()) }
 
-    single { createHttpClient() }
+    single { createHttpClient(get()) }
     single { com.app.market.data.remote.google.GooglePlayApi(get(), get()) }
     single<com.app.market.domain.repository.ClashCoreController> {
         com.app.market.data.clash.DesktopClashCoreController()

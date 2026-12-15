@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">应用商店</string>
+    <string name="about_icon_settings">图标切换</string>
+    <string name="about_icon_new">新版图标</string>
+    <string name="about_icon_classic">旧版图标</string>
+    <string name="about_icon_launcher_error">无法切换桌面图标</string>
 
     <!-- Navigation -->
     <string name="nav_updates">更新</string>
@@ -485,6 +489,10 @@
     <string name="proxy_subscription">Clash 订阅</string>
     <string name="proxy_subscription_summary">填写订阅地址后拉取节点</string>
     <string name="proxy_subscription_url">订阅地址</string>
+    <string name="proxy_github_mirror">GitHub 镜像</string>
+    <string name="proxy_github_mirror_enable">启用 GitHub 全局镜像</string>
+    <string name="proxy_github_mirror_enable_summary">公开请求通过镜像匿名访问，登录和账户额度查询仍由 GitHub 处理。地址留空则不使用镜像</string>
+    <string name="proxy_github_mirror_summary">通过镜像访问 GitHub 搜索、仓库详情、图片和下载等公开资源</string>
     <string name="proxy_subscription_fetch">拉取节点</string>
     <string name="proxy_subscription_fetching">拉取中…</string>
     <string name="proxy_node">节点</string>

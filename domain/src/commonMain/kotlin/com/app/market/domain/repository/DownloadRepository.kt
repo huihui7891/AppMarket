@@ -16,13 +16,15 @@ interface DownloadRepository {
     val pendingUserAction: StateFlow<InstallUserAction?>
     fun prepareDownload(app: com.app.market.domain.model.market.MarketAppInfo) = Unit
     fun start(meta: DownloadMeta, installAfterDownload: Boolean = true, saveUri: String? = null)
-    /** 接回已有的系统下载；没有可接回的任务时由调用方刷新下载地址。 */
-    suspend fun resumeSystemDownload(key: DownloadTaskKey): Boolean = false
+    /** 续传已有系统下载或原始历史版本请求。其他任务由调用方刷新下载地址。 */
+    suspend fun resumeExistingDownload(key: DownloadTaskKey): Boolean = false
     fun install(packageName: String)
     fun cancel(packageName: String)
     fun cancel(packageName: String, versionCode: Long)
     /** 按来源+版本精确暂停（同包同版本不同来源互不干扰）。 */
     fun cancel(key: DownloadTaskKey)
     fun clear(packageName: String)
+    /** 只移除当前任务及其安装包，保留同包的其他版本和来源。 */
+    fun clear(key: DownloadTaskKey)
     fun consumePendingUserAction()
 }

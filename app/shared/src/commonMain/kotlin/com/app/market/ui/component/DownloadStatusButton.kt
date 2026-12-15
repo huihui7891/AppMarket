@@ -1,50 +1,40 @@
 package com.app.market.ui.component
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import com.app.market.ui.theme.isGlassMode
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.component.AppIcons
 
 /**
  * 顶栏右上角的下载入口：
  * - 无下载：普通下载图标
- * - 有下载：最多 3 个应用图标「斜叠」显示（每个只露出左侧 1/4），共用**一条**进度环，
- *   环按应用数量均分角度段、各段用该应用图标主色画各自进度，下方显示总速度。
+ * - 有下载时显示应用图标、进度环与总速度。
  */
 @Composable
 fun DownloadStatusButton(
@@ -74,17 +64,18 @@ fun DownloadStatusButton(
                 modifier = Modifier.size(28.dp),
             )
         } else {
+            val progress = animatedDownloadProgress(active)
             // 与静止态图标同一个 28dp 外框，有下载时不会突然变大
             Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokePx = 2.5.dp.toPx()
                     val inset = strokePx / 2f
-                    val progress = ((active.progress ?: 0f) / 100f).coerceIn(0f, 1f)
-                    if (progress > 0f) {
+                    val fraction = progress.value
+                    if (fraction > 0f) {
                         drawArc(
                             color = ringColor,
                             startAngle = -90f,
-                            sweepAngle = 360f * progress,
+                            sweepAngle = 360f * fraction,
                             useCenter = false,
                             topLeft = Offset(inset, inset),
                             size = Size(size.width - strokePx, size.height - strokePx),
@@ -108,12 +99,12 @@ fun DownloadStatusButton(
             // 速度单独一行，宽度自适应、不被图标框裁剪
             Text(
                 text = formatSpeed(totalSpeed),
-                fontSize = 9.sp,
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 9.sp, lineHeight = 11.sp),
                 maxLines = 1,
                 softWrap = false,
                 textAlign = TextAlign.Center,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.wrapContentWidth(unbounded = true),
             )
         }
     }
@@ -126,16 +117,6 @@ private val RunningPhases = listOf(
     DownloadPhase.INSTALLING,
     DownloadPhase.AWAITING_USER_ACTION,
 )
-
-/** 计入「下载入口高亮」的相位（含暂停，供别处复用）。 */
-private val ActivePhases = listOf(
-    DownloadPhase.DOWNLOADING,
-    DownloadPhase.QUEUED,
-    DownloadPhase.PAUSED,
-    DownloadPhase.INSTALLING,
-    DownloadPhase.AWAITING_USER_ACTION,
-)
-
 
 /**
  * 顶栏右上角的搜索入口：与下载入口同尺寸的无水波纹图标按钮。
@@ -180,19 +161,33 @@ fun TopRightSelectAllButton(
 private fun TopRightActionShell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .width(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content,
-    )
+    if (LocalMainTabActions.current == null) {
+        // 已忽略应用等子页仍使用原来的无水波纹按钮。
+        Column(
+            modifier = modifier
+                .clickable(interactionSource = null, indication = null, onClick = onClick)
+                .width(48.dp)
+                .padding(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    } else if (isGlassMode()) {
+        // 圆形玻璃由 MainTabScaffold 绘制，按钮本身不再添加材质和阴影。
+        GlassIconButton(
+            onClick = onClick,
+            modifier = modifier,
+            surfaceAlpha = 0f,
+            fill = androidx.compose.ui.graphics.Color.Transparent,
+            stroke = null,
+            shadow = null,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        }
+    } else {
+        GlassIconButton(onClick = onClick, modifier = modifier) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        }
+    }
 }

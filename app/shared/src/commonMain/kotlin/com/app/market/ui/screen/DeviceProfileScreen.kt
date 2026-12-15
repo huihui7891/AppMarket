@@ -25,20 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.border
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.AppSource.OPPO
@@ -67,7 +58,7 @@ import com.app.market.resources.profile_template_name
 import com.app.market.resources.save
 import com.app.market.resources.saved
 import com.app.market.ui.component.AppButton
-import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.AppCapsuleTabs
 import com.app.market.ui.component.textFieldCapsuleMaterial
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.AppTextButton
@@ -83,8 +74,6 @@ import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import com.app.market.ui.component.backgroundAwareTextFieldColors
@@ -93,6 +82,7 @@ import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.theme.glassAccentFill
 import com.app.market.ui.theme.glassNeutralSolid
@@ -233,19 +223,17 @@ fun DeviceProfileScreen(
                     .padding(bottom = TabRowBottomPadding)
                     .deferredTopPadding(dynamicTopPadding),
             ) {
-                WrapContentTabs(
+                AppCapsuleTabs(
                     tabs = tabs,
                     selectedIndex = pagerState.currentPage,
-                    onTabSelected = { index ->
+                    scrollable = true,
+                    onSelect = { index ->
                         coroutineScope.launch {
                             // 相邻页滑动切换；跨页直接跳（否则动画会穿过中间页，如小米→OPPO 闪一下 vivo）
                             if (kotlin.math.abs(index - pagerState.currentPage) > 1) {
                                 pagerState.scrollToPage(index)
                             } else {
-                                pagerState.animateScrollToPage(
-                                    page = index,
-                                    animationSpec = com.app.market.ui.navigation.PagerNavigationSpringSpec,
-                                )
+                                pagerState.springAnimateToPage(index)
                             }
                         }
                     },
@@ -253,6 +241,7 @@ fun DeviceProfileScreen(
             }
         },
     ) { innerPadding, backdropModifier, scrollBehavior ->
+        // 只在分页容器录制背景，子列表再绑定同一图层会重入 RenderNode.beginRecording。
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize().then(backdropModifier),
@@ -262,7 +251,6 @@ fun DeviceProfileScreen(
             if (page == editableSources.size) {
                 GoogleIdentityPage(
                     viewModel = viewModel,
-                    modifier = backdropModifier,
                     innerPadding = innerPadding,
                     scrollBehavior = scrollBehavior,
                     onSaveTemplate = { showGoogleTemplateDialog = true },
@@ -297,7 +285,6 @@ fun DeviceProfileScreen(
                             samsungStoreRegion,
                             samsungRequestContext,
                         ),
-                modifier = backdropModifier,
                 innerPadding = innerPadding,
                 scrollBehavior = scrollBehavior,
                 onSave = {
@@ -342,42 +329,8 @@ fun DeviceProfileScreen(
 }
 
 @Composable
-private fun WrapContentTabs(
-    tabs: List<String>,
-    selectedIndex: Int,
-    onTabSelected: (Int) -> Unit,
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-    ) {
-        itemsIndexed(tabs) { index, title ->
-            val selected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
-                    )
-                    .clickable { onTabSelected(index) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title,
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = if (selected) Color.White else MiuixTheme.colorScheme.onSurfaceSecondary,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun GoogleIdentityPage(
     viewModel: DeviceProfileViewModel,
-    modifier: Modifier,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onSaveTemplate: () -> Unit,
@@ -398,7 +351,6 @@ private fun GoogleIdentityPage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .then(modifier)
             .scrollEndHaptic()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -472,19 +424,15 @@ private fun GoogleIdentityPage(
                         modifier = Modifier.weight(1f),
                     )
                     val loading = viewModel.googleGsfIdLoading.value
-                    Box(
-                        modifier = Modifier.weight(1f).heightIn(min = 56.dp)
-                            .backgroundCapsuleMaterial(LocalPageGlassBackdrop.current, 50.dp, showShadow = false)
-                            .clip(RoundedCornerShape(50))
-                            .clickable(enabled = !loading) { viewModel.resetGoogleIdentity() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (loading) "获取中…" else "重新获取",
-                            style = MiuixTheme.textStyles.body1,
-                            color = if (loading) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    AppTextButton(
+                        text = if (loading) "获取中…" else "重新获取",
+                        onClick = { viewModel.resetGoogleIdentity() },
+                        enabled = !loading,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 56.dp,
+                        glassCapsule = true,
+                        glassShowShadow = false,
+                    )
                 }
                 val gsfError = viewModel.googleGsfIdError.value
                 if (gsfError.isNotBlank()) {
@@ -548,7 +496,6 @@ private fun DeviceProfileSourcePage(
     samsungStoreRegion: SamsungStoreRegion,
     samsungRequestValues: List<Pair<String, String>>,
     hasCustomRequestContext: Boolean,
-    modifier: Modifier,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     onSave: () -> Unit,
@@ -559,7 +506,6 @@ private fun DeviceProfileSourcePage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .then(modifier)
             .scrollEndHaptic()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),

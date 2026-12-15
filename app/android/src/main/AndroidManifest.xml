@@ -82,10 +82,6 @@
             android:exported="true"
             android:theme="@style/AppTheme.Starting"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- 系统分享文本：抠出商店链接/包名后落到「手动检查更新」页 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -258,6 +254,28 @@
                 <data android:pathPrefix="/apk" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".LauncherNew"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherClassic"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/about_icon_classic"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

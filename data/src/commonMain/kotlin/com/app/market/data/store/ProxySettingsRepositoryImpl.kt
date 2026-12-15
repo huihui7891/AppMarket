@@ -65,6 +65,12 @@ internal class ProxySettingsRepositoryImpl(
     private val _subscriptionUrl = MutableStateFlow("")
     override val subscriptionUrl: StateFlow<String> = _subscriptionUrl.asStateFlow()
 
+    private val _githubMirror = MutableStateFlow(ProxyPreferenceKeys.DEFAULT_GITHUB_MIRROR)
+    override val githubMirror: StateFlow<String> = _githubMirror.asStateFlow()
+
+    private val _githubMirrorEnabled = MutableStateFlow(false)
+    override val githubMirrorEnabled: StateFlow<Boolean> = _githubMirrorEnabled.asStateFlow()
+
     private val _nodes = MutableStateFlow<List<ProxyNode>>(emptyList())
     override val nodes: StateFlow<List<ProxyNode>> = _nodes.asStateFlow()
 
@@ -99,6 +105,12 @@ internal class ProxySettingsRepositoryImpl(
             },
             observe("selectedNode", preferences.observe(ProxyPreferenceKeys.SelectedNode)) {
                 _selectedNode.value = it.orEmpty()
+            },
+            observe("githubMirror", preferences.observe(ProxyPreferenceKeys.GithubMirror)) {
+                _githubMirror.value = it ?: ProxyPreferenceKeys.DEFAULT_GITHUB_MIRROR
+            },
+            observe("githubMirrorEnabled", preferences.observe(ProxyPreferenceKeys.GithubMirrorEnabled)) {
+                _githubMirrorEnabled.value = it
             },
         )
         scope.launch {
@@ -222,5 +234,7 @@ internal class ProxySettingsRepositoryImpl(
         .toSet()
 
     override suspend fun setSubscriptionUrl(value: String) = preferences.put(ProxyPreferenceKeys.SubscriptionUrl, value)
+    override suspend fun setGithubMirror(value: String) = preferences.put(ProxyPreferenceKeys.GithubMirror, value.trim())
+    override suspend fun setGithubMirrorEnabled(value: Boolean) = preferences.put(ProxyPreferenceKeys.GithubMirrorEnabled, value)
     override suspend fun setSelectedNode(value: String) = preferences.put(ProxyPreferenceKeys.SelectedNode, value)
 }

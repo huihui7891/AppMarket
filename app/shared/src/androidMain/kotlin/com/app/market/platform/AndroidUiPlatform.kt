@@ -21,13 +21,18 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import io.ktor.client.HttpClient
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpHeaders
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.jvm.javaio.toInputStream
 
 class AndroidUiPlatform(
     private val context: Context,
     private val permissions: AndroidPermissionCoordinator,
     private val saveLocations: AndroidSaveLocationCoordinator,
+    private val http: HttpClient,
 ) : UiPlatform {
     override val packageInstallationSupported: Boolean = true
 
@@ -160,15 +165,11 @@ class AndroidUiPlatform(
             runCatching { saveImage(url, fileName) }.getOrDefault(ImageSaveResult.Failed)
         }
 
-    private fun saveImage(url: String, fileName: String): ImageSaveResult {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-        }
-        try {
-            connection.inputStream.use { input ->
-                val mime = connection.contentType?.substringBefore(";")?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+    private suspend fun saveImage(url: String, fileName: String): ImageSaveResult {
+        http.prepareGet(url).execute { response ->
+            check(response.status.isSuccess())
+            response.bodyAsChannel().toInputStream().use { input ->
+                val mime = response.headers[HttpHeaders.ContentType]?.substringBefore(";")?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
                 val extension = imageExtension(url, mime)
                 val displayName = "${sanitizeFileName(fileName)}.$extension"
                 val resolver = context.contentResolver
@@ -197,8 +198,6 @@ class AndroidUiPlatform(
                     File(dir, displayName).outputStream().use { output -> input.copyTo(output) }
                 }
             }
-        } finally {
-            connection.disconnect()
         }
         return ImageSaveResult.Saved
     }

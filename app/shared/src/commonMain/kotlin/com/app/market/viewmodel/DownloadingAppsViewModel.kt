@@ -12,6 +12,7 @@ import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
+import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
@@ -28,6 +29,7 @@ class DownloadingAppsViewModel(
     private val sources: MarketSourceRepository,
     private val prefs: UpdatePreferencesRepository,
     private val downloads: DownloadRepository,
+    private val savedPackages: SavedPackageRepository,
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
     private val installerPreferences: com.app.market.domain.repository.InstallerPreferencesRepository,
@@ -97,7 +99,7 @@ class DownloadingAppsViewModel(
         if (!pendingResumes.add(key)) return
         viewModelScope.launch {
             try {
-                if (downloads.resumeSystemDownload(key)) return@launch
+                if (downloads.resumeExistingDownload(key)) return@launch
                 val source = state.source
                     ?: prefs.searchSources.value.firstOrNull()
                     ?: AppSource.Default.first()
@@ -115,21 +117,22 @@ class DownloadingAppsViewModel(
         }
     }
 
-    fun installDownloaded(packageName: String) = downloads.install(packageName)
-    fun pause(packageName: String) = downloads.cancel(packageName)
-    /** 暂停指定版本+来源（下载管理按来源+版本展开后，同包同版本不同来源互不干扰）。 */
-    fun pauseVersion(packageName: String, versionCode: Long, source: com.app.market.domain.model.market.AppSource?) =
-        downloads.cancel(com.app.market.domain.model.download.DownloadTaskKey(
-            packageName, versionCode, source ?: com.app.market.domain.model.market.AppSource.XIAOMI,
-        ))
-    /** 取消下载：移除任务记录与暂存，列表里那一行直接消失。 */
-    fun remove(packageName: String) = downloads.clear(packageName)
+    fun installDownloaded(state: DownloadState) {
+        val savedId = state.savedPackageId ?: return
+        viewModelScope.launch {
+            // 安装失败由安装器统一提示。
+            runCatchingCancellable { savedPackages.install(savedId) }
+        }
+    }
+
+    fun pause(key: DownloadTaskKey) = downloads.cancel(key)
+    fun remove(key: DownloadTaskKey) = downloads.clear(key)
 
     /** 暂停全部：将排队中/下载中的任务全部转为已暂停。 */
     fun pauseAll() {
         downloadStates.value.values
             .filter { it.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING) }
-            .forEach { downloads.cancel(it.packageName) }
+            .forEach { downloads.cancel(it.taskKey) }
     }
 
     /** 开始全部：恢复所有已暂停的任务。 */
@@ -150,16 +153,14 @@ class DownloadingAppsViewModel(
                     DownloadPhase.FAILED,
                 )
             }
-            .forEach { downloads.clear(it.packageName) }
+            .forEach { downloads.clear(it.taskKey) }
     }
 
     /** 清空已下载（下载完成待安装）的任务。 */
     fun clearCompleted() {
         downloadStates.value.values
             .filter { it.phase == DownloadPhase.DOWNLOADED }
-            .map { it.packageName }
-            .distinct()
-            .forEach { downloads.clear(it) }
+            .forEach { downloads.clear(it.taskKey) }
     }
 
     private fun DownloadState.toAppInfo(source: AppSource) = MarketAppInfo(

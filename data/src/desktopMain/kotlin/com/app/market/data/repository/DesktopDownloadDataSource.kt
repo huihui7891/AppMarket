@@ -128,6 +128,27 @@ internal class DesktopDownloadDataSource(
         activeJobs[key]?.cancel()
     }
 
+    override fun clear(key: DownloadTaskKey) {
+        val job = activeJobs[key]
+        job?.cancel()
+        mutableTaskStates.update { it - key }
+        val packageName = key.packageName
+        mutableStates.update { states ->
+            val replacement = mutableTaskStates.value.values.lastOrNull { it.packageName == packageName }
+            when {
+                states[packageName]?.taskKey != key -> states
+                replacement == null -> states - packageName
+                else -> states + (packageName to replacement)
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            job?.join()
+            if (mutableTaskStates.value.keys.none { it.packageName == packageName } &&
+                activeJobs.keys.none { it.packageName == packageName }
+            ) downloader.discardStaging(packageName)
+        }
+    }
+
     override fun clear(packageName: String) {
         val jobs = activeJobs.entries
             .filter { it.key.packageName == packageName }

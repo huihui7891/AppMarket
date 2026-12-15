@@ -8,12 +8,13 @@ import com.app.market.domain.model.download.DownloadTaskKey
 import com.app.market.domain.model.download.taskKey
 import com.app.market.domain.model.history.InstallHistoryAction
 import com.app.market.domain.model.history.InstallHistoryEntry
+import com.app.market.domain.model.install.InstallFailureStage
+import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.update.UpdateHistoryEntry
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.InstallHistoryRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
-import com.app.market.domain.repository.SavedPackageRepository
 import com.app.market.domain.repository.UpdateHistoryRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -30,7 +31,7 @@ import kotlin.time.ExperimentalTime
 private const val MaxChangeLogLength = 500
 
 /**
- * [DownloadRepository] 装饰器：在下载真正入队前暂存一条 pending 历史（旧版本名从设备实时读取），
+ * [DownloadRepository] 装饰器：已安装应用在下载入队前暂存 pending 更新历史（旧版本从设备读取），
  * 安装成功（[DownloadRepository.installedPackages] 发射）后写入 [UpdateHistoryRepository]。
  * cancel 不撤销 pending —— 底层取消是暂停语义，任务可从通知栏恢复安装；未安装的 pending 永不入历史。
  * clear 为真正移除，随之撤销 pending。
@@ -39,7 +40,6 @@ internal class RecordingDownloadRepositoryImpl(
     private val delegate: PlatformDownloadDataSource,
     private val packages: PackageRepository,
     private val history: UpdateHistoryRepository,
-    private val savedPackages: SavedPackageRepository,
     private val installLog: InstallHistoryRepository,
     private val installerPrefs: InstallerPreferencesRepository,
     private val scope: CoroutineScope,
@@ -54,20 +54,52 @@ internal class RecordingDownloadRepositoryImpl(
         // 缓存最后一次看到的下载状态：安装广播到达时任务可能已被清理，
         // 靠它补回「应用名 / 图标 / 来源」，不再只能写包名且没有来源标签。
         val lastStates = mutableMapOf<String, DownloadState>()
-        // 下载 / 安装历史的记录：相位跃迁时各记一条（进度刷新不重复记录）
+        // 失败阶段独立于可重试的按钮状态；保留安装包时失败任务仍可能是 DOWNLOADED。
         scope.launch {
-            val lastPhases = mutableMapOf<String, DownloadPhase>()
             delegate.states.collect { states ->
                 states.forEach { (pkg, st) ->
-                    lastStates[pkg] = st
-                    val prev = lastPhases[pkg]
-                    if (prev == st.phase) return@forEach
-                    lastPhases[pkg] = st.phase
-                    when (st.phase) {
-                        DownloadPhase.DOWNLOADED -> {
-                            // 首次观察（prev == null，例如重启后恢复）不补记，避免重复
-                            // 更新任务已经有「更新历史」记录，这里不再重复记到「下载与安装」
-                            if (prev != null && st.installedVersionName.isBlank()) {
+                    val previous = lastStates.put(pkg, st)
+                    if (previous != null && previous.phase == st.phase &&
+                        previous.failureStage == st.failureStage &&
+                        previous.errorMessage == st.errorMessage
+                    ) return@forEach
+                    val failed = st.phase == DownloadPhase.FAILED || st.failureStage != null
+                    when {
+                        failed -> {
+                            val installing = st.failureStage?.let { it == InstallFailureStage.INSTALL }
+                                ?: (previous?.phase == DownloadPhase.INSTALLING ||
+                                    previous?.phase == DownloadPhase.AWAITING_USER_ACTION)
+                            val detail = st.errorMessage.ifBlank { "未知错误（无错误信息）" }.take(600)
+                            runCatching {
+                                com.app.market.domain.diagnostic.AppLog.log(
+                                    "InstallHistory: $pkg ${if (installing) "安装" else "下载"}失败 ${st.versionName} :: $detail",
+                                )
+                            }
+                            if (st.installedVersionName.isBlank()) runCatching {
+                                installLog.record(
+                                    InstallHistoryEntry(
+                                        packageName = pkg,
+                                        displayName = st.displayName,
+                                        versionName = st.versionName,
+                                        apkSize = st.apkSize,
+                                        icon = st.icon,
+                                        action = if (installing) InstallHistoryAction.INSTALL else InstallHistoryAction.DOWNLOAD,
+                                        success = false,
+                                        timestamp = nowEpochMillis(),
+                                        detail = detail,
+                                        source = st.source,
+                                        appId = st.appId,
+                                        installerMode = currentInstallerMode(),
+                                    ),
+                                )
+                            }.onFailure { debugLog("InstallHistory") { "record failure $pkg failed: $it" } }
+                        }
+
+                        st.phase == DownloadPhase.DOWNLOADED -> {
+                            // 首次观察（例如重启恢复）不补记；更新任务不重复写入安装历史。
+                            if (previous != null && previous.phase != DownloadPhase.DOWNLOADED &&
+                                st.installedVersionName.isBlank()
+                            ) {
                                 runCatching {
                                     installLog.record(
                                         InstallHistoryEntry(
@@ -86,40 +118,6 @@ internal class RecordingDownloadRepositoryImpl(
                                     )
                                 }.onFailure { debugLog("InstallHistory") { "record download $pkg failed: $it" } }
                             }
-                        }
-
-                        DownloadPhase.FAILED -> {
-                            // 从 INSTALLING 掉到 FAILED 是安装失败，其余算下载失败
-                            val installing = prev == DownloadPhase.INSTALLING
-                            val isUpdate = st.installedVersionName.isNotBlank()
-                            // 失败原因写全（不截断成一句话），并同时落一份到运行日志，便于回溯
-                            val detail = st.errorMessage.ifBlank { "未知错误（无错误信息）" }.take(600)
-                            runCatching {
-                                com.app.market.domain.diagnostic.AppLog.log(
-                                    "InstallHistory: $pkg ${if (installing) "安装" else "下载"}失败 ${st.versionName} :: $detail",
-                                )
-                            }
-                            if (!isUpdate) runCatching {
-                                installLog.record(
-                                    InstallHistoryEntry(
-                                        packageName = pkg,
-                                        displayName = st.displayName,
-                                        versionName = st.versionName,
-                                        icon = st.icon,
-                                        action = if (installing) {
-                                            InstallHistoryAction.INSTALL
-                                        } else {
-                                            InstallHistoryAction.DOWNLOAD
-                                        },
-                                        success = false,
-                                        timestamp = nowEpochMillis(),
-                                        detail = detail,
-                                        source = st.source,
-                                        appId = st.appId,
-                                            installerMode = currentInstallerMode(),
-                                    ),
-                                )
-                            }.onFailure { debugLog("InstallHistory") { "record failure $pkg failed: $it" } }
                         }
 
                         else -> Unit
@@ -156,15 +154,6 @@ internal class RecordingDownloadRepositoryImpl(
             delegate.installedPackages.collect { packageName ->
                 runCatching { history.commitPending(packageName) }
                     .onFailure { debugLog("UpdateHistory") { "commit $packageName failed: $it" } }
-                // 安装成功后自动删除已保存的安装包：只服从用户在安装器设置里可见的开关。
-                // 注意不能用 autoDeletePackage（隐藏开关，默认开），否则用户关了可见开关包仍被删。
-                runCatching {
-                    if (installerPrefs.deletePackageAfterInstall()) {
-                        savedPackages.list()
-                            .filter { it.packageName == packageName }
-                            .forEach { savedPackages.delete(it.id) }
-                    }
-                }.onFailure { debugLog("UpdateHistory") { "auto delete $packageName failed: $it" } }
             }
         }
         scope.launch {
@@ -182,17 +171,23 @@ internal class RecordingDownloadRepositoryImpl(
             // 已有进行中的任务时 DownloadCenter 会拒绝本次请求（暂停任务除外——恢复时改用新 meta），
             // 此时保留原 pending 才与最终真正安装的版本一致。
             val existing = delegate.states.value[meta.packageName]
-            if (existing == null || existing.isPaused) {
-                val previous = runCatching { packages.installedVersionName(meta.packageName) }.getOrNull()
+            var startMeta = meta
+            val placeholder = existing != null && existing.phase == DownloadPhase.QUEUED &&
+                existing.versionCode == 0L && existing.versionName.isBlank()
+            if (existing == null || existing.isPaused || existing.phase == DownloadPhase.FAILED || placeholder) {
+                val previous = runCatching { packages.installedVersionName(meta.packageName) }.getOrNull().orEmpty()
+                startMeta = meta.copy(installedVersionName = previous)
                 runCatching {
-                    history.markPending(
+                    if (previous.isBlank()) {
+                        history.removePending(meta.packageName)
+                    } else history.markPending(
                         UpdateHistoryEntry(
                             appId = meta.appId,
                             packageName = meta.packageName,
                             displayName = meta.displayName,
                             versionName = meta.versionName,
                             versionCode = meta.versionCode,
-                            previousVersionName = previous.orEmpty(),
+                            previousVersionName = previous,
                             icon = meta.icon,
                             changeLog = meta.changeLog.take(MaxChangeLogLength),
                             installedAt = nowEpochMillis(),
@@ -203,7 +198,7 @@ internal class RecordingDownloadRepositoryImpl(
             }
             // 在存储可用时，pending 先于 start 落盘；历史故障不阻断下载主流程。
             ensureActive()
-            delegate.start(meta, installAfterDownload, saveUri)
+            delegate.start(startMeta, installAfterDownload, saveUri)
         }
         val key = meta.taskKey
         val existing = pendingStarts.getAndUpdate { if (key in it) it else it + (key to job) }
@@ -215,6 +210,23 @@ internal class RecordingDownloadRepositoryImpl(
             pendingStarts.update { if (it[key] === job) it - key else it }
         }
         job.start()
+    }
+
+    override fun clear(key: DownloadTaskKey) {
+        val job = pendingStarts.getAndUpdate { it - key }[key]
+        job?.cancel()
+        delegate.clear(key)
+        scope.launch {
+            job?.join()
+            runCatching {
+                val pending = history.pendingEntries().firstOrNull { it.packageName == key.packageName }
+                if (pending != null && pending.versionCode == key.versionCode &&
+                    (pending.source ?: AppSource.XIAOMI) == key.source
+                ) {
+                    history.removePending(key.packageName)
+                }
+            }.onFailure { debugLog("UpdateHistory") { "remove $key pending failed: $it" } }
+        }
     }
 
     override fun clear(packageName: String) {

@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Popup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +46,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.ui.component.ErrorDetails
+import com.app.market.ui.component.DownloadRemoveButton
 import com.app.market.resources.Res
+import com.app.market.resources.delete
 import com.app.market.resources.cancel_all
 import com.app.market.resources.cancel_all_message
 import com.app.market.resources.cancel
@@ -77,13 +79,6 @@ import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.SourceTag
 import com.app.market.ui.component.rememberDownloadSourceBadge
-import top.yukonga.miuix.kmp.basic.Icon
-import com.app.market.resources.more_options
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import com.app.market.ui.component.formatSpeed
-import top.yukonga.miuix.kmp.basic.IconButton
 import com.app.market.ui.component.AppCompactButton
 import com.app.market.ui.component.AppIconDropdownMenu
 import com.app.market.domain.model.market.AppSource
@@ -108,6 +103,7 @@ import androidx.compose.ui.graphics.luminance
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.MainTabScaffold
+import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
@@ -119,14 +115,12 @@ import com.app.market.viewmodel.DownloadingAppsViewModel
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
-import com.app.market.ui.component.AppIcons
 
 @Composable
 fun DownloadingAppsScreen(
@@ -166,20 +160,13 @@ fun DownloadingAppsScreen(
         )
     }
 
-    val listContent: @Composable (
-        Dp,
-        Modifier,
-        androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
-    ) -> Unit = { topPad, backdropModifier, nestedScroll ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(top = topPad)
-                .then(backdropModifier),
-        ) {
+    val listState = rememberLazyListState()
+    val title = stringResource(Res.string.download_queue_title)
+    val listContent: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, innerPadding ->
+        Box(Modifier.fillMaxSize()) {
             if (entries.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -195,12 +182,9 @@ fun DownloadingAppsScreen(
                 val completedTitle = stringResource(Res.string.download_section_completed)
                 val activeEmpty = stringResource(Res.string.downloading_apps_empty)
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEndHaptic()
-                        .overScrollVertical()
-                        .nestedScroll(nestedScroll),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = bottomPadding + PageVerticalPadding),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().then(listModifier),
+                    contentPadding = innerPadding.mainTabPadding(bottomPadding, horizontal = 0.dp, top = PageVerticalPadding),
                 ) {
                     // 每个分组内的行卡片独立成一组：首尾各自带圆角，中间的方角。
                     fun LazyListScope.downloadGroup(
@@ -275,24 +259,25 @@ fun DownloadingAppsScreen(
                             ) {
                                 items.forEach { entry ->
                                     key(entry.first) {
-                                    val state = entry.second
-                                    val icon = iconOverrides[state.packageName]
-                                    DownloadingAppRow(
-                                        state = if (icon != null) state.copy(icon = icon) else state,
-                                        showPartProgress = showPartProgress,
-                                        actionText = downloadText,
-                                        isUpdate = installedVersions.value[state.packageName]
-                                            ?.let { state.versionCode > it } == true,
-                                        onOpenDetail = { onOpenDetail(state) },
-                                        onResume = { viewModel.resume(state) },
-                                        onInstallDownloaded = viewModel::installDownloaded,
-                                        onCancel = { _: String -> viewModel.pauseVersion(state.packageName, state.versionCode, state.source) },
-                                        sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
-                                            state.source?.let { appSourceLabel(it) }
-                                        } else {
-                                            null
-                                        },
-                                    )
+                                        val state = entry.second
+                                        val icon = iconOverrides[state.packageName]
+                                        DownloadingAppRow(
+                                            state = if (icon != null) state.copy(icon = icon) else state,
+                                            showPartProgress = showPartProgress,
+                                            actionText = downloadText,
+                                            isUpdate = installedVersions.value[state.packageName]
+                                                ?.let { state.versionCode > it } == true,
+                                            onOpenDetail = { onOpenDetail(state) },
+                                            onResume = { viewModel.resume(state) },
+                                            onInstallDownloaded = { viewModel.installDownloaded(state) },
+                                            onRemove = { viewModel.remove(entry.first) },
+                                            onCancel = { viewModel.pause(entry.first) },
+                                            sourceLabelTag = if (sourceBadge == DownloadSourceBadge.PLAIN) {
+                                                state.source?.let { appSourceLabel(it) }
+                                            } else {
+                                                null
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -317,22 +302,24 @@ fun DownloadingAppsScreen(
 
     if (onBack != null) {
         MarketScaffold(
-            title = stringResource(Res.string.download_queue_title),
+            title = title,
             onBack = onBack,
             actions = moreActions,
         ) { innerPadding, backdropModifier, scrollBehavior ->
-            listContent(
-                innerPadding.calculateTopPadding(),
-                backdropModifier,
-                scrollBehavior.nestedScrollConnection,
-            )
+            Box(Modifier.padding(top = innerPadding.calculateTopPadding()).then(backdropModifier)) {
+                listContent(Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), PaddingValues())
+            }
         }
     } else {
         MainTabScaffold(
-            title = stringResource(Res.string.download_queue_title),
+            title = title,
+            isContentScrolled = entries.isNotEmpty() && listState.canScrollBackward,
             actions = moreActions,
-        ) { topPadding, backdropModifier, scrollBehavior ->
-            listContent(topPadding, backdropModifier, scrollBehavior.nestedScrollConnection)
+        ) { innerPadding, scrollBehavior ->
+            LaunchedEffect(entries.isEmpty()) {
+                if (entries.isEmpty()) scrollBehavior.state.heightOffset = 0f
+            }
+            listContent(Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), innerPadding)
         }
     }
     PopupTheme { GlassAwareDialog(
@@ -395,47 +382,21 @@ fun DownloadingAppsScreen(
     } }
 }
 
-/** 标题栏 ⋮：批量操作菜单，用 miuix 自带的下拉定位（弹在按钮正下方）。 */
+/** 下载管理的批量操作菜单，和详情页共用三点按钮及变换动画。 */
 @Composable
 private fun BulkActionsMenu(
     onResumeAll: () -> Unit,
     onPauseAll: () -> Unit,
     onCancelAll: () -> Unit,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-    val menuAnchor = rememberGlassPopupAnchor()
-    val menuIcon: @Composable () -> Unit = {
-        Icon(
-            imageVector = AppIcons.More,
-            contentDescription = stringResource(Res.string.more_options),
-            tint = MiuixTheme.colorScheme.onSecondaryVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-    Box {
-        IconButton(
-            onClick = { showMenu = true },
-            modifier = Modifier.glassPopupAnchor(menuAnchor, cornerRadius = 16.dp, floating = true),
-            backgroundColor = Color.Transparent,
-            cornerRadius = 100.dp,
-            minHeight = 32.dp,
-            minWidth = 32.dp,
-        ) {
-            Box(Modifier.glassPopupAnchorContent(menuAnchor)) { menuIcon() }
-        }
-        // 统一走图标形变菜单壳（与详情页、InstallerX 记录页动画一致）
-        AppIconDropdownMenu(
-            show = showMenu,
-            onDismissRequest = { showMenu = false },
-            anchor = menuAnchor,
-            anchorContent = menuIcon,
-            items = listOf(
-                stringResource(Res.string.start_all) to onResumeAll,
-                stringResource(Res.string.pause_all) to onPauseAll,
-                stringResource(Res.string.cancel_all) to onCancelAll,
-            ),
-        )
-    }
+    AppIconDropdownMenu(
+        iconTint = Color.Black,
+        items = listOf(
+            stringResource(Res.string.start_all) to onResumeAll,
+            stringResource(Res.string.pause_all) to onPauseAll,
+            stringResource(Res.string.cancel_all) to onCancelAll,
+        ),
+    )
 }
 
 @Composable
@@ -446,8 +407,9 @@ private fun DownloadingAppRow(
     isUpdate: Boolean,
     onOpenDetail: () -> Unit,
     onResume: () -> Unit,
-    onInstallDownloaded: (String) -> Unit,
-    onCancel: (String) -> Unit,
+    onInstallDownloaded: () -> Unit,
+    onRemove: () -> Unit,
+    onCancel: () -> Unit,
     sourceLabelTag: String? = null,
 ) {
     // 与更新卡片同一套品牌水印：Google Play 逐字母四色（logo 做法），其余来源单色
@@ -594,6 +556,10 @@ private fun DownloadingAppRow(
                         )
                     }
                 }
+                if (state.isComplete) {
+                    DownloadRemoveButton(stringResource(Res.string.delete), onRemove)
+                    Spacer(Modifier.width(2.dp))
+                }
                 AppActionButton(
                     packageName = state.packageName,
                     actionText = actionText,
@@ -601,8 +567,8 @@ private fun DownloadingAppRow(
                     downloadState = state,
                     onAction = onResume,
                     onResumeDownload = onResume,
-                    onInstallDownloaded = onInstallDownloaded,
-                    onCancel = onCancel,
+                    onInstallDownloaded = { onInstallDownloaded() },
+                    onCancel = { onCancel() },
                     minHeight = 34.dp,
                     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 )

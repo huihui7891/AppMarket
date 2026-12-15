@@ -8,7 +8,7 @@ import com.app.market.ui.component.KyantBackgroundProvider
 import com.app.market.ui.component.kyantBackgroundSource
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.LocalPopupGlassBackdrop
-import com.app.market.ui.component.liquid.rememberCombinedBackdrop
+import com.app.market.ui.component.blur.rememberBackgroundGlassBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import androidx.compose.foundation.layout.WindowInsets
@@ -253,14 +253,11 @@ fun App(
             LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
-            val backgroundBackdrop = rememberLayerBackdrop()
-            val pageBackdrop = rememberLayerBackdrop()
-            val combinedBackdrop = rememberCombinedBackdrop(backgroundBackdrop, pageBackdrop)
-            // 无背景图时也把页面层作为根弹窗的采样源：miuix 只有在 backdrop 非空时才走液态玻璃
-            // （透明 + 折射 + 边缘发光），否则退化为纯色填充 + 描边。
-            val popupBackdrop = if (backgroundImage != null) combinedBackdrop else pageBackdrop
+            // 页面胶囊采样独立壁纸层；弹窗只采样已经合成好的整页，不再分别重绘两个源。
+            val backgroundBackdrop = rememberBackgroundGlassBackdrop()
+            val popupBackdrop = rememberLayerBackdrop()
             CompositionLocalProvider(
-                LocalPageGlassBackdrop provides if (backgroundImage != null) backgroundBackdrop else null,
+                LocalPageGlassBackdrop provides backgroundBackdrop,
                 LocalPopupGlassBackdrop provides popupBackdrop,
             ) {
                 KyantBackgroundProvider {
@@ -275,17 +272,18 @@ fun App(
                         popupHost = { PopupTheme { MiuixPopupUtils.MiuixPopupHost() } },
                     ) {
                         Box(Modifier.fillMaxSize()) {
-                            if (backgroundImage != null) {
-                                Image(
-                                    bitmap = backgroundImage,
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize().layerBackdrop(backgroundBackdrop).kyantBackgroundSource(),
-                                    contentScale = ContentScale.Crop,
-                                )
+                            if (backgroundBackdrop != null) {
+                                Box(Modifier.fillMaxSize().layerBackdrop(backgroundBackdrop))
                             }
-                            Box(
-                                Modifier.fillMaxSize().layerBackdrop(pageBackdrop),
-                            ) {
+                            Box(Modifier.fillMaxSize().layerBackdrop(popupBackdrop)) {
+                                if (backgroundImage != null) {
+                                    Image(
+                                        bitmap = backgroundImage,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize().kyantBackgroundSource(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
                                 AppNavigation(
                                     externalDetailLink = externalDetailLink,
                                     externalDetailQuery = externalDetailQuery,

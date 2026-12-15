@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.app.market.ui.theme.isGlassMode
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
@@ -23,7 +26,7 @@ import com.app.market.ui.component.AppIcons
 /**
  * 历史记录详情：对齐 InstallerX-Revived 的记录详情页——
  * 底部滑出面板、左上角 ✕ 关闭、每个字段「小灰标签 + 大号取值」竖排堆叠。
- * 用 miuix WindowBottomSheet（与 InstallerX 记录详情同款），动画与遮罩由库原子管理。
+ * 绘制和关闭动画由共用的 HistorySheetDialog 管理。
  */
 @Composable
 fun HistoryDetailDialog(
@@ -66,11 +69,7 @@ fun HistoryDetailDialog(
     }
 }
 
-/**
- * 历史面板公共外壳（更新历史 / 安装历史 / 详情页历史版本共用同一套）：
- * 直接复用 miuix WindowBottomSheet（InstallerX 记录详情同款），滑出动画与遮罩淡出由库原子管理，
- * 关闭后不会出现「面板已降下但屏幕还灰着」的延迟。内容区通过 [content] 注入。
- */
+/** 更新历史、安装历史和历史版本共用的底部面板，跟随背景模式切换材质。 */
 @Composable
 fun HistorySheetDialog(
     show: Boolean,
@@ -78,24 +77,48 @@ fun HistorySheetDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    WindowBottomSheet(
-        show = show,
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainerHigh,
-        startAction = {
-            val dismissState = LocalDismissState.current
-            IconButton(onClick = { dismissState?.invoke() ?: onDismiss() }) {
-                Icon(
-                    imageVector = AppIcons.Close,
-                    contentDescription = "关闭",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-        },
-        title = title,
-        insideMargin = DpSize(24.dp, 0.dp),
-        onDismissRequest = onDismiss,
-        content = content,
-    )
+    val closeAction: @Composable () -> Unit = {
+        val dismissState = LocalDismissState.current
+        IconButton(onClick = { dismissState?.invoke() ?: onDismiss() }) {
+            Icon(
+                imageVector = AppIcons.Close,
+                contentDescription = "关闭",
+                tint = MiuixTheme.colorScheme.onSurface,
+            )
+        }
+    }
+    val insideMargin = DpSize(24.dp, 0.dp)
+    if (isGlassMode()) {
+        val backdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+        OverlayBottomSheet(
+            show = show,
+            title = title,
+            backgroundColor = Color.Transparent,
+            surface = {
+                Modifier.backgroundCardMaterial(topRadius = cornerRadius, bottomRadius = 0.dp)
+            },
+            startAction = closeAction,
+            insideMargin = insideMargin,
+            onDismissRequest = onDismiss,
+            renderInRootScaffold = true,
+        ) {
+            CompositionLocalProvider(
+                LocalDialogGlassScope provides true,
+                LocalPopupGlassBackdrop provides backdrop,
+                content = content,
+            )
+        }
+    } else {
+        WindowBottomSheet(
+            show = show,
+            backgroundColor = MiuixTheme.colorScheme.surfaceContainerHigh,
+            startAction = closeAction,
+            title = title,
+            insideMargin = insideMargin,
+            onDismissRequest = onDismiss,
+            content = content,
+        )
+    }
 }
 
 /** 一条详情字段：小号灰标签在上，正文取值在下，与 InstallerX-Revived 记录详情一致。 */
