@@ -16,12 +16,16 @@ import com.app.market.domain.repository.InstalledPackagesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class CoolapkRepositoryImpl(
     private val api: CoolapkApi,
     private val installedPackages: InstalledPackagesRepository,
 ) : CoolapkRepository {
+    // 同一匿名设备身份的下载解析串行执行，避免「全部更新」同时打详情/取址接口。
+    private val downloadMutex = Mutex()
 
     override suspend fun search(keyword: String, page: Int): SearchPage = withContext(Dispatchers.Default) {
         val items = api.search(keyword, page + 1)
@@ -54,15 +58,13 @@ internal class CoolapkRepositoryImpl(
     }
 
     override suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta = withContext(Dispatchers.Default) {
-        val record = retryMarket("应用详情") { api.detail(app.packageName) }
-        buildMeta(record, app)
+        downloadMutex.withLock {
+            val record = retryMarket("应用详情") { api.detail(app.packageName) }
+            buildMeta(record.toMarketAppInfo().copy(installedBaseApkPath = app.installedBaseApkPath))
+        }
     }
 
-    /**
-     * 酷安接口偶发限流/风控/网络抖动：统一重试（最多 3 次，间隔逐次递增）。
-     * MarketException 之外的网络 IO 异常同样重试——此前只抓 MarketException，
-     * Ktor 连接超时等一律直接失败，正是「点更新报错、再点又成功」的来源。
-     */
+    /** 接口/网络异常最多重试 3 次；取消立即向上传递，等待串行取址的任务不占用请求。 */
     private suspend fun <T> retryMarket(operation: String, block: suspend () -> T): T {
         var lastError: Exception? = null
         for (attempt in 1..3) {
@@ -78,7 +80,18 @@ internal class CoolapkRepositoryImpl(
         throw MarketException("酷安${operation}多次重试仍失败：${lastError?.message ?: "未知错误"}", lastError)
     }
 
-    override suspend fun downloadUpdateMeta(app: MarketAppInfo): DownloadMeta = downloadMeta(app)
+    override suspend fun downloadUpdateMeta(app: MarketAppInfo): DownloadMeta = withContext(Dispatchers.Default) {
+        downloadMutex.withLock {
+            // checkUpdate 已给出取址所需的 ID/版本；详情可能为空或被限流，不能作为更新下载的前置条件。
+            val resolved = if (app.appId > 0L && app.versionCode > 0L) {
+                app
+            } else {
+                retryMarket("应用详情") { api.detail(app.packageName) }
+                    .toMarketAppInfo().copy(installedBaseApkPath = app.installedBaseApkPath)
+            }
+            buildMeta(resolved)
+        }
+    }
 
     override suspend fun checkUpdates(): List<MarketAppInfo> = withContext(Dispatchers.Default) {
         val installed = installedPackages.installed()
@@ -107,20 +120,20 @@ internal class CoolapkRepositoryImpl(
             .sortedBy { it.displayName }
     }
 
-    private suspend fun buildMeta(record: CoolapkAppRecord, local: MarketAppInfo): DownloadMeta {
-        val url = retryMarket("下载地址获取") { api.downloadUrl(record) }
-        if (url.isBlank()) throw MarketException("酷安未提供 ${record.displayName} 的下载地址")
+    private suspend fun buildMeta(app: MarketAppInfo): DownloadMeta {
+        val url = retryMarket("下载地址获取") { api.downloadUrl(app.appId, app.packageName, app.versionCode) }
+        if (url.isBlank()) throw MarketException("酷安未提供 ${app.displayName} 的下载地址")
         return DownloadMeta(
-            appId = record.appId,
-            packageName = record.packageName,
-            displayName = record.displayName,
-            versionName = record.versionName,
-            versionCode = record.versionCode,
+            appId = app.appId,
+            packageName = app.packageName,
+            displayName = app.displayName,
+            versionName = app.versionName,
+            versionCode = app.versionCode,
             url = url,
-            size = record.apkSize,
-            installedBaseApkPath = local.installedBaseApkPath,
-            icon = record.icon,
-            changeLog = record.changeLog,
+            size = app.apkSize,
+            installedBaseApkPath = app.installedBaseApkPath,
+            icon = app.icon,
+            changeLog = app.changeLog,
         )
     }
 }

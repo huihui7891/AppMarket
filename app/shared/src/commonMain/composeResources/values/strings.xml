@@ -440,7 +440,7 @@
     <string name="about_license_intro_composemedia">Media player component integration</string>
     <string name="about_license_intro_installerx">Reference for UI design, animations and install logic</string>
     <string name="about_license_intro_appharbor">Sibling fork, source settings reference</string>
-    <string name="about_license_intro_mihomo">Built-in Clash core for multi-protocol proxy</string>
+    <string name="about_license_intro_mihomo">Optional Clash core for multi-protocol proxy</string>
     <string name="update_source_skipped">%1$s timed out and was skipped</string>
     <string name="check_update">Check for updates</string>
     <string name="check_update_summary">Check whether a new version is available</string>
@@ -497,7 +497,7 @@
     <string name="proxy_node">Node</string>
     <string name="proxy_node_manual">Manual</string>
     <string name="proxy_clash_core">Proxy node</string>
-    <string name="proxy_clash_core_summary">Built-in mihomo core</string>
+    <string name="proxy_clash_core_summary">Separately downloaded mihomo core</string>
     <string name="proxy_clash_start">Start core</string>
     <string name="proxy_clash_stop">Stop core</string>
     <string name="proxy_clash_starting">Starting…</string>

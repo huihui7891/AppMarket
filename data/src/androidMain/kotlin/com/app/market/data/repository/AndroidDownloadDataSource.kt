@@ -624,17 +624,19 @@ internal class AndroidDownloadDataSource(
         // 本地安装包的「下载进度」其实是写安装会话的拷贝进度，对用户是噪音：直接不报
         val localInstall = original.request.artifacts.isNotEmpty() &&
                 original.request.artifacts.all { it.source is InstallSource.Local }
-        val externalInstaller = usesExternalInstaller()
         when (event) {
-            InstallEvent.Preparing -> updateRecord(taskId) {
-                // 普通安装不进「安装中」：确认框被吞时任务会永久卡死、按钮无法再点
-                it.copy(
-                    phase = when {
-                        !localInstall -> DownloadPhase.QUEUED
-                        externalInstaller -> DownloadPhase.DOWNLOADED
-                        else -> DownloadPhase.INSTALLING
-                    },
-                )
+            InstallEvent.Preparing -> {
+                val externalInstaller = usesExternalInstaller()
+                updateRecord(taskId) {
+                    // 普通安装不进「安装中」：确认框被吞时任务会永久卡死、按钮无法再点
+                    it.copy(
+                        phase = when {
+                            !localInstall -> DownloadPhase.QUEUED
+                            externalInstaller -> DownloadPhase.DOWNLOADED
+                            else -> DownloadPhase.INSTALLING
+                        },
+                    )
+                }
             }
             is InstallEvent.Progress -> {
                 if (localInstall) return
@@ -698,7 +700,7 @@ internal class AndroidDownloadDataSource(
             is InstallEvent.SessionReady -> {
                 // 普通安装（调起系统安装器确认）不进「安装中」：并发安装时第二个确认框
                 // 可能被系统吞掉，任务锁在「安装中」会让按钮永久不可点；保持 DOWNLOADED 可随时重装
-                val readyPhase = if (externalInstaller) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING
+                val readyPhase = if (usesExternalInstaller()) DownloadPhase.DOWNLOADED else DownloadPhase.INSTALLING
                 AppLog.log("SessionReady: ${original.request.packageName} phase=$readyPhase")
                 updateRecord(taskId) {
                     it.copy(
@@ -1090,7 +1092,7 @@ internal class AndroidDownloadDataSource(
         val PendingResultPhases = setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)
         val ExternalInstallerModes = setOf(InstallerMode.STANDARD, InstallerMode.THIRD_PARTY)
         val PrivilegedModes = setOf(InstallerMode.ROOT, InstallerMode.SHIZUKU)
-        const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 30_000L
+        const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 60_000L
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
         const val INSTALL_CONFIRM_INTERVAL_MS = 400L
         const val MAX_CONCURRENT_DOWNLOADS = 3

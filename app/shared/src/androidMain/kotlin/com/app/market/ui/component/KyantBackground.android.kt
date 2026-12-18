@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.app.market.ui.theme.GlassTokens
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -37,16 +38,18 @@ actual fun Modifier.kyantBackgroundMaterial(topRadius: Dp, bottomRadius: Dp, tin
     if (backdrop == null || !isRuntimeShaderSupported()) return then(fallback)
     val shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius, bottomStart = bottomRadius, bottomEnd = bottomRadius)
     val pill = topRadius >= 40.dp && bottomRadius >= 40.dp
-    val os4 = com.app.market.ui.theme.LocalLiquidBottomBarStyle.current == "os4"
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             vibrancy()
-            blur(if (pill) 10.dp.toPx() else 18.dp.toPx())
-            if (!segmented) lens(if (pill) 12.dp.toPx() else 16.dp.toPx(), if (os4) 28.dp.toPx() else 24.dp.toPx(), depthEffect = false)
+            blur(if (pill) GlassTokens.CapsuleBlurRadius.toPx() else GlassTokens.CardBlurRadius.toPx())
+            if (!segmented) {
+                lens(GlassTokens.RefractionHeight.toPx(), GlassTokens.RefractionAmount.toPx())
+            }
         },
-        highlight = if (segmented) null else ({ com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = 0.055f) }),
+        // 分组卡片共用外轮廓，不给内部每一行叠加镜片和亮边。
+        highlight = if (segmented) null else ({ com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = 0.45f) }),
         shadow = null,
         onDrawSurface = { drawRect(tint) },
     )

@@ -6,6 +6,8 @@ import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.model.download.DownloadPartState
 import com.app.market.domain.model.install.InstallFailureCode
 import com.app.market.domain.repository.InstallerPreferencesRepository
+import io.ktor.client.plugins.retry
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -540,6 +542,8 @@ internal class SegmentedDownloader(
             http.client.prepareGet(url) {
                 applySourceHeaders(sourceHeaders)
                 header(HttpHeaders.Range, "bytes=${part.current}-${part.to}")
+                retry { noRetry() }
+                timeout { socketTimeoutMillis = PART_READ_IDLE_TIMEOUT_MS }
             }.execute { response ->
                 if (response.status == HttpStatusCode.RequestedRangeNotSatisfiable) throw StaleStagingException()
                 if (!response.status.isSuccess()) {
@@ -564,6 +568,7 @@ internal class SegmentedDownloader(
                 }
                 val channel = response.bodyAsChannel()
                 val buffer = ByteArray(IO_BUFFER_SIZE)
+                var lastDataAtNanos = System.nanoTime()
                 RandomAccessFile(target, "rw").use { file ->
                     file.seek(part.current)
                     while (part.current <= part.to) {
@@ -571,7 +576,9 @@ internal class SegmentedDownloader(
                         val allowed = (minOf(part.to, range.to) - part.current + 1)
                             .coerceAtMost(buffer.size.toLong()).toInt()
                         if (allowed <= 0) break
-                        val read = withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
+                        val idleMillis = (System.nanoTime() - lastDataAtNanos) / 1_000_000L
+                        val remainingTimeout = (PART_READ_IDLE_TIMEOUT_MS - idleMillis).coerceAtLeast(1L)
+                        val read = withTimeoutOrNull(remainingTimeout) {
                             channel.readAvailable(buffer, 0, allowed)
                         } ?: throw IOException("分片读取超时：${part.current}-${part.to}")
                         if (read < 0) {
@@ -581,7 +588,8 @@ internal class SegmentedDownloader(
                             delay(READ_WAIT_MS)
                             continue
                         }
-                        val written = synchronized(splitLock) {
+                        lastDataAtNanos = System.nanoTime()
+                        synchronized(splitLock) {
                             // 网络读取期间可能已劈分；只提交仍属于本分片的数据。
                             val writable = minOf(read.toLong(), part.remainingLength).toInt()
                             if (writable > 0) {
@@ -592,9 +600,7 @@ internal class SegmentedDownloader(
                                 }
                                 part.current += writable
                             }
-                            writable
                         }
-                        if (written > 0) emitProgress()
                     }
                 }
             }
@@ -696,7 +702,7 @@ internal class SegmentedDownloader(
         /** 通道暂时无可读字节时的等待间隔，避免自旋。 */
         const val READ_WAIT_MS = 100L
 
-        /** 无数据时的状态刷新间隔；下载进度在每次写入后即时上报。 */
+        /** 周期性发布进度/分片状态，并落盘续传状态；避免每个 128 KiB 写入都触发状态流更新。 */
         const val HEARTBEAT_MS = 350L
 
         /** 下载期间重新读取多线程设置的间隔。 */

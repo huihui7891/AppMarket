@@ -49,7 +49,7 @@
 - **历史版本回退**：支持查看并下载历史版本 APK。Google Play 与豌豆荚可在应用详情的更多菜单中打开同款版本选择弹窗；豌豆荚从版本列表选择，支持分页、下载和另存。
 - **设备指纹与机型模拟**：内置预设及自定义 `MarketProfile`（机型、Android 版本、SDK、分辨率、区域等），解决特定厂商或生态专属应用不可见问题。
 - **系统生态深度优化**：支持小米 HyperOS 超级岛优化、焦点通知优化等。
-- **内置代理（mihomo 内核）**：随包内置 arm64 的 `libmihomo.so` 内核，支持 Clash YAML 订阅与 AnyTLS / VLESS / Trojan 分享链接，由内核提供多协议代理能力。代理仅服务本应用自身网络请求，通过本地 mixed-port 转发，不接管整机系统代理。
+- **应用内代理（mihomo 内核）**：APK 不包含内核，可在代理页右上角从 GitLab 下载、更新 arm64 JNI `libmihomo.so`，支持 Clash YAML 订阅与 AnyTLS / VLESS / Trojan 分享链接，由内核提供多协议代理能力。代理仅服务本应用自身网络请求，通过本地 mixed-port 转发，不接管整机系统代理。
 - **跨平台一致体验**：基于 Compose Multiplatform 打造，同时支持 Android 移动端与桌面端（Windows / macOS / Linux）。
 
 ---
@@ -122,7 +122,7 @@
 - [Coil](https://github.com/coil-kt/coil) - Kotlin Multiplatform 异步图片加载库
 - [Shizuku](https://github.com/RikkaApps/Shizuku) - Android 系统级 API 免 Root 调用框架
 - [Dhizuku](https://github.com/iamr0s/Dhizuku) - 借用设备所有者权限实现免 Root 静默安装（GPL-3.0）
-- [mihomo](https://github.com/MetaCubeX/mihomo) - 内置 Clash 内核（GPL-3.0），用于 Clash YAML 订阅解析与多协议代理；随包附带许可证与源码获取方式
+- [mihomo](https://github.com/MetaCubeX/mihomo) - 可选 Clash 内核（GPL-3.0），用于 Clash YAML 订阅解析与多协议代理；独立发布包附带许可证与对应源码
 - [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) - Android 非公开 API 限制绕过方案
 - [HDiffPatch](https://github.com/sisong/HDiffPatch) - 高性能差分与补丁还原库
 - [AB Download Manager](https://github.com/amir1376/ab-download-manager) - 多线程分片下载设计参考（字节范围分片、并发连接与断点续传）

@@ -657,8 +657,12 @@ private val PhaseRank = mapOf(
 @Composable
 private fun statusText(state: DownloadState): String = when (state.phase) {
     DownloadPhase.QUEUED -> stringResource(Res.string.downloading_short)
-    DownloadPhase.DOWNLOADING -> state.progress?.let { com.app.market.domain.model.download.formatPercent(it) }
-        ?: stringResource(Res.string.downloading_short)
+    DownloadPhase.DOWNLOADING -> if ((state.progress ?: 0f) >= 100f) {
+        stringResource(Res.string.installing_short)
+    } else {
+        state.progress?.let { com.app.market.domain.model.download.formatPercent(it) }
+            ?: stringResource(Res.string.downloading_short)
+    }
     DownloadPhase.PAUSED -> state.progress
         ?.let { "${stringResource(Res.string.download_paused)} · ${com.app.market.domain.model.download.formatPercent(it)}" }
         ?: stringResource(Res.string.download_paused)

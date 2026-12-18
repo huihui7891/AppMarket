@@ -39,8 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import com.app.market.ui.component.GlassAwareDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import com.app.market.ui.component.AppTextButton
@@ -61,7 +62,6 @@ import com.app.market.domain.repository.ProxySettingsRepository
 import com.app.market.resources.Res
 import com.app.market.resources.proxy_clash_starting
 import com.app.market.resources.proxy_clash_core
-import com.app.market.resources.proxy_clash_core_summary
 import com.app.market.resources.proxy_clash_nodes_empty
 import com.app.market.resources.proxy_clash_test
 import com.app.market.resources.proxy_clash_testing
@@ -103,7 +103,7 @@ import com.app.market.ui.component.AppIcons
  * 代理设置二级页。
  *
  * 总开关（= 连上远端节点）→ 订阅 / 测速 / 节点 → 生效模式 + 可折叠来源。
- * 通过内置 mihomo 本地混合端口代理 App 选中的来源。
+ * 通过单独下载的 mihomo 内核为 App 选中的来源提供本地混合端口代理。
  */
 @Composable
 fun ProxySettingsScreen(onBack: () -> Unit) {
@@ -118,6 +118,16 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
 
     val clash = koinInject<ClashCoreController>()
     val clashState by clash.state.collectAsStateWithLifecycle()
+    val coreInfo by clash.core.collectAsStateWithLifecycle()
+    var showCoreDialog by remember { mutableStateOf(false) }
+    var checkingCore by remember { mutableStateOf(false) }
+    var uninstallingCore by remember { mutableStateOf(false) }
+    LaunchedEffect(showCoreDialog) {
+        if (showCoreDialog) {
+            checkingCore = true
+            try { clash.refreshCore() } finally { checkingCore = false }
+        }
+    }
     val clashError by clash.lastError.collectAsStateWithLifecycle()
     val clashNodes by clash.nodes.collectAsStateWithLifecycle()
     val currentNode by clash.selectedNode.collectAsStateWithLifecycle()
@@ -197,6 +207,19 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     MarketScaffold(
         title = stringResource(Res.string.proxy_title),
         onBack = onBack,
+        actions = {
+            IconButton(
+                onClick = { showCoreDialog = true },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Download,
+                    contentDescription = "下载或更新内核",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        },
     ) { innerPadding, backdropModifier, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
@@ -260,7 +283,13 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
                     SectionHeader(
                         title = stringResource(Res.string.proxy_clash_core),
-                        summary = stringResource(Res.string.proxy_clash_core_summary),
+                        summary = when {
+                            coreInfo.downloading -> "正在下载内核 · ${(coreInfo.progress * 100).toInt()}%"
+                            coreInfo.restartRequired && !coreInfo.installed -> "内核已卸载，请重启应用"
+                            coreInfo.restartRequired -> "新内核已下载，重启应用后生效"
+                            coreInfo.installed -> "mihomo ${coreInfo.localVersion}"
+                            else -> "未安装内核 · 点击右上角下载"
+                        },
                     )
                     TextField(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).textFieldCapsuleMaterial(),
@@ -417,6 +446,86 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    GlassAwareDialog(
+        show = showCoreDialog,
+        title = "mihomo 内核",
+        onDismissRequest = { showCoreDialog = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = when {
+                    uninstallingCore -> "正在卸载内核…"
+                    coreInfo.downloading -> "正在下载 · ${(coreInfo.progress * 100).toInt()}%"
+                    checkingCore -> "正在检查内核更新…"
+                    coreInfo.installed -> "已安装 ${coreInfo.localVersion}"
+                    else -> "尚未安装内核"
+                },
+                style = MiuixTheme.textStyles.body1,
+            )
+            if (coreInfo.latestVersion.isNotBlank()) {
+                Text("最新版本 ${coreInfo.latestVersion}", style = MiuixTheme.textStyles.body2)
+            }
+            if (coreInfo.restartRequired) {
+                Text(
+                    text = if (coreInfo.installed) "新内核已下载，重启应用后生效。" else "内核已卸载，请重启应用以完成卸载。",
+                    style = MiuixTheme.textStyles.body2,
+                )
+            }
+            if (coreInfo.error.isNotBlank()) {
+                com.app.market.ui.component.ErrorDetails(
+                    raw = coreInfo.error,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            if (coreInfo.installed) {
+                AppTextButton(
+                    text = if (uninstallingCore) "卸载中…" else "卸载内核",
+                    enabled = !checkingCore && !coreInfo.downloading && !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            uninstallingCore = true
+                            switchError = ""
+                            try {
+                                repository.setEnabled(false)
+                                clash.uninstallCore()
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                switchError = error.message ?: "卸载内核失败，请重试"
+                            } finally {
+                                uninstallingCore = false
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppTextButton(
+                    text = "关闭",
+                    onClick = { showCoreDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                AppTextButton(
+                    text = when {
+                        coreInfo.downloading -> "下载中…"
+                        coreInfo.updateAvailable -> "更新内核"
+                        coreInfo.installed -> "重新下载"
+                        else -> "下载内核"
+                    },
+                    enabled = !checkingCore && !coreInfo.downloading && !busy,
+                    onClick = { scope.launch { clash.downloadCore() } },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

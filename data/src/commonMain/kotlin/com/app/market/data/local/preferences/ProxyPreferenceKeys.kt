@@ -52,7 +52,7 @@ object ProxyPreferenceKeys {
     /**
      * 代理接入方式：
      *  - `manual`：用户手填类型/主机/端口；
-     *  - `clash`：用订阅启动内置 mihomo 内核，代理指向其混合端口。
+     *  - `clash`：用订阅启动单独下载的 mihomo 内核，代理指向其混合端口。
      */
     val Backend = StringPreferenceKey(NS, "backend")
 }

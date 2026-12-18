@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -18,23 +17,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.theme.isGlassMode
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.app.market.ui.component.AppIcons
 
 /**
  * 顶栏右上角的下载入口：
  * - 无下载：普通下载图标
- * - 有下载时显示应用图标、进度环与总速度。
+ * - 有下载时显示应用图标与进度环，填满圆形玻璃。
  */
 @Composable
 fun DownloadStatusButton(
@@ -51,11 +48,12 @@ fun DownloadStatusButton(
             .sortedBy { RunningPhases.indexOf(it.phase) }
             .firstOrNull()
     }
-    val totalSpeed = states.filter { it.phase == DownloadPhase.DOWNLOADING }.sumOf { it.speedBps }
     // 进度环统一用主题色，不再按应用图标取色
     val ringColor = MiuixTheme.colorScheme.primary
+    // 固定按钮外框，只让下载中的应用图标与进度环填满圆形玻璃。
+    val buttonSize = GlassTopAppBarDefaults.ButtonSize
 
-    TopRightActionShell(onClick = onClick, modifier = modifier) {
+    TopRightActionShell(onClick = onClick, modifier = modifier.size(buttonSize)) {
         if (active == null) {
             Icon(
                 imageVector = AppIcons.Download,
@@ -65,8 +63,18 @@ fun DownloadStatusButton(
             )
         } else {
             val progress = animatedDownloadProgress(active)
-            // 与静止态图标同一个 28dp 外框，有下载时不会突然变大
-            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
+                    else iconOverrides[active.packageName] ?: active.icon
+                AppIcon(
+                    url = icon,
+                    contentDescription = active.displayName,
+                    size = buttonSize,
+                    modifier = Modifier.size(buttonSize),
+                    // 套在圆形进度环里，缩略图按正圆裁剪
+                    circular = true,
+                )
+                // 进度环叠在图标之上，贴着玻璃边缘，图标占满玻璃时仍能看到进度。
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokePx = 2.5.dp.toPx()
                     val inset = strokePx / 2f
@@ -83,29 +91,7 @@ fun DownloadStatusButton(
                         )
                     }
                 }
-                val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
-                    else iconOverrides[active.packageName] ?: active.icon
-                AppIcon(
-                    url = icon,
-                    contentDescription = active.displayName,
-                    size = 20.dp,
-                    modifier = Modifier.size(20.dp),
-                    // 套在圆形进度环里，缩略图按正圆裁剪
-                    circular = true,
-                )
             }
-        }
-        if (totalSpeed > 0L) {
-            // 速度单独一行，宽度自适应、不被图标框裁剪
-            Text(
-                text = formatSpeed(totalSpeed),
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                maxLines = 1,
-                softWrap = false,
-                textAlign = TextAlign.Center,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.wrapContentWidth(unbounded = true),
-            )
         }
     }
 }
