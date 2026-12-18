@@ -37,7 +37,14 @@ internal class InstallNotificationCoordinator(
     private val firewall: XmsfFirewallGate,
     private val icons: NotificationIconLoader,
 ) {
-    private data class TrackedTask(val displayName: String, val phase: DownloadPhase, val icon: String)
+    private data class TrackedTask(
+        val displayName: String,
+        val phase: DownloadPhase,
+        val icon: String,
+        val rawDisplayName: String,
+        val source: AppSource?,
+        val stripSubtitle: Boolean,
+    )
 
     private data class FocusDecision(val mode: HyperOsFocusCapability.FocusMode, val needsBypass: Boolean)
 
@@ -145,10 +152,29 @@ internal class InstallNotificationCoordinator(
 
     private suspend fun onStates(states: Map<String, DownloadState>) {
         states.forEach { (packageName, state) ->
-            val previous = tracked[packageName]?.phase
-            tracked[packageName] = TrackedTask(realName(packageName, state.displayName, state.source), state.phase, state.icon)
-            if (previous != state.phase) {
-                onPhaseTransition(packageName, previous, state)
+            val previous = tracked[packageName]
+            val stripSubtitle = updatePrefs.stripAppNameSubtitle.value
+            val phaseChanged = previous?.phase != state.phase
+            val nameChanged = previous == null ||
+                previous.rawDisplayName != state.displayName ||
+                previous.source != state.source ||
+                previous.stripSubtitle != stripSubtitle
+            if (!phaseChanged && previous?.icon == state.icon && !nameChanged) return@forEach
+            val displayName = if (nameChanged) {
+                realName(packageName, state.displayName, state.source)
+            } else {
+                previous!!.displayName
+            }
+            tracked[packageName] = TrackedTask(
+                displayName = displayName,
+                phase = state.phase,
+                icon = state.icon,
+                rawDisplayName = state.displayName,
+                source = state.source,
+                stripSubtitle = stripSubtitle,
+            )
+            if (phaseChanged) {
+                onPhaseTransition(packageName, previous?.phase, state)
             }
         }
         // 已从状态表消失且不再等待系统安装结果的条目直接清理

@@ -1,15 +1,6 @@
 package com.app.market.ui.screen
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
-import com.app.market.ui.navigation.PagerNavigationOffsetSpec
-import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
-
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
 import com.app.market.resources.only_uninstalled
 import com.app.market.ui.component.AppSwitch
 import com.app.market.resources.nav_ranking
@@ -108,7 +99,6 @@ import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
 import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.AppRow
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
@@ -501,57 +491,8 @@ fun CategoryTab(
             }
         }
         androidx.compose.runtime.key(listRenderGeneration) {
-            if (LocalAppBackgroundImage.current != null) {
-                // Keep one backdrop-sampling list mounted; outgoing/incoming animation layers can lose the glass capture.
-                rankingContent()
-            } else {
-                val contentKey = if (showLoading) "loading-${category.name}" else "list-${category.name}-${selection.hashCode()}"
-                val sectionIndex = when {
-                    auroraCharts -> selection.chart.ordinal
-                    pageSource == AppSource.GITHUB && category == AppCategory.GAMES ->
-                        listOf("all", "ai", "privacy", "networking", "media", "social", "reading", "tools")
-                            .indexOf(selection.gameOption ?: "all").coerceAtLeast(0)
-                    pageSource == AppSource.GITHUB && category == AppCategory.APPS ->
-                        listOf("trending", "releases", "popular")
-                            .indexOf(selection.appOption ?: "trending").coerceAtLeast(0)
-                    category == AppCategory.GAMES -> when {
-                        pageSource == AppSource.TAPTAP -> selection.gameRanking.ordinal
-                        selection.gameOption != null -> optionList.indexOfFirst { it.id == selection.gameOption }.coerceAtLeast(0) + 100
-                        else -> selection.gameSubCategory.ordinal + 100
-                    }
-                    else -> when {
-                        selection.appOption != null -> optionList.indexOfFirst { it.id == selection.appOption }.coerceAtLeast(0) + 100
-                        else -> selection.appSubCategory.ordinal
-                    }
-                }
-                // 切换动画与页面切换（HorizontalPager）一致：横向滑动，不叠加淡入淡出，避免抽搐
-                AnimatedContent(
-                    targetState = listOf(category.ordinal, sectionIndex, pageSource.ordinal),
-                    transitionSpec = {
-                        // 仅来源变化（分类与分区索引都不变）时原地淡入淡出替换，不做左右滑动
-                        val sourceOnly = initialState[0] == targetState[0] &&
-                            initialState[1] == targetState[1] &&
-                            initialState[2] != targetState[2]
-                        if (sourceOnly) {
-                            fadeIn(PagerNavigationSpringSpec) togetherWith fadeOut(PagerNavigationSpringSpec)
-                        } else {
-                            val sameCategory = initialState[0] == targetState[0]
-                            val forward = if (sameCategory) {
-                                targetState[1] >= initialState[1]
-                            } else {
-                                targetState[0] == AppCategory.APPS.ordinal
-                            }
-                            // 与主页面切换共用同一弹簧参数（PagerNavigationSpringSpec），不再单独写时长曲线
-                            (slideInHorizontally(PagerNavigationOffsetSpec) { width -> if (forward) width else -width })
-                                .togetherWith(slideOutHorizontally(PagerNavigationOffsetSpec) { width -> if (forward) -width else width })
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = contentKey,
-                ) { _ ->
-                    rankingContent()
-                }
-            }
+            // 来源和标签栏保持在同一列表中，切换分区时只更新结果，避免整页横移。
+            rankingContent()
         }
     }
 }

@@ -79,7 +79,7 @@ internal actual val platformDataModule: Module = module {
             persistSession = { body -> runCatching { file.writeText(body) } },
         )
     }
-    // 内置 Clash 内核：延迟取 client，避免与全局 client 形成依赖环
+    // 可选 Clash JNI 内核：延迟取 client，避免与全局 client 形成依赖环
     single<com.app.market.domain.repository.ClashCoreController> {
         com.app.market.data.clash.AndroidClashCoreController(get(), { get() })
     }

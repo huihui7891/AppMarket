@@ -67,7 +67,39 @@ build-android:
     policy: pull-push
   # 只有手动 Run pipeline（或在 Pipelines 页点 ▶）才会构建；push / MR / tag 都不创建构建
   rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_PIPELINE_SOURCE == "pipeline"
+    - if: '$CI_PIPELINE_SOURCE == "web" && $BUILD_MIHOMO_CORE != "1"'
+    - if: '$CI_PIPELINE_SOURCE == "pipeline" && $BUILD_MIHOMO_CORE != "1"'
+    - when: never
+
+# Build optional JNI artifacts with BUILD_MIHOMO_CORE=1; publish the resulting .so on mihomo-core.
+build-mihomo-core:
+  stage: build
+  image: golang:1.22-bookworm
+  timeout: 40m
+  variables:
+    ANDROID_NDK_HOME: "$CI_PROJECT_DIR/.android-ndk/android-ndk-r27c"
+    GOMAXPROCS: "4"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends curl unzip python3
+    - |
+      if [ ! -d "$ANDROID_NDK_HOME" ]; then
+        curl --fail --location --retry 3 https://dl.google.com/android/repository/android-ndk-r27c-linux.zip --output /tmp/ndk.zip
+        mkdir -p .android-ndk
+        unzip -q /tmp/ndk.zip -d .android-ndk
+      fi
+  script:
+    - python3 native/mihomo/build.py --output out/mihomo-core
+  artifacts:
+    name: "AppMarket-mihomo-core"
+    paths:
+      - out/mihomo-core/
+    expire_in: 1 week
+  cache:
+    key: mihomo-ndk-r27c
+    paths:
+      - .android-ndk/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $BUILD_MIHOMO_CORE == "1"'
     - when: never
 

@@ -41,11 +41,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import misc.VersionInfo
 import org.jetbrains.compose.resources.getString
 
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
+
+/** 全部更新时限制来源元数据请求突发；与每个下载任务的连接数设置相互独立。 */
+private const val UPDATE_METADATA_CONCURRENCY = 4
 
 /** 版本段开头的数字部分：容忍 v2.4.5fix 这种带字母后缀的 tag 段。 */
 private val LeadingDigitsRegex = Regex("^" + "\\d+")
@@ -155,6 +160,7 @@ class UpdatesViewModel(
             .stateIn(viewModelScope, SharingStarted.Eagerly, UpdatesUiState(loading = true))
 
     private val pendingDownloads = mutableSetOf<String>()
+    private val updateMetadataSlots = Semaphore(UPDATE_METADATA_CONCURRENCY)
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
     /** 磁盘缓存加载任务：进前台时要先等它把缓存铺好，再决定是否联网。 */
@@ -227,23 +233,26 @@ class UpdatesViewModel(
             // 安装被系统拒绝（典型：VERSION_DOWNGRADE，已装版本比待装版本高）后，这条更新
             // 已经不可能装上，继续留在更新页只会反复点、反复失败：直接移除该行，
             // 并把已装版本登记下来，后续检查结果再带回来也会被 dropAlreadyInstalled 剔掉。
-            downloads.states.collect { states ->
-                states.values.forEach { state ->
-                    if (state.phase != DownloadPhase.FAILED) return@forEach
-                    val message = state.errorMessage
-                    val downgradeBlocked = message.contains("低于已安装版本") ||
-                        message.contains("VERSION_DOWNGRADE")
-                    if (!downgradeBlocked) return@forEach
-                    val installed = runCatching {
-                        packages.freshInstalledVersionCode(state.packageName)
-                    }.getOrNull()
-                    if (installed != null) {
-                        installedDuringCheck[state.packageName] = installed
+            // 失败集合不变时不重复查 PackageManager，其他任务的进度也不会反复触发剔除。
+            downloads.states
+                .map { states -> states.values.filter { it.phase == DownloadPhase.FAILED } }
+                .distinctUntilChanged()
+                .collect { states ->
+                    states.forEach { state ->
+                        val message = state.errorMessage
+                        val downgradeBlocked = message.contains("低于已安装版本") ||
+                            message.contains("VERSION_DOWNGRADE")
+                        if (!downgradeBlocked) return@forEach
+                        val installed = runCatching {
+                            packages.freshInstalledVersionCode(state.packageName)
+                        }.getOrNull()
+                        if (installed != null) {
+                            installedDuringCheck[state.packageName] = installed
+                        }
+                        AppLog.log("UpdateDropped: ${state.packageName} ${message.take(120)}")
+                        removeUpdateRow(state.packageName)
                     }
-                    AppLog.log("UpdateDropped: ${state.packageName} ${message.take(120)}")
-                    removeUpdateRow(state.packageName)
                 }
-            }
         }
 
         viewModelScope.launch {
@@ -622,6 +631,12 @@ class UpdatesViewModel(
     }
 
     fun download(app: MarketAppInfo) {
+        // 重复点「全部更新」不再给已入队/下载/安装中的应用重新解析地址。
+        when (downloadStates.value[app.packageName]?.phase) {
+            DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING,
+            DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION -> return
+            else -> Unit
+        }
         if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
             try {
@@ -646,10 +661,19 @@ class UpdatesViewModel(
                     return@launch
                 }
                 runCatchingCancellable {
-                    sources.downloadUpdateMeta(app.source, app)
+                    updateMetadataSlots.withPermit {
+                        sources.downloadUpdateMeta(app.source, app)
+                    }
                 }
                     .onSuccess { downloads.start(it) }
-                    .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
+                    .onFailure { error ->
+                        val message = error.message ?: "Download failed"
+                        AppLog.log(
+                            "UpdateDownload[${app.source}] ${app.packageName} failed: " +
+                                message.replace(Regex("https?://\\S+"), "<URL>"),
+                        )
+                        uiPlatform.showToast(message)
+                    }
             } finally {
                 pendingDownloads.remove(app.packageName)
             }

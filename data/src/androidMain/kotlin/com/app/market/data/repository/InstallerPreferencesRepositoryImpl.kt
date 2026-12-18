@@ -391,7 +391,8 @@ internal class InstallerPreferencesRepositoryImpl(
 
     private companion object {
         const val SYSTEM_APP_FLAGS = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-        val DOWNLOAD_CONNECTIONS_RANGE = 1..256
+        /** 并行连接数受下载器硬上限 MAX_ACTIVE_TRANSFERS=8 约束。 */
+        val DOWNLOAD_CONNECTIONS_RANGE = 1..8
         const val DEFAULT_DOWNLOAD_CONNECTIONS = 8
 
         /** 最小分片大小范围与默认值均与 ab-dm 的 MIN/MAX_ALLOWED_MIN_PART_SIZE 一致。 */

@@ -484,9 +484,15 @@ private fun AppActionButtonContent(
                             DownloadPhase.PAUSED -> "继续"
                             DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
                             DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
+                            DownloadPhase.DOWNLOADING -> if ((visibleDownloadState.progress ?: 0f) >= 100f) {
+                                stringResource(Res.string.installing_short)
+                            } else {
+                                stringResource(Res.string.downloading_short)
+                            }
                             else -> stringResource(Res.string.downloading_short)
                         },
-                        percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING && percent != null,
+                        percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING &&
+                            visibleDownloadState.progress?.let { it < 100f } == true,
                         fraction = animatedDownloadProgress(visibleDownloadState),
                         onClick = {
                             if (installing) {
@@ -509,7 +515,8 @@ private fun AppActionButtonContent(
                 }
             // 速度只画一处：按钮正下方，跟着按钮宽度居中，不再用 Popup（Popup 锚点算错时会飘到屏幕中间）
             AnimatedVisibility(
-                visible = visibleDownloadState.phase == DownloadPhase.DOWNLOADING,
+                visible = visibleDownloadState.phase == DownloadPhase.DOWNLOADING &&
+                    (visibleDownloadState.progress ?: 0f) < 100f,
                 enter = expandVertically(animationSpec = tween(240)) + fadeIn(tween(200)),
                 exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(tween(150)),
             ) {

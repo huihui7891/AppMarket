@@ -441,7 +441,7 @@
     <string name="about_license_intro_composemedia">媒体播放组件集成支持</string>
     <string name="about_license_intro_installerx">界面设计、动画效果与安装逻辑参考</string>
     <string name="about_license_intro_appharbor">同源分支项目，来源设置参考</string>
-    <string name="about_license_intro_mihomo">内置 Clash 内核，提供多协议代理支持</string>
+    <string name="about_license_intro_mihomo">可下载的 Clash 内核，提供多协议代理支持</string>
     <string name="update_source_skipped">%1$s 检查超时，已跳过</string>
     <string name="check_update">检查更新</string>
     <string name="check_update_summary">检查是否有新版本可用</string>
@@ -498,7 +498,7 @@
     <string name="proxy_node">节点</string>
     <string name="proxy_node_manual">手动填写</string>
     <string name="proxy_clash_core">代理节点</string>
-    <string name="proxy_clash_core_summary">内置 mihomo 内核</string>
+    <string name="proxy_clash_core_summary">可单独下载和更新的 mihomo 内核</string>
     <string name="proxy_clash_start">启动内核</string>
     <string name="proxy_clash_stop">停止内核</string>
     <string name="proxy_clash_starting">启动中…</string>

@@ -33,12 +33,21 @@ internal class PackageStagingDownloader(
         // 分母按 artifact 维护而非一次算死：增量降级为全量时对应项会从补丁大小切到整包大小
         val totals = LongArray(request.artifacts.size) { request.artifacts[it].transferSize }
         val transferred = LongArray(request.artifacts.size)
-        // 每次数据回调都立即发布当前分片快照和累计进度。
+        // 单连接的每次读块仍累计真实字节，但不逐块唤醒状态流、通知和列表。
         var latestParts: List<DownloadPartState> = emptyList()
-        suspend fun emitProgress() {
+        var lastProgressAtNanos: Long? = null
+        var lastProgressTotal = -1L
+        suspend fun emitProgress(force: Boolean = false) {
             val completed = transferred.sum()
             // 有 artifact 大小未定时先用已知项之和当分母，全部确定后自然修正
             val total = totals.sumOf { it.coerceAtLeast(0L) }.takeIf { it > 0L } ?: -1L
+            val now = System.nanoTime()
+            val previousAt = lastProgressAtNanos
+            if (!force && previousAt != null && total == lastProgressTotal &&
+                now - previousAt < PROGRESS_INTERVAL_NANOS
+            ) return
+            lastProgressAtNanos = now
+            lastProgressTotal = total
             onProgress(completed, total, latestParts)
         }
         // 下载器选择：系统下载器单连接交给 android.app.DownloadManager，无分片/断点/增量
@@ -101,12 +110,15 @@ internal class PackageStagingDownloader(
         }
         // 下载结束时确认一次最终进度，覆盖复用已完成暂存文件的情况。
         val finalCompleted = transferred.sum()
-        val finalTotal = totals.filter { it > 0L }.sum().takeIf { it > 0L } ?: -1L
-        if (finalCompleted > 0L && finalCompleted == finalTotal) {
-            onProgress(finalCompleted, finalTotal, latestParts)
+        if (finalCompleted > 0L) {
+            emitProgress(force = true)
         }
         verifyBaseApk(request, staged)
         return staged
+    }
+
+    private companion object {
+        const val PROGRESS_INTERVAL_NANOS = 350_000_000L
     }
 
     private fun verifyBaseApk(request: InstallRequest, staged: List<File?>) {

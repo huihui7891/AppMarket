@@ -69,8 +69,8 @@ fun MultiThreadSettingsScreen(
             item(key = "multi-thread") {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     if (state.multiThreadDownloadSupported) {
-                        // 与 AB 的 Thread Count 一致：1 即单连接，最高 256
-                        val downloadConnectionOptions = listOf(1, 2, 4, 8, 16, 32, 64, 128, 256)
+                        // 下载器硬上限为 8 条连接（SegmentedDownloader.MAX_ACTIVE_TRANSFERS），选项不提供更大的值。
+                        val downloadConnectionOptions = listOf(1, 2, 4, 8)
                         SwitchPreference(
                             title = stringResource(Res.string.download_multi_thread),
                             summary = stringResource(Res.string.download_multi_thread_summary),

@@ -14,10 +14,17 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
+import io.ktor.utils.io.readBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.io.readString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -171,7 +178,7 @@ internal class ReleaseApi(
      * 取仓库最新可用发布。
      *
      * GitHub 单页默认只返回 30 条，很多仓库最近几个版本都是 prerelease 或只挂 zip，
-     * 只读第一页会误判成「没有 APK」。这里按 100 条一页往后翻，直到找到第一个可用的正式版
+     * 只读第一页会误判成「没有 APK」。按小页向后找，直到找到第一个可用的正式版
      * （[includePrereleases] 为 true 时不再排除 prerelease）。
      */
     suspend fun latest(
@@ -194,9 +201,7 @@ internal class ReleaseApi(
         var page = 1
         var release: JsonElement? = null
         while (release == null) {
-            val releases = get("$project/releases") {
-                parameter("per_page", RELEASE_PAGE_SIZE); parameter("page", page)
-            } as? JsonArray ?: return null
+            val releases = releasePage(project, page) ?: return null
             release = releases.firstOrNull {
                 if (ref.source == AppSource.GITHUB) {
                     it.fdjString("draft") != "true" &&
@@ -260,49 +265,64 @@ internal class ReleaseApi(
         return ""
     }
 
-    /** 仓库的全部发布（最多 30 条），供详情页「版本」列表使用。 */
-    /** 发布列表缓存：额度抖动时详情页不会变成「只有当前版本、没有历史」。 */
-    private val releasesCache = mutableMapOf<String, List<RepositoryRelease>>()
+    private suspend fun releasePage(project: String, page: Int): JsonArray? =
+        get("$project/releases") {
+            parameter("per_page", RELEASE_PAGE_SIZE)
+            parameter("page", page)
+        } as? JsonArray
 
+    /** 版本列表仍取前 100 条。逐页只保留需要展示的字段，避免同时持有全部发布的 JSON 树。 */
     suspend fun releases(ref: ReleaseRepositoryRef): List<RepositoryRelease> {
-        val cacheKey = ref.source.token + ":" + ref.path
-        // 每次重新请求发布列表，避免旧缓存阻止刷新。
         val project = if (ref.source == AppSource.GITHUB) "$GITHUB_API/repos/${ref.path}"
         else "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}"
-        var entries: JsonArray? = null
-        for (attempt in 0..1) {
-            entries = get("$project/releases") {
-                parameter("per_page", 100); parameter("page", 1)
-            } as? JsonArray
-            if (entries != null) break
-            if (attempt == 0) kotlinx.coroutines.delay(600)
+        val parsed = mutableListOf<RepositoryRelease>()
+        for (page in 1..MAX_RELEASE_PAGES) {
+            var entries = releasePage(project, page)
+            // 保留详情版本列表原有的一次空响应重试。
+            if (entries == null && page == 1) {
+                kotlinx.coroutines.delay(600)
+                entries = releasePage(project, page)
+            }
+            entries ?: break
+            entries.mapNotNullTo(parsed) { entry ->
+                val assets = if (ref.source == AppSource.GITHUB) githubAssets(entry) else gitlabAssets(entry)
+                if (assets.isEmpty()) return@mapNotNullTo null
+                RepositoryRelease(
+                    ref = ref,
+                    description = "",
+                    notes = entry.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
+                    icon = "",
+                    assets = assets,
+                    updatedAt = entry.fdjString("published_at"),
+                    tagName = entry.fdjString("tag_name"),
+                )
+            }
+            if (entries.size < RELEASE_PAGE_SIZE) break
         }
-        val parsed = (entries ?: return emptyList()).mapNotNull { entry ->
-            val assets = if (ref.source == AppSource.GITHUB) githubAssets(entry) else gitlabAssets(entry)
-            if (assets.isEmpty()) return@mapNotNull null
-            RepositoryRelease(
-                ref = ref,
-                description = "",
-                notes = entry.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
-                icon = "",
-                assets = assets,
-                updatedAt = entry.fdjString("published_at"),
-                tagName = entry.fdjString("tag_name"),
-            )
-        }
-        if (parsed.isNotEmpty()) releasesCache[cacheKey] = parsed
         return parsed
     }
 
     private suspend fun get(url: String, configure: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}): JsonElement? {
         // 只有 GitHub 的 api.github.com 接受令牌；GitLab 匿名即可，避免把 GitHub 凭据发给第三方。
         val token = if (url.startsWith("$GITHUB_API/")) githubToken() else ""
-        val response = client.get(url) {
-            header(HttpHeaders.UserAgent, "Trove")
-            header(HttpHeaders.Accept, "application/json")
-            if (token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${token.trim()}")
-            configure()
+        return withContext(Dispatchers.Default) {
+            client.prepareGet(url) {
+                header(HttpHeaders.UserAgent, "Trove")
+                header(HttpHeaders.Accept, "application/json")
+                if (token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${token.trim()}")
+                configure()
+            }.execute { response -> parseResponse(response, url, token) }
         }
+    }
+
+    // prepareGet 不预缓存响应。按解压后的实际字节限流，兼顾无 Content-Length 的响应。
+    private suspend fun HttpResponse.readJsonText(): String {
+        val buffer = bodyAsChannel().readBuffer(MAX_JSON_BYTES + 1L)
+        if (buffer.size > MAX_JSON_BYTES) throw MarketException("发布来源返回的数据过大")
+        return buffer.readString()
+    }
+
+    private suspend fun parseResponse(response: HttpResponse, url: String, token: String): JsonElement? {
         if (response.status.value == 404) return null
         if (url.startsWith("$GITHUB_API/") && response.status.value !in 200..299 && proxy.githubMirrorPrefix() != null) {
             throw MarketException("GitHub 镜像请求失败（HTTP ${response.status.value}）")
@@ -315,7 +335,7 @@ internal class ReleaseApi(
         // 2) fine-grained 令牌没给 public 仓库读权限（body 里是 "Resource not accessible ..."）
         // 3) 其它拒绝（组织限制、仓库被禁等）
         if (response.status.value == 401 || response.status.value == 403 || response.status.value == 429) {
-            val body = runCatching { response.bodyAsText() }.getOrDefault("")
+            val body = response.readJsonText()
             val message = runCatching { json.parseToJsonElement(body).fdjString("message") }.getOrDefault("")
             val remaining = response.headers["X-RateLimit-Remaining"]
             val limit = response.headers["X-RateLimit-Limit"]
@@ -344,14 +364,16 @@ internal class ReleaseApi(
             throw MarketException("来源请求失败：HTTP ${response.status.value}")
         }
         if (response.status.value !in 200..299) throw MarketException("来源请求失败：HTTP ${response.status.value}")
-        return json.parseToJsonElement(response.bodyAsText())
+        return json.parseToJsonElement(response.readJsonText())
     }
 
     private companion object {
         // 每仓库在解析阶段要花 1 次 core 额度（releases 列表）；匿名额度 60 次/小时，
         // 一页取 12 个既够填满屏幕，又不会一次搜索就把整小时额度打光。
         const val PAGE_SIZE = 12
-        const val RELEASE_PAGE_SIZE = 100
+        const val RELEASE_PAGE_SIZE = 10
+        const val MAX_RELEASE_PAGES = 10
+        const val MAX_JSON_BYTES = 2L * 1024 * 1024
         const val GITHUB_API = "https://api.github.com"
     }
 }

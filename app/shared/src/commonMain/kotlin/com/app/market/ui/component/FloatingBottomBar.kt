@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -150,13 +151,13 @@ fun FloatingBottomBar(
     barWidth: androidx.compose.ui.unit.Dp? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
+    val glassMode = isGlassMode()
+    val isDark = if (glassMode) MiuixTheme.colorScheme.background.luminance() < 0.5f else isSystemInDarkTheme()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val glassMode = isGlassMode()
-    val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = if (glassMode) GlassTokens.CardTintAlpha else GlassTokens.CapsuleSurfaceAlpha) else surfaceContainer
+    val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = GlassTokens.CapsuleSurfaceAlpha) else surfaceContainer
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -248,7 +249,6 @@ fun FloatingBottomBar(
     val highlightBase = if (isDark) GlassEdgeStrokes.MiddleDark else GlassEdgeStrokes.MiddleLight
     val highlightStroke = highlightBase.copy(primary = rememberTiltLight(highlightBase.primary, sensitivity = 0.15f))
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
-    val useCapsuleMaterial = glassMode && isBlurEnabled
 
     Box(
         modifier = if (barWidth != null) modifier.width(barWidth) else modifier.width(IntrinsicSize.Min),
@@ -271,23 +271,15 @@ fun FloatingBottomBar(
                     ),
                 )
                 .then(
-                    if (useCapsuleMaterial) {
-                        // 背景模式：底栏用更大的模糊半径（与弹窗/卡片 14dp 同源），
-                        // 让它真正糊住身后的背景图，而不是默认的 3dp 几乎看不出模糊。
-                        Modifier.imageBackgroundCapsule(
-                            backdrop = backdrop,
-                            cornerRadius = 50.dp,
-                            showShadow = true,
-                            blurRadius = 14.dp,
-                        )
-                    } else if (isBlurEnabled) {
+                    if (isBlurEnabled) {
                         Modifier.drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
                                 padding = maxOf(padding, 40.dp.toPx())
                                 vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
+                                val radius = if (glassMode) GlassTokens.CardBlurRadius.toPx() else 4.dp.toPx()
+                                blur(radius, radius)
                                 lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                             },
                             layerBlock = {
@@ -307,7 +299,7 @@ fun FloatingBottomBar(
                     },
                 )
                 .then(
-                    if (isBlurEnabled && !glassMode) {
+                    if (isBlurEnabled) {
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else {
                         Modifier
@@ -332,22 +324,18 @@ fun FloatingBottomBar(
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer { translationX = panelOffset }
-                        .then(if (useCapsuleMaterial) Modifier.imageBackgroundCapsule(
-                            backdrop = backdrop,
-                            cornerRadius = 50.dp,
-                            showShadow = true,
-                            blurRadius = 14.dp,
-                        ) else Modifier.drawBackdrop(
+                        .drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
                                 vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
+                                val radius = if (glassMode) GlassTokens.CardBlurRadius.toPx() else 4.dp.toPx()
+                                blur(radius, radius)
                                 lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                             },
                             onDrawSurface = { drawRect(containerColor) },
-                        ))
-                        .then(if (glassMode) Modifier else interactiveHighlight.modifier)
+                        )
+                        .then(interactiveHighlight.modifier)
                         .height(barHeight - 8.dp)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -386,9 +374,8 @@ fun FloatingBottomBar(
                                 scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                             },
                             onDrawSurface = {
-                                // Background mode keeps a stable selected surface while the drag
-                                // animation continues to handle positioning and gestures.
-                                val progress = if (glassMode) 0f else dampedDragAnimation.pressProgress
+                                // 按压时让选中胶囊转为透明镜片，露出下方带强调色的标签副本。
+                                val progress = dampedDragAnimation.pressProgress
                                 drawRect(
                                     color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
                                     alpha = 1f - progress,

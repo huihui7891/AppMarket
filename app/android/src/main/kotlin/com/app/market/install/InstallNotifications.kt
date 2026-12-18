@@ -79,14 +79,14 @@ internal object InstallNotifications {
         if (single != null) {
             return OngoingContent(
                 title = displayNameOf(single),
-                text = phaseLabel(context, single.phase),
+                text = phaseLabel(context, single),
                 percent = single.progress?.takeIf { single.phase != DownloadPhase.INSTALLING }?.toInt(),
                 installing = single.phase == DownloadPhase.INSTALLING,
                 cancelablePackage = single.packageName.takeIf {
                     single.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING)
                 },
                 iconUrl = single.icon,
-                capsuleStatus = shortPhaseLabel(context, single.phase),
+                capsuleStatus = shortPhaseLabel(context, single),
                 packageName = single.packageName,
             )
         }
@@ -100,7 +100,7 @@ internal object InstallNotifications {
             installing = representative.phase == DownloadPhase.INSTALLING,
             cancelablePackage = null,
             iconUrl = representative.icon,
-            capsuleStatus = shortPhaseLabel(context, representative.phase),
+            capsuleStatus = shortPhaseLabel(context, representative),
             packageName = representative.packageName,
             multiple = true,
         )
@@ -219,6 +219,13 @@ internal object InstallNotifications {
             .apply { largeIcon?.let(::setLargeIcon) }
             .build()
 
+    private fun phaseLabel(context: Context, state: DownloadState): String =
+        if (state.phase == DownloadPhase.DOWNLOADING && (state.progress ?: 0f) >= 100f) {
+            context.getString(R.string.notif_phase_preparing)
+        } else {
+            phaseLabel(context, state.phase)
+        }
+
     fun phaseLabel(context: Context, phase: DownloadPhase): String = when (phase) {
         DownloadPhase.QUEUED -> context.getString(R.string.notif_phase_queued)
         DownloadPhase.DOWNLOADING -> context.getString(R.string.notif_phase_downloading)
@@ -226,6 +233,13 @@ internal object InstallNotifications {
         DownloadPhase.AWAITING_USER_ACTION -> context.getString(R.string.notif_awaiting_confirm)
         else -> context.getString(R.string.install_notification_text)
     }
+
+    private fun shortPhaseLabel(context: Context, state: DownloadState): String =
+        if (state.phase == DownloadPhase.DOWNLOADING && (state.progress ?: 0f) >= 100f) {
+            context.getString(R.string.notif_phase_short_preparing)
+        } else {
+            shortPhaseLabel(context, state.phase)
+        }
 
     // 岛胶囊左侧用的短状态（3 字），与右侧百分比宽度平衡
     private fun shortPhaseLabel(context: Context, phase: DownloadPhase): String = when (phase) {

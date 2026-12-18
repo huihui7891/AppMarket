@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 代理内核（mihomo）的本地/远端状态。 */
 data class ClashCoreInfo(
-    /** 本地是否已下载内核（Download/AppMarket/mihomo）。 */
+    /** 应用私有目录中是否已下载有效的 JNI 内核。 */
     val installed: Boolean = false,
     /** 本地内核版本，如 1.19.34；未知时为空。 */
     val localVersion: String = "",
@@ -13,6 +13,8 @@ data class ClashCoreInfo(
     val latestVersion: String = "",
     /** 远端有更新版本。 */
     val updateAvailable: Boolean = false,
+    /** 内核更新或卸载后，需重启应用释放已加载的版本。 */
+    val restartRequired: Boolean = false,
     val downloading: Boolean = false,
     val progress: Float = 0f,
     val error: String = "",
@@ -22,7 +24,7 @@ private val EmptyClashCoreInfo = MutableStateFlow(ClashCoreInfo())
 private val EmptySubscriptionInfo = MutableStateFlow<List<String>>(emptyList())
 private val EmptyTimeouts = MutableStateFlow<Set<String>>(emptySet())
 
-/** 内置 Clash（mihomo）内核运行状态。 */
+/** 可选 Clash（mihomo）内核运行状态。 */
 enum class ClashState {
     STOPPED,
     STARTING,
@@ -31,9 +33,9 @@ enum class ClashState {
 }
 
 /**
- * 内置 Clash 内核控制。
+ * 可选 Clash 内核控制。
  *
- * 最精简能力：用订阅内容生成配置 → 起本地 mihomo 进程 → 暴露混合端口（HTTP/SOCKS 同端口）。
+ * 最精简能力：用订阅内容生成配置 → 加载本地 mihomo 共享库 → 暴露混合端口（HTTP/SOCKS 同端口）。
  * 之后把代理主机/端口指向 127.0.0.1:混合端口，由 [ProxySettingsRepository] 的来源规则决定谁走它。
  */
 interface ClashCoreController {
@@ -80,9 +82,9 @@ interface ClashCoreController {
     /** 重新检测本地内核版本与远端最新版本。 */
     suspend fun refreshCore() = Unit
 
-    /** 下载 / 更新内核（.so 存应用私有目录，可执行副本放 /data/local/tmp）。 */
+    /** 下载 / 更新应用私有目录中的 JNI 共享库；已加载的内核在重启应用后更新。 */
     suspend fun downloadCore() = Unit
 
-    /** 卸载本地内核（删存档与可执行副本）。 */
+    /** 卸载本地内核。 */
     suspend fun uninstallCore() = Unit
 }

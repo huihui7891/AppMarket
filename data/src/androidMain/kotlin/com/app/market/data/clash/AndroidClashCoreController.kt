@@ -14,6 +14,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -41,19 +44,8 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 内置 Clash（mihomo）内核。
- *
- * 内核以 `libmihomo.so` 形式随 APK 打进 jniLibs，安装后由系统释放到
- * `nativeLibraryDir`（只有该目录下的文件允许执行）。这里：
- *  1. 拉订阅 → 校验是 Clash YAML（含 `proxies:`）→ 强制注入
- *     mixed-port / mode=global / external-controller 后落盘 config.yaml
- *  2. 起 `libmihomo.so -d <工作目录> -f config.yaml` 子进程
- *  3. 轮询本地端口直到可用（就绪判定），失败则回滚并把内核输出回显
- *  4. 用 external-controller API 读取节点列表 / 切换 GLOBAL 节点（无需重启）
- *
- * 之所以用 `mode: global`：App 侧的「按来源走代理」已经决定了哪些请求发到本
- * 端口，进了内核就不需要再做规则分流；相反全局模式让 GLOBAL 这一组的选择器
- * 直接生效，节点切换一条 PUT 就能即时改。
+ * Downloads a separate mihomo JNI core, then exposes its loopback mixed port and controller API.
+ * Global mode leaves source selection to the application's proxy preferences.
  */
 internal class AndroidClashCoreController(
     private val context: Context,
@@ -86,13 +78,40 @@ internal class AndroidClashCoreController(
     private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun startDelayTest() { controllerScope.launch { testDelays() } }
 
-    private var process: Process? = null
+    private val coreStore = AndroidClashCoreStore(context, clientProvider)
+    override val core = coreStore.core
+    override suspend fun refreshCore() = coreStore.refresh()
+    override suspend fun downloadCore() {
+        controllerScope.async { coreStore.download() }.await()
+    }
+
+    override suspend fun uninstallCore() {
+        controllerScope.async {
+            lifecycleMutex.withLock {
+                stopInternal()
+                _state.value = ClashState.STOPPED
+                _lastError.value = ""
+                _nodes.value = emptyList()
+                _selectedNode.value = ""
+                _delays.value = emptyMap()
+                _timeouts.value = emptySet()
+                coreStore.uninstall()
+            }
+        }.await()
+    }
+
+    private val lifecycleMutex = Mutex()
+    private var nativeRunning = false
 
     private val workDir: File get() = File(context.filesDir, "clash").apply { mkdirs() }
     private val configFile: File get() = File(workDir, "config.yaml")
     private val apiBase: String get() = "http://127.0.0.1:$ControllerPort"
 
     override suspend fun start(subscriptionUrl: String) = withContext(Dispatchers.IO) {
+        lifecycleMutex.withLock { startInternal(subscriptionUrl) }
+    }
+
+    private suspend fun startInternal(subscriptionUrl: String) {
         val url = subscriptionUrl.trim()
         if (url.isEmpty()) throw MarketException("订阅地址为空")
         _state.value = ClashState.STARTING
@@ -100,6 +119,7 @@ internal class AndroidClashCoreController(
         runCatching {
             stopInternal()
             _nodes.value = emptyList()
+            coreStore.load()
 
             val raw = fetchSubscription(url)
             // 端口留空（0）时随机挑一个可用端口：固定 7890 在多开/其它客户端占用时起不来
@@ -111,44 +131,22 @@ internal class AndroidClashCoreController(
             val config = buildConfig(raw, port)
             configFile.writeText(config)
 
-            val binary = resolveBinary() ?: throw MarketException("内核未安装，请先在右上角下载内核")
-
-            val proc = ProcessBuilder(
-                binary.absolutePath,
-                "-d", workDir.absolutePath,
-                "-f", configFile.absolutePath,
-            )
-                .redirectErrorStream(true)
-                .start()
-            process = proc
-
-            // 必须持续消费内核输出：管道写满会把子进程卡死；顺便留存日志用于失败回显
-            val outputBuffer = StringBuilder()
-            Thread {
-                runCatching {
-                    proc.inputStream.bufferedReader().forEachLine { line ->
-                        synchronized(outputBuffer) {
-                            if (outputBuffer.length < 8_000) outputBuffer.appendLine(line)
-                        }
-                    }
-                }
-            }.apply { isDaemon = true }.start()
+            val error = MihomoNative.nativeStart(workDir.absolutePath, configFile.absolutePath)
+            if (error.isNotBlank()) throw MarketException(error)
+            nativeRunning = true
 
             // 等端口就绪：最多 12 秒
             val deadline = System.currentTimeMillis() + 12_000
             var ready = false
             while (System.currentTimeMillis() < deadline) {
-                if (!proc.isAlive) break
                 if (portOpen(_mixedPort.value)) { ready = true; break }
                 kotlinx.coroutines.delay(100)
             }
             if (!ready) {
-                val output = synchronized(outputBuffer) { outputBuffer.toString() }
-                stopInternal()
-                throw MarketException(briefReason(output).ifBlank { "内核启动失败" })
+                throw MarketException("内核启动超时，本地代理端口未就绪")
             }
             debugLog("ClashCore") { "mihomo mixed port ready: ${_mixedPort.value}" }
-            while (System.currentTimeMillis() < deadline && proc.isAlive) {
+            while (System.currentTimeMillis() < deadline) {
                 refreshNodes()
                 if (_nodes.value.isNotEmpty()) break
                 kotlinx.coroutines.delay(100)
@@ -160,21 +158,24 @@ internal class AndroidClashCoreController(
             selectNode(target)
             _state.value = ClashState.RUNNING
         }.onFailure { error ->
-            stopInternal()
-            _state.value = ClashState.FAILED
+            runCatching { stopInternal() }
+            _state.value = if (error is CancellationException) ClashState.STOPPED else ClashState.FAILED
             _lastError.value = error.message ?: error.toString()
             _nodes.value = emptyList()
             debugLog("ClashCore") { "start failed: $error" }
+            if (error is CancellationException) throw error
             throw if (error is MarketException) error else MarketException(error.message ?: "内核启动失败")
         }
         Unit
     }
 
     override suspend fun stop() = withContext(Dispatchers.IO) {
-        stopInternal()
-        _state.value = ClashState.STOPPED
-        _nodes.value = emptyList()
-        _selectedNode.value = ""
+        lifecycleMutex.withLock {
+            stopInternal()
+            _state.value = ClashState.STOPPED
+            _nodes.value = emptyList()
+            _selectedNode.value = ""
+        }
     }
 
     override suspend fun setMixedPort(port: Int) {
@@ -195,10 +196,6 @@ internal class AndroidClashCoreController(
 
     private fun isPortFree(port: Int): Boolean =
         runCatching { java.net.ServerSocket(port).use { true } }.getOrDefault(false)
-
-    /** 内核二进制：本安装包自带的 nativeLibraryDir（Android 只允许执行这里）。 */
-    private fun resolveBinary(): File? =
-        File(context.applicationInfo.nativeLibraryDir, CoreLibName).takeIf { it.exists() }
 
     override suspend fun refreshNodes() = withContext(Dispatchers.IO) {
         val body = runCatching {
@@ -286,10 +283,16 @@ internal class AndroidClashCoreController(
         }.getOrNull()
     }
 
-    private fun stopInternal() {
-        runCatching { process?.destroy() }
-        runCatching { process?.waitFor() }
-        process = null
+    private suspend fun stopInternal() {
+        if (!nativeRunning) return
+        val error = MihomoNative.nativeStop()
+        if (error.isNotBlank()) throw MarketException(error)
+        nativeRunning = false
+        val stopped = withTimeoutOrNull(3_000) {
+            while (portOpen(_mixedPort.value) || portOpen(ControllerPort)) kotlinx.coroutines.delay(50)
+            true
+        } ?: false
+        if (!stopped) throw MarketException("内核端口尚未关闭，请稍后重试")
     }
 
     private fun portOpen(port: Int): Boolean = runCatching {
@@ -520,16 +523,6 @@ internal class AndroidClashCoreController(
         return if (pattern.containsMatchIn(config)) config.replace(pattern, line) else "$line\n$config"
     }
 
-    /** 把内核输出压成一行短原因，避免整段日志糊到界面上。 */
-    private fun briefReason(output: String): String {
-        val line = output.lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.contains("level=fatal") || it.contains("error", ignoreCase = true) || it.isNotBlank() }
-            .orEmpty()
-        val tail = line.substringAfter("msg=", line)
-        return tail.trim().trim('"').take(120)
-    }
-
     private companion object {
         const val DefaultMixedPort = 7890
         const val ControllerPort = 19090
@@ -539,9 +532,6 @@ internal class AndroidClashCoreController(
 
         /** url-test 组的测速地址（明文 URL，与节点的延迟测试目标保持一致）。 */
         const val AutoGroupTestUrl = "http://cp.cloudflare.com/generate_204"
-
-        /** 承载内核二进制的文件名（APK 内以 .so 形式打包，安装后释放到 nativeLibraryDir）。 */
-        const val CoreLibName = "libmihomo.so"
 
         /**
          * 测速并发数。

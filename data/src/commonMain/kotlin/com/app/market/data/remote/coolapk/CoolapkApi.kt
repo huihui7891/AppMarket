@@ -18,6 +18,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -134,9 +135,9 @@ internal class CoolapkApi(
      * 取最终下载地址。`/v6/apk/download` 返回 302 到 dl.coolapk.com，
      * 目标 URL 的 `extra` 参数就是 CDN 直链（URL 编码），无需跟随跳转即可取出。
      */
-    suspend fun downloadUrl(app: CoolapkAppRecord): String {
+    suspend fun downloadUrl(appId: Long, packageName: String, versionCode: Long): String {
         val endpoint =
-            "$ApiBase/v6/apk/download?pn=${app.packageName}&aid=${app.appId}&vc=${app.versionCode}&extra="
+            "$ApiBase/v6/apk/download?pn=$packageName&aid=$appId&vc=$versionCode&extra="
         val response = noRedirectClient.post(endpoint) {
             headers().forEach { (k, v) -> header(k, v) }
             contentType(ContentType.Application.FormUrlEncoded)
@@ -169,7 +170,8 @@ internal class CoolapkApi(
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
             ?: throw MarketException("酷安 ${operation}返回了无效数据")
         val status = root.int("status")
-        if (status != null && status != 0 && root["data"] == null) {
+        val data = root["data"]
+        if (status != null && status != 0 && (data == null || data == JsonNull)) {
             throw MarketException("酷安 ${operation}失败：${root.string("message").ifBlank { "status=$status" }}")
         }
         return root
