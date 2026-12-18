@@ -1,6 +1,6 @@
 # GitLab CI：Android 构建
 # 全部 job 只能手动触发：push / MR / tag 不会创建任何 pipeline（完全不会自动跑）。
-# 出包方式：CI/CD → Pipelines → Run pipeline（选分支） 。
+# 出包方式：CI/CD → Pipelines → Run pipeline（选分支），或通过 API 手动创建流水线。
 stages:
   - build
 
@@ -65,9 +65,10 @@ build-android:
       - .gradle-home/wrapper
       - .android-sdk
     policy: pull-push
-  # 只有手动 Run pipeline（或在 Pipelines 页点 ▶）才会构建；push / MR / tag 都不创建构建
+  # 手动 Run pipeline / API 或下游流水线可构建；push / MR / tag 都不创建构建
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $BUILD_MIHOMO_CORE != "1"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $BUILD_MIHOMO_CORE != "1"'
     - if: '$CI_PIPELINE_SOURCE == "pipeline" && $BUILD_MIHOMO_CORE != "1"'
     - when: never
 
