@@ -10,7 +10,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,6 +81,7 @@ import com.app.market.ui.component.ReadmeBlock
 import com.app.market.ui.component.parseReadmeBlocks
 import com.app.market.ui.component.liquid.rememberCombinedBackdrop
 import com.app.market.ui.theme.isGlassMode
+import com.app.market.ui.theme.LocalAppDarkTheme
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -384,7 +384,7 @@ fun AppDetailScreen(
             }
         }
     }
-    // 未翻译 / 翻译中 / 已翻译 / 翻译失败：图标下一行小字（跟随当前页签的真实译文状态）
+    // 翻译状态通过无障碍描述提示，按钮本身只保留图标。
     val translationLabel = when {
         translation.loading -> "翻译中"
         hasTranslationForTab -> "已翻译"
@@ -409,38 +409,17 @@ fun AppDetailScreen(
         } else Modifier
     }
     val translationButton: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier
-                .padding(start = 8.dp)
-                .then(
-                    if (glassToolbar) {
-                        Modifier.height(buttonSize).widthIn(min = buttonSize)
-                            .backgroundCapsuleMaterial(toolbarBackdrop, buttonSize / 2, showShadow = false)
-                            .clip(CircleShape)
-                    } else Modifier.clip(RoundedCornerShape(10.dp)),
-                )
-                .clickable { toggleTranslation() }
-                .padding(horizontal = if (glassToolbar) 8.dp else 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+        IconButton(
+            modifier = toolbarButton(),
+            onClick = toggleTranslation,
         ) {
-            val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = LocalAppDarkTheme.current
             val iconWhite = if (darkTheme) Color.White else MiuixTheme.colorScheme.onSurface
             Icon(
                 imageVector = remember(darkTheme, iconWhite) { translateIconVector(iconWhite) },
                 contentDescription = translationLabel,
                 tint = Color.Unspecified,
                 modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = translationLabel,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 9.sp, lineHeight = 10.sp),
-                color = if (hasTranslationForTab || translation.loading) {
-                    MiuixTheme.colorScheme.primary
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                maxLines = 1,
             )
         }
     }
@@ -523,7 +502,7 @@ fun AppDetailScreen(
                 title = collapsedTitle,
                 onBack = onBack,
                 navigationIconModifier = toolbarButton(),
-                alwaysShowActions = true,
+                alwaysShowActions = false,
                 actions = {
                     if (current != null) {
                         translationButton()
