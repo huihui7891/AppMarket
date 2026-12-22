@@ -47,7 +47,7 @@ internal fun friendlyError(raw: String): String {
             "安装包的原生库与本机 CPU 架构不匹配，无法安装；请换一个提供本机架构安装包的来源再试。"
         has("signature", "signatures", "incompatible_update") -> "安装包可能与已安装应用不兼容，请检查签名和版本。"
         has("parseexception", "malformed", "unexpected json", "serializationexception") -> "收到的数据无法解析，请稍后重试或更换来源。"
-        else -> "操作未能完成，请稍后重试；可展开查看详细原因。"
+        else -> raw.ifBlank { "没有提供原始错误信息" }
     }
 }
 
