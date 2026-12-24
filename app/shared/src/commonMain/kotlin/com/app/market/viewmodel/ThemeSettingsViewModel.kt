@@ -24,7 +24,7 @@ data class ThemeSettingsUiState(
     val enableNavigationBadge: Boolean = true,
     val enablePredictiveBack: Boolean = false,
     val pageScale: Float = 1f,
-    /** 底栏外观：OS4 与「经典」各存一份（缩放 0.8~1.3，距底距离 8~48dp）。 */
+    /** 底栏外观：OS4 与 iOS 各存一份（缩放 0.8~1.3，距底距离 8~48dp）。 */
     val bottomBarScaleOs4: Float = 1f,
     val bottomBarHeightOs4: Float = 24f,
     val bottomBarScaleClassic: Float = 1f,

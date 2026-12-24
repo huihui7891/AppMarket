@@ -131,7 +131,7 @@ import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import com.app.market.ui.component.AppArrowPreference as ArrowPreference
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -618,7 +618,7 @@ private fun ThemeSettingsContent(
                             isLast = false,
                             horizontalPadding = 0.dp,
                         ) {
-                            // 液态底栏从开关改为三档选项：关闭 / 经典 / OS4
+                            // 液态底栏从开关改为三档选项：关闭 / iOS / OS4
                             val liquidValues = listOf("off", "classic", "os4")
                             AppSpinnerPreference(
                                 items = listOf(
@@ -861,7 +861,7 @@ internal val HomePage.labelRes
 /**
  * 底栏自定义：默认收起，展开后是「底栏大小 / 底栏高度」两个滑块。
  *
- * 数据按底栏风格（os4 / classic）分开存；滑块不画刻度白点，行尾不带箭头。
+ * 数据按底栏风格（os4 / iOS）分开存；滑块不画刻度白点，行尾不带箭头。
  */
 @Composable
 private fun BottomBarCustomizeBlock(

@@ -2,10 +2,10 @@ package com.app.market.ui.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
 /**
  * 玻璃（背景模式）统一入口。
@@ -19,11 +19,6 @@ fun isGlassMode(): Boolean = LocalAppBackgroundImage.current != null
 
 /** 背景模式下的统一数值。修改外观只改这里。 */
 object GlassTokens {
-    /** iOS 风格清透胶囊：保留纹理，折射集中在边缘。 */
-    val CapsuleBlurRadius = 4.dp
-    val CardBlurRadius = 8.dp
-    val RefractionHeight = 12.dp
-    val RefractionAmount = 24.dp
     /** 卡片表面染色透明度（surfaceContainer）。 */
     const val CardTintAlpha = 0.12f
     /** 弹窗底色染色透明度：比卡片更实，让玻璃底色可见但不遮挡背景。 */
@@ -34,7 +29,9 @@ object GlassTokens {
     const val AccentFillAlpha = 0.65f
     /** 中性填充（次要按钮灰）透明度：与强调填充一致，蓝色透多少灰色就透多少。 */
     const val NeutralFillAlpha = AccentFillAlpha
-    /** 胶囊/页签表面透明度：规则玻璃底栏用较实的中性底色压住背景。 */
+    /** 选中胶囊主题色染色透明度。 */
+    const val SelectedCapsuleTintAlpha = 0.10f
+    /** 胶囊/页签表面透明度（iOS 风格）。 */
     const val CapsuleSurfaceAlpha = 0.4f
 }
 
@@ -62,5 +59,5 @@ private val NeutralFillGrayLight = Color(0xFFB8B8BD)
 
 @Composable
 fun glassNeutralSolid(): Color =
-    (if (isSystemInDarkTheme()) NeutralFillGrayDark else NeutralFillGrayLight)
+    (if (LocalAppDarkTheme.current) NeutralFillGrayDark else NeutralFillGrayLight)
         .copy(alpha = GlassTokens.NeutralFillAlpha)

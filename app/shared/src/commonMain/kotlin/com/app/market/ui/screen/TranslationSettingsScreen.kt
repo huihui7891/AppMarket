@@ -29,6 +29,7 @@ import com.app.market.domain.model.translation.TranslationProvider
 import com.app.market.domain.repository.TranslationRepository
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.AppTextField
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import kotlinx.coroutines.launch
@@ -36,11 +37,6 @@ import org.koin.compose.koinInject
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import com.app.market.ui.component.textFieldCapsuleMaterial
-import com.app.market.ui.component.backgroundAwareTextFieldColors
-import androidx.compose.ui.graphics.Color
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -111,7 +107,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TextField(
+                            AppTextField(
                                 value = baseUrlDraft,
                                 onValueChange = {
                                     baseUrlDraft = it
@@ -119,10 +115,9 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                 },
                                 label = "接口地址",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
-                                colors = backgroundAwareTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            TextField(
+                            AppTextField(
                                 value = apiKeyDraft,
                                 onValueChange = {
                                     apiKeyDraft = it
@@ -130,15 +125,14 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                 },
                                 label = "API Key",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
-                                colors = backgroundAwareTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                             ) {
-                                TextField(
+                                AppTextField(
                                     value = modelDraft,
                                     onValueChange = {
                                         modelDraft = it
@@ -146,8 +140,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     },
                                     label = "模型 ID",
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
-                                    colors = backgroundAwareTextFieldColors(),
+                                    modifier = Modifier.weight(1f),
                                 )
                                 AppTextButton(
                                     text = if (busy) "拉取中" else "拉取模型",
@@ -182,7 +175,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     },
                                 )
                             }
-                            TextField(
+                            AppTextField(
                                 value = promptDraft,
                                 onValueChange = {
                                     promptEdited = true
@@ -190,8 +183,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     scope.launch { translations.setAiPrompt(it) }
                                 },
                                 label = "翻译提示词",
-                                modifier = Modifier.fillMaxWidth().textFieldCapsuleMaterial(),
-                                colors = backgroundAwareTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                             // 只有 AI 需要「测试连接」：URL/Key/模型都可能填错
                             AppTextButton(

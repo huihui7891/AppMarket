@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Bundle
-import com.app.market.R
 import com.app.market.data.install.HyperOsFocusCapability.FocusMode
 import com.xzakota.hyper.notification.focus.FocusNotification
 
@@ -30,9 +29,11 @@ internal object MiIslandExtras {
         installing: Boolean = false,
         dismissAfterSeconds: Int? = null,
         actions: List<Action> = emptyList(),
-    ): Bundle = when (mode) {
+    ): Bundle {
+        val launcherIcon = InstallNotifications.launcherIconRes(context)
+        return when (mode) {
         FocusMode.OS3 -> FocusNotification.buildV3 {
-            val logo = createPicture("key_logo", Icon.createWithResource(context, R.drawable.ic_launcher))
+            val logo = createPicture("key_logo", Icon.createWithResource(context, launcherIcon))
             val avatar = appIcon?.let { createPicture("key_avatar", Icon.createWithBitmap(it)) } ?: logo
 
             islandFirstFloat = float
@@ -109,7 +110,7 @@ internal object MiIslandExtras {
                     actions.take(2).forEach { item ->
                         addActionInfo {
                             val nativeAction = Notification.Action.Builder(
-                                Icon.createWithResource(context, R.drawable.ic_launcher),
+                                Icon.createWithResource(context, launcherIcon),
                                 item.title,
                                 item.pendingIntent,
                             ).build()
@@ -122,7 +123,7 @@ internal object MiIslandExtras {
         }
 
         FocusMode.OS2 -> FocusNotification.buildV2 {
-            val logo = createPicture("key_logo", Icon.createWithResource(context, R.drawable.ic_launcher))
+            val logo = createPicture("key_logo", Icon.createWithResource(context, launcherIcon))
             val avatar = appIcon?.let { createPicture("key_avatar", Icon.createWithBitmap(it)) } ?: logo
 
             enableFloat = float
@@ -148,4 +149,5 @@ internal object MiIslandExtras {
             }
         }
     }
+}
 }

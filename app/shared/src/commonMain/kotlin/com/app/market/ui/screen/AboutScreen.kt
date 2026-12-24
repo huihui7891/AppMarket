@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -89,20 +88,18 @@ import com.app.market.resources.back
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
-import com.app.market.ui.component.blur.BlurredBar
 import com.app.market.ui.component.blur.ColorBlendToken
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.component.blur.rememberBlurEnabled
 import com.app.market.ui.component.effect.OsBackground
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.Card
+import com.app.market.ui.component.BackgroundAwareCard as Card
+import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
@@ -111,13 +108,13 @@ import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.app.market.ui.component.AppArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.app.market.ui.component.AppIcons
+import com.app.market.ui.theme.LocalAppDarkTheme
 
 @Composable
 fun AboutScreen(
@@ -145,42 +142,54 @@ fun AboutScreen(
     }
     val collapsed by remember { derivedStateOf { scrollProgress.value == 1f } }
 
-    val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null && collapsed
+    val blurEnabled = rememberBlurEnabled().value
+    val glassMode = com.app.market.ui.theme.isGlassMode()
+    val wallpaper = com.app.market.ui.component.LocalPageGlassBackdrop.current
+    val background = backgroundAwareContainerColor()
+    val page = if (!isRuntimeShaderSupported() || blurEnabled || wallpaper != null) {
+        top.yukonga.miuix.kmp.blur.rememberLayerBackdrop(backgroundColor = background)
+    } else null
+    val backdrop = if (wallpaper != null && page != null) {
+        com.app.market.ui.component.liquid.rememberCombinedBackdrop(wallpaper, page)
+    } else page
 
     Scaffold(
         modifier = Modifier.backgroundAwarePage(),
-        containerColor = backgroundAwareContainerColor(),
+        containerColor = background,
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
-                SmallTopAppBar(
-                    title = stringResource(Res.string.about_title),
-                    scrollBehavior = scrollBehavior,
-                    color = if (blurActive || !collapsed) Color.Transparent else colorScheme.surface,
-                    titleColor = colorScheme.onSurface.copy(
-                        alpha = ((scrollProgress.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    ),
-                    navigationIcon = {
-                        val layoutDirection = LocalLayoutDirection.current
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = AppIcons.Back,
-                                contentDescription = stringResource(Res.string.back),
-                                tint = colorScheme.onSurface,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                                },
-                            )
-                        }
-                    },
-                )
-            }
+            com.app.market.ui.component.MarketGlassTopAppBar(
+                title = stringResource(Res.string.about_title),
+                scrollBehavior = scrollBehavior,
+                isContentScrolled = collapsed,
+                backdrop = backdrop,
+                wallpaperBackdrop = wallpaper,
+                blurEnabled = blurEnabled,
+                glassMode = glassMode,
+                surfaceColor = colorScheme.surface,
+                expandable = false,
+                wrapWallpaperControls = true,
+                titleAlpha = { ((scrollProgress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                backgroundAlpha = { if (blurEnabled) scrollProgress.value else 0f },
+                navigationIcon = {
+                    val layoutDirection = LocalLayoutDirection.current
+                    com.app.market.ui.component.GlassTopAppBarIconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = AppIcons.Back,
+                            contentDescription = stringResource(Res.string.back),
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                            },
+                        )
+                    }
+                },
+            )
         },
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+        Box(modifier = if (page != null) Modifier.layerBackdrop(page) else Modifier) {
             AboutContent(
                 innerPadding = innerPadding,
                 scrollBehavior = scrollBehavior,
@@ -212,7 +221,7 @@ private fun AboutContent(
 
     val backdrop = rememberBlurBackdrop()
 
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalAppDarkTheme.current
     val blurEnabled by rememberBlurEnabled()
     val effectBackground = remember { isRuntimeShaderSupported() }
 
@@ -254,6 +263,7 @@ private fun AboutContent(
 
     OsBackground(
         modifier = Modifier.fillMaxSize(),
+        dynamicBackground = true,
         // 彩色流光背景常驻：不随滚动淡出（滚动到任何位置都保持）
         alpha = 1f,
     ) {

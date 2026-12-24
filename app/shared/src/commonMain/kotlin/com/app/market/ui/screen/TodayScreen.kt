@@ -65,6 +65,7 @@ import com.app.market.resources.num_updates_pending
 import com.app.market.resources.view
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
+import com.app.market.ui.component.AppPullToRefresh
 import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.mainTabPadding
@@ -83,8 +84,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -143,11 +142,9 @@ fun TodayTab(
             com.app.market.domain.model.market.AppSource.entries.filter { it.capabilities.supportsTodayFeed }
         )
         val todaySourceIndex = todaySourceOptions.indexOf(state.source).coerceAtLeast(0)
-        val refreshState = rememberPullToRefreshState()
-        PullToRefresh(
+        AppPullToRefresh(
             isRefreshing = state.feedRefreshingByPull,
             onRefresh = viewModel::refreshFeed,
-            pullToRefreshState = refreshState,
             contentPadding = innerPadding,
             topAppBarScrollBehavior = scrollBehavior,
             refreshTexts = listOf("", "", "", ""),

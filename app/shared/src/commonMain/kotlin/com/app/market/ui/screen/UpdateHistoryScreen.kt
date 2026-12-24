@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -78,7 +77,7 @@ import kotlinx.datetime.number
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.app.market.ui.component.GlassTopAppBarIconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -108,8 +107,7 @@ fun UpdateHistoryScreen(
         onBack = onBack,
         actions = {
             if (entries.isNotEmpty()) {
-                IconButton(
-                    modifier = Modifier.size(48.dp),
+                GlassTopAppBarIconButton(
                     onClick = { showClearDialog = true },
                 ) {
                     Icon(

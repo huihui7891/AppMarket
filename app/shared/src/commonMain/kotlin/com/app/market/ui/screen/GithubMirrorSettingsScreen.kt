@@ -21,15 +21,13 @@ import com.app.market.resources.proxy_github_mirror
 import com.app.market.resources.proxy_github_mirror_enable
 import com.app.market.resources.proxy_github_mirror_enable_summary
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
+import com.app.market.ui.component.AppTextField
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
-import com.app.market.ui.component.backgroundAwareTextFieldColors
-import com.app.market.ui.component.textFieldCapsuleMaterial
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import com.app.market.ui.component.BackgroundAwareCard as Card
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -63,8 +61,8 @@ fun GithubMirrorSettingsScreen(onBack: () -> Unit) {
                         checked = enabled,
                         onCheckedChange = { scope.launch { repository.setGithubMirrorEnabled(it) } },
                     )
-                    TextField(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).textFieldCapsuleMaterial(),
+                    AppTextField(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         value = mirrorInput,
                         label = stringResource(Res.string.proxy_github_mirror),
                         singleLine = true,
@@ -72,7 +70,6 @@ fun GithubMirrorSettingsScreen(onBack: () -> Unit) {
                             mirrorInput = it
                             scope.launch { repository.setGithubMirror(it) }
                         },
-                        colors = backgroundAwareTextFieldColors(),
                     )
                 }
             }

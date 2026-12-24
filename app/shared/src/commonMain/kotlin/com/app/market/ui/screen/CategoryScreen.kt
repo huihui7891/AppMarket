@@ -91,14 +91,8 @@ import com.app.market.resources.ranking_new
 import com.app.market.resources.ranking_sell
 import com.app.market.resources.retry
 import com.app.market.resources.update
-import com.app.market.ui.component.LocalPageGlassBackdrop
-import com.app.market.ui.component.imageBackgroundCapsuleVisuals
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
-import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import com.app.market.ui.component.AppPullToRefresh
+import com.app.market.ui.component.AppSelectionCapsuleTabs
 import com.app.market.ui.component.AppRow
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
@@ -113,9 +107,7 @@ import com.app.market.viewmodel.of
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -194,7 +186,6 @@ fun CategoryTab(
         rawItems
     }
     val listState = androidx.compose.runtime.key(pageSource, category) { rememberLazyListState() }
-    val pullToRefreshState = rememberPullToRefreshState()
     val dynamicOptions = pageSource == AppSource.OPPO || (pageSource == AppSource.GOOGLE && !auroraCharts)
     val waitingForOptions = dynamicOptions && options[category] == null
     val optionList = options[category].orEmpty()
@@ -385,10 +376,9 @@ fun CategoryTab(
         val loadingSection = state.items.isEmpty() && lastItems.isEmpty() && (state.loading || !sectionReady)
         val showLoading = (loadingSection && state.errorMessage.isEmpty()) || (waitingForOptions && state.errorMessage.isEmpty())
         val rankingContent: @Composable () -> Unit = {
-            PullToRefresh(
+            AppPullToRefresh(
                 isRefreshing = state.refreshingByPull,
                 onRefresh = { viewModel.refreshFromPull(category) },
-                pullToRefreshState = pullToRefreshState,
                 contentPadding = innerPadding,
                 topAppBarScrollBehavior = scrollBehavior,
                 refreshTexts = listOf(
@@ -555,31 +545,11 @@ private fun <T> SelectionChips(
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val pageBackdrop = LocalPageGlassBackdrop.current
-    val visuals = if (pageBackdrop != null) imageBackgroundCapsuleVisuals() else null
-    Box(Modifier.fillMaxWidth()) {
-        // 无壁纸时只记录底色，避免把标签文字与高光采回玻璃层。
-        val surfaceBackdrop = if (pageBackdrop == null && isRuntimeShaderSupported()) {
-            rememberLayerBackdrop(backgroundColor = colors.surface)
-        } else null
-        if (surfaceBackdrop != null) {
-            Spacer(Modifier.matchParentSize().layerBackdrop(surfaceBackdrop))
-        }
-        GlassScrollableTabRow(
-            tabs = items.map { label(it) },
-            selectedIndex = items.indexOf(selected).coerceAtLeast(0),
-            onSelect = { onSelect(items[it]) },
-            backdrop = pageBackdrop ?: surfaceBackdrop,
-            modifier = Modifier.fillMaxWidth(),
-            style = visuals?.style ?: GlassDefaults.style(colors.background.luminance() < 0.5f),
-            // OS4 由 Bionic 样式提供模糊，保留其空 material。
-            material = if (visuals == null) GlassTabRowDefaults.material() else visuals.material,
-            colors = GlassTabRowDefaults.primaryColors(selectedContainerColor = colors.primary),
-            tabGap = 8.dp,
-            minTabWidth = GlassTabRowDefaults.Height,
-        )
-    }
+    AppSelectionCapsuleTabs(
+        tabs = items.map { label(it) },
+        selectedIndex = items.indexOf(selected).coerceAtLeast(0),
+        onSelect = { onSelect(items[it]) },
+    )
 }
 
 private val GameRanking.labelRes: StringResource

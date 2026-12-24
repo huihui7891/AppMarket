@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import com.app.market.ui.component.LocalMainTabActions
+import com.app.market.ui.component.LocalMainTabActionCapsuleSuppressed
 import androidx.compose.foundation.layout.size
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
@@ -84,6 +85,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.domain.model.theme.BottomBarTab
 import com.app.market.domain.repository.ThemePreferencesRepository
@@ -121,6 +123,8 @@ import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -203,7 +207,7 @@ fun MainPage(
     val preferencesInitialized by themePreferences.initialized.collectAsStateWithLifecycle()
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val liquidBottomBarStyle = if (LocalAppBackgroundImage.current != null) "classic" else LocalLiquidBottomBarStyle.current
-    // 底栏外观：OS4 与「经典」各存一份（设置 → 主题 → 底栏自定义）
+    // 底栏外观：OS4 与 iOS 各存一份（设置 → 主题 → 底栏自定义）
     val bottomBarScaleOs4 by themePreferences.bottomBarScaleOs4.collectAsStateWithLifecycle()
     val bottomBarHeightOs4 by themePreferences.bottomBarHeightOs4.collectAsStateWithLifecycle()
     val bottomBarMarginOs4 by themePreferences.bottomBarMarginOs4.collectAsStateWithLifecycle()
@@ -248,6 +252,11 @@ fun MainPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val updatesState by updatesViewModel.uiState.collectAsStateWithLifecycle()
+    val hasDownloadSpeed by remember(downloadViewModel) {
+        downloadViewModel.downloadStates
+            .map { states -> states.values.any { it.phase == DownloadPhase.DOWNLOADING && it.speedBps > 0L } }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val multiSelectMode by updatesViewModel.multiSelect.collectAsStateWithLifecycle()
     val multiSelected by updatesViewModel.multiSelected.collectAsStateWithLifecycle()
     val appManagementSupported = uiPlatform.packageInstallationSupported
@@ -388,7 +397,11 @@ fun MainPage(
                 }
             }
             val showAction = tab != MainTab.Downloads && (selectUpdates || topRight == "search" || topRight == "download")
-            CompositionLocalProvider(LocalMainTabActions provides if (showAction) actions else null) {
+            val suppressActionCapsule = showAction && !selectUpdates && topRight == "download" && hasDownloadSpeed
+            CompositionLocalProvider(
+                LocalMainTabActions provides if (showAction) actions else null,
+                LocalMainTabActionCapsuleSuppressed provides suppressActionCapsule,
+            ) {
                 when (tab) {
                     MainTab.Today -> TodayTab(
                         viewModel = todayViewModel,
@@ -587,7 +600,7 @@ fun MainPage(
                     } else if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
                         classicBar()
                     } else if (liquidBottomBarStyle == "classic") {
-                        // 经典 = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
+                        // iOS = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
                         // 每项宽度由「图标间距」滑条决定
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                         // 每项宽度 = 「图标间距」滑条值；整条超出屏宽时钳到屏宽
@@ -690,7 +703,7 @@ fun MainPage(
                             onSelect = { index -> onTabClick(index, tabs[index]) },
                             backdrop = if (liquidBottomBarStyle == "os4") glassBackdrop else null,
                             style = when (liquidBottomBarStyle) {
-                                // OS4 = 液态（仿生）材质；关闭 = 默认材质（经典走老版底栏分支）
+                                // OS4 = 仿生材质；关闭 = 默认材质（iOS 样式走自绘底栏分支）
                                 "os4" -> GlassStyles.BionicMediumRegular
                                 else -> GlassDefaults.Style
                             },

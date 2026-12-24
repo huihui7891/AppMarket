@@ -42,7 +42,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Display-only masking: never replace the editable or saved token with the mask. */
@@ -115,13 +114,12 @@ fun GitHubLoginDialog(
         onDismissRequest = { if (!busy) onDismissRequest() },
         ) {
             Column {
-                TextField(
+                AppTextField(
                     value = text,
                     onValueChange = { text = it.trim(); error = "" },
                     label = stringResource(Res.string.github_token_placeholder),
                     useLabelAsPlaceholder = true,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                        .textFieldCapsuleMaterial()
                         .onFocusChanged { focused = it.isFocused },
                     enabled = loaded && !busy,
                     singleLine = true,
@@ -129,7 +127,6 @@ fun GitHubLoginDialog(
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = if (focused) VisualTransformation.None else TokenMask,
-                    colors = backgroundAwareTextFieldColors(),
                 )
                 if (state.loggedIn) {
                     Text(

@@ -7,8 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.PopupTheme
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 当前内容是否在统一弹窗的玻璃作用域内：背景模式 true，无背景 false。 */
@@ -41,8 +43,12 @@ fun GlassAwareDialog(
     } else {
         // 背景模式：直接用外层 MiuixTheme，不套不透明 PopupTheme，让玻璃生效。
         val dialogBackdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-        // 背景弹窗统一用可读性材质，不受无背景时保存的底栏样式影响。
-        val dialogMaterial = glassDialogMaterial()
+        // iOS 底栏用 App 统一 dialog 材质（更实染色）；OS4 保留库 Bionic 默认材质。
+        val dialogMaterial = if (LocalLiquidBottomBarStyle.current == "os4") {
+            GlassDialogDefaults.material()
+        } else {
+            glassDialogMaterial()
+        }
         val scopedContent: @Composable () -> Unit = {
             CompositionLocalProvider(
                 LocalDialogGlassScope provides true,

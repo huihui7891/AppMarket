@@ -28,7 +28,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 背景模式（有液态胶囊）：弹窗与胶囊同源材质。
- * OS4 底栏用 BionicMediumRegular，经典底栏用主题玻璃样式；模糊与表面色对齐胶囊参数。
+ * OS4 底栏用 BionicMediumRegular，iOS 底栏用主题玻璃样式；模糊与表面色对齐胶囊参数。
  */
 @Composable
 internal fun liquidCapsulePopupVisuals(isDark: Boolean): GlassPopupVisuals {

@@ -21,6 +21,26 @@ internal object InstallNotifications {
     const val PROGRESS_CHANNEL_ID = "package_install"
     const val ALERT_CHANNEL_ID = "install_alerts"
 
+    private const val ICON_PREFS = "about_icon"
+    private const val ICON_SELECTION = "selection"
+    private const val CLASSIC_ICON = "classic"
+
+    internal fun launcherIconRes(context: Context): Int =
+        if (iconSelection(context) == CLASSIC_ICON) {
+            com.app.market.app.shared.R.drawable.about_icon_classic
+        } else {
+            R.drawable.ic_launcher
+        }
+
+    internal fun notificationIconRes(context: Context): Int =
+        if (iconSelection(context) == CLASSIC_ICON) R.drawable.ic_notification
+        else R.drawable.ic_launcher_monochrome
+
+    private fun iconSelection(context: Context): String =
+        context.getSharedPreferences(ICON_PREFS, Context.MODE_PRIVATE)
+            .getString(ICON_SELECTION, "new")
+            .orEmpty()
+
     // 成功/下载完成态 3 秒后自动隐藏（通知超时 + 岛 islandTimeout 双保险）
     const val AUTO_HIDE_SECONDS = 3
     private const val AUTO_HIDE_MS = AUTO_HIDE_SECONDS * 1000L
@@ -291,7 +311,7 @@ internal object InstallNotifications {
 
     private fun progressBuilder(context: Context): NotificationCompat.Builder =
         NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(notificationIconRes(context))
             .setContentIntent(openAppIntent(context))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -299,7 +319,7 @@ internal object InstallNotifications {
 
     private fun alertBuilder(context: Context): NotificationCompat.Builder =
         NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(notificationIconRes(context))
 
     private fun openAppIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(

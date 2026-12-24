@@ -531,7 +531,7 @@
     <string name="proxy_unreachable">Proxy is not running (port %1$s)</string>
     <string name="proxy_unreachable_hint">Open Settings → Proxy and start the built-in core again, or change the port.</string>
     <string name="liquid_style_off">Off</string>
-    <string name="liquid_style_classic">Classic</string>
+    <string name="liquid_style_classic">iOS</string>
     <string name="liquid_style_os4">OS4</string>
     <string name="installer_mode_system">System privilege silent install</string>
     <string name="installer_mode_system_summary">Install silently when this app holds INSTALL_PACKAGES (system app or granted via ADB)</string>

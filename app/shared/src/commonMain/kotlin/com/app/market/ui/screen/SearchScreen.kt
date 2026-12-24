@@ -93,13 +93,14 @@ import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
 import com.app.market.ui.component.AdaptiveTopAppBar
 import com.app.market.ui.component.AppRow
+import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.theme.LocalAppBackgroundImage
-import com.app.market.ui.component.blur.BlurredBar
-import com.app.market.ui.component.blur.rememberBlurBackdrop
+import com.app.market.ui.component.blur.rememberBlurEnabled
+import com.app.market.ui.component.liquid.rememberCombinedBackdrop
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.installActionText
 import com.app.market.ui.util.appSourceLabel
@@ -115,6 +116,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -289,24 +292,31 @@ fun SearchTab(
     }
 
     // 独立搜索页保留原有顶栏与输入框。
-    val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else backgroundAwareContainerColor()
+    val blurEnabled = rememberBlurEnabled().value
+    val glassMode = isGlassMode()
+    val wallpaper = LocalPageGlassBackdrop.current
+    val background = backgroundAwareContainerColor()
+    val page = if (!isRuntimeShaderSupported() || blurEnabled || wallpaper != null) {
+        rememberLayerBackdrop(backgroundColor = background)
+    } else null
+    val backdrop = if (wallpaper != null && page != null) rememberCombinedBackdrop(wallpaper, page) else page
     Scaffold(
         modifier = Modifier.backgroundAwarePage(),
-        containerColor = backgroundAwareContainerColor(),
+        containerColor = background,
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
-                AdaptiveTopAppBar(
-                    title = stringResource(Res.string.nav_search),
-                    color = barColor,
-                    scrollBehavior = scrollBehavior,
-                    bottomContent = searchField,
-                )
-            }
+            AdaptiveTopAppBar(
+                title = stringResource(Res.string.nav_search),
+                color = MiuixTheme.colorScheme.surface,
+                scrollBehavior = scrollBehavior,
+                backdrop = backdrop,
+                wallpaperBackdrop = wallpaper,
+                blurEnabled = blurEnabled,
+                glassMode = glassMode,
+                bottomContent = searchField,
+            )
         },
     ) { innerPadding ->
-        val backdropModifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier
+        val backdropModifier = if (page != null) Modifier.layerBackdrop(page) else Modifier
         val contentPadding = PaddingValues(
             start = 12.dp,
             end = 12.dp,

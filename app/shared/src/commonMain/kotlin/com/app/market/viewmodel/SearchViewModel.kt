@@ -610,12 +610,15 @@ class SearchViewModel(
         fetched.values.firstNotNullOfOrNull { it.exceptionOrNull() }
 
     /**
-     * 同包名只保留一个：优先取「搜索来源优先级」更高的来源，同优先级再比版本号；
-     * 位置由先入者定，避免翻页补进来的条目把列表重排。
+     * With multi-source display disabled, collapse same-package results and cross-source aliases
+     * with the same normalized title; when both publishers are known, a longer corporate-name form is tolerated.
      */
     private fun mergeApps(existing: List<MarketAppInfo>, incoming: List<MarketAppInfo>): List<MarketAppInfo> {
+        val showMultipleSources = updatePrefs.searchShowMultipleSources.value
+        val preferHigherVersion = updatePrefs.searchPreferHigherVersion.value
+
         fun better(candidate: MarketAppInfo, current: MarketAppInfo): Boolean {
-            if (updatePrefs.searchPreferHigherVersion.value && candidate.versionCode > 0 && current.versionCode > 0 && candidate.versionCode != current.versionCode) {
+            if (preferHigherVersion && candidate.versionCode > 0 && current.versionCode > 0 && candidate.versionCode != current.versionCode) {
                 return candidate.versionCode > current.versionCode
             }
             val byRank = searchSourceRank(candidate.source).compareTo(searchSourceRank(current.source))
@@ -623,7 +626,20 @@ class SearchViewModel(
             return candidate.versionCode > current.versionCode
         }
         fun key(app: MarketAppInfo): Pair<String, AppSource?> =
-            app.packageName to if (updatePrefs.searchShowMultipleSources.value) app.source else null
+            app.packageName to if (showMultipleSources) app.source else null
+        fun identityText(value: String): String = value.trim().lowercase().filter { it.isLetterOrDigit() }
+        fun sameCrossSourceApp(left: MarketAppInfo, right: MarketAppInfo): Boolean {
+            if (left.source == right.source) return false
+            val leftName = identityText(left.displayName)
+            if (leftName.isEmpty() || leftName != identityText(right.displayName)) return false
+            val leftPublisher = identityText(left.publisherName)
+            val rightPublisher = identityText(right.publisherName)
+            return leftPublisher.isEmpty() || rightPublisher.isEmpty() ||
+                leftPublisher == rightPublisher ||
+                (minOf(leftPublisher.length, rightPublisher.length) >= 4 &&
+                    (leftPublisher.contains(rightPublisher) || rightPublisher.contains(leftPublisher)))
+        }
+
         val byPackage = LinkedHashMap<Pair<String, AppSource?>, MarketAppInfo>(existing.size + incoming.size)
         existing.forEach { byPackage[key(it)] = it }
         incoming.forEach { app ->
@@ -632,12 +648,25 @@ class SearchViewModel(
             if (current == null || better(app, current)) byPackage[appKey] = app
         }
         val merged = byPackage.values.toList()
-        if (!updatePrefs.searchShowMultipleSources.value || !updatePrefs.searchPreferHigherVersion.value) return merged
-        val orderedByPackage = merged.groupBy { it.packageName }.mapValues { (_, apps) ->
-            apps.sortedWith(compareByDescending<MarketAppInfo> { it.versionCode.coerceAtLeast(0L) }
-                .thenBy { searchSourceRank(it.source) }).iterator()
+        if (showMultipleSources) {
+            if (!preferHigherVersion) return merged
+            val orderedByPackage = merged.groupBy { it.packageName }.mapValues { (_, apps) ->
+                apps.sortedWith(compareByDescending<MarketAppInfo> { it.versionCode.coerceAtLeast(0L) }
+                    .thenBy { searchSourceRank(it.source) }).iterator()
+            }
+            return merged.map { orderedByPackage.getValue(it.packageName).next() }
         }
-        return merged.map { orderedByPackage.getValue(it.packageName).next() }
+
+        val collapsed = ArrayList<MarketAppInfo>(merged.size)
+        merged.forEach { candidate ->
+            val duplicateIndex = collapsed.indexOfFirst { current -> sameCrossSourceApp(current, candidate) }
+            if (duplicateIndex < 0) {
+                collapsed += candidate
+            } else if (better(candidate, collapsed[duplicateIndex])) {
+                collapsed[duplicateIndex] = candidate
+            }
+        }
+        return collapsed
     }
 
     /** 来源在「搜索来源优先级」里的名次：越小越靠前；不在自定义优先级里的排在后面。 */
