@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,11 +18,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.theme.isGlassMode
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -31,7 +35,7 @@ import com.app.market.ui.component.AppIcons
 /**
  * 顶栏右上角的下载入口：
  * - 无下载：普通下载图标
- * - 有下载时显示应用图标与进度环，填满圆形玻璃。
+ * - 有下载时显示应用图标与进度环，并在有速度时显示总下载速度。
  */
 @Composable
 fun DownloadStatusButton(
@@ -48,9 +52,12 @@ fun DownloadStatusButton(
             .sortedBy { RunningPhases.indexOf(it.phase) }
             .firstOrNull()
     }
+    val totalSpeed = remember(states) {
+        states.filter { it.phase == DownloadPhase.DOWNLOADING }.sumOf { it.speedBps }
+    }
     // 进度环统一用主题色，不再按应用图标取色
     val ringColor = MiuixTheme.colorScheme.primary
-    // 固定按钮外框，只让下载中的应用图标与进度环填满圆形玻璃。
+    // 外框保持顶栏按钮尺寸；速度作为独立一行显示在 28dp 图标下方。
     val buttonSize = GlassTopAppBarDefaults.ButtonSize
 
     TopRightActionShell(onClick = onClick, modifier = modifier.size(buttonSize)) {
@@ -63,18 +70,16 @@ fun DownloadStatusButton(
             )
         } else {
             val progress = animatedDownloadProgress(active)
-            Box(modifier = Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                 val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
                     else iconOverrides[active.packageName] ?: active.icon
                 AppIcon(
                     url = icon,
                     contentDescription = active.displayName,
-                    size = buttonSize,
-                    modifier = Modifier.size(buttonSize),
-                    // 套在圆形进度环里，缩略图按正圆裁剪
+                    size = 20.dp,
+                    modifier = Modifier.size(20.dp),
                     circular = true,
                 )
-                // 进度环叠在图标之上，贴着玻璃边缘，图标占满玻璃时仍能看到进度。
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokePx = 2.5.dp.toPx()
                     val inset = strokePx / 2f
@@ -91,6 +96,18 @@ fun DownloadStatusButton(
                         )
                     }
                 }
+            }
+            if (totalSpeed > 0L) {
+                Text(
+                    text = formatSpeed(totalSpeed),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

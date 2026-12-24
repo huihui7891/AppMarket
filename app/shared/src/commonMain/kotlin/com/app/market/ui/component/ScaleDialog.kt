@@ -15,7 +15,7 @@ import com.app.market.resources.theme_page_scale
 import com.app.market.resources.theme_page_scale_range
 import org.jetbrains.compose.resources.stringResource
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import com.app.market.ui.component.AppTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -39,8 +39,8 @@ fun ScaleDialog(
         onDismissRequest = onDismissRequest,
     ) {
         var text by remember(show) { mutableStateOf((scaleProvider() * valueFactor).toInt().toString()) }
-        TextField(
-            modifier = Modifier.padding(bottom = 16.dp).textFieldCapsuleMaterial(),
+        AppTextField(
+            modifier = Modifier.padding(bottom = 16.dp),
             value = text,
             maxLines = 1,
             trailingIcon = {

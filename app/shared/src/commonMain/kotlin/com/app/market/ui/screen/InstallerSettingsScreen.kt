@@ -1,6 +1,5 @@
 package com.app.market.ui.screen
 
-import com.app.market.ui.component.backgroundAwareTextFieldColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -71,20 +70,14 @@ import com.app.market.resources.installer_delete_package_after_install_summary_p
 import com.app.market.resources.installer_section
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.AppTextField
+import com.app.market.ui.component.AppRadioButtonPreference
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.viewmodel.InstallerSettingsViewModel
 import org.jetbrains.compose.resources.stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import com.app.market.ui.theme.LocalAppBackgroundImage
-import com.app.market.ui.component.textFieldCapsuleMaterial
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -104,8 +97,6 @@ fun InstallerSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val privileges by viewModel.privileges.collectAsStateWithLifecycle()
-    val backgroundMode = LocalAppBackgroundImage.current != null
-    val fieldColors = backgroundAwareTextFieldColors()
 
     MarketScaffold(
         title = stringResource(Res.string.installer_section),
@@ -200,7 +191,7 @@ fun InstallerSettingsScreen(
                             commandDraft.value = viewModel.privilegeCommand()
                         }
                         run {
-                            TextField(
+                            AppTextField(
                                 value = commandDraft.value,
                                 onValueChange = { value ->
                                     commandDraft.value = value
@@ -208,8 +199,7 @@ fun InstallerSettingsScreen(
                                 },
                                 label = "自定义提权命令（默认 su）",
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).textFieldCapsuleMaterial(),
-                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -241,16 +231,14 @@ fun InstallerSettingsScreen(
                             enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                             exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
                         ) {
-                            TextField(
+                            AppTextField(
                                 value = state.customInstallerSource,
                                 onValueChange = viewModel::setCustomInstallerSource,
                                 label = stringResource(Res.string.installer_custom_source_package),
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .textFieldCapsuleMaterial(),
-                                colors = fieldColors,
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -308,15 +296,14 @@ fun InstallerSettingsScreen(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextField(
+                            AppTextField(
                                 value = state.packageSaveDirectory,
                                 onValueChange = {},
                                 label = stringResource(Res.string.installer_package_save_dir),
                                 readOnly = true,
                                 singleLine = false,
                                 maxLines = 2,
-                                modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
-                                colors = fieldColors,
+                                modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = "📂",
@@ -366,11 +353,10 @@ fun InstallerSettingsScreen(
                         items = state.installerCandidates,
                         key = { it.packageName },
                     ) { candidate ->
-                        RadioButtonPreference(
+                        AppRadioButtonPreference(
                             title = candidate.label,
                             summary = candidate.packageName,
                             selected = candidate.packageName == state.thirdPartyInstallerPackage,
-                            radioButtonLocation = RadioButtonLocation.End,
                             insideMargin = PaddingValues(24.dp, 16.dp),
                             onClick = { viewModel.selectThirdPartyInstaller(candidate) },
                         )
@@ -393,11 +379,10 @@ private fun InstallerModeRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    RadioButtonPreference(
+    AppRadioButtonPreference(
         title = label,
         summary = summary,
         selected = selected,
         onClick = onClick,
-        radioButtonLocation = RadioButtonLocation.End,
     )
 }

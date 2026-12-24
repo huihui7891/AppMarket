@@ -1063,7 +1063,8 @@ internal class XiaomiApi(
             versionName = downloadable.str("versionName").takeIf { it.isNotBlank() } ?: o.str("versionName"),
             versionCode = downloadable?.long("versionCode")?.takeIf { it > 0L } ?: o.long("versionCode"),
             icon = imageUrl(downloadable.str("icon").takeIf { it.isNotBlank() } ?: o.str("icon"), "l256q90"),
-            apkSize = downloadable?.long("apkSize")?.takeIf { it > 0L }?.times(1024L)
+            // fitnessApks 的 apkSize 已经是字节，不能再按顶层 apkSize 的 KB 单位乘 1024。
+            apkSize = downloadable?.long("apkSize")?.takeIf { it > 0L }
                 ?: o.apkSizeBytes(),
             ratingScore = o.double("commentScore", o.double("ratingScore")),
             changeLog = o.str("changeLog"),

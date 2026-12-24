@@ -132,7 +132,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import com.app.market.ui.component.AppArrowPreference as ArrowPreference
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import com.app.market.ui.component.AppPreferenceRow

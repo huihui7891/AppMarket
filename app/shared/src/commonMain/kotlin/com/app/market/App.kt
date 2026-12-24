@@ -72,6 +72,7 @@ import com.app.market.ui.navigation.AppNavigation
 import com.app.market.ui.theme.LocalEnableBlur
 import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
@@ -142,16 +143,26 @@ fun App(
     // 取色（Monet）下 miuix 会用「系统主题风格」覆盖我们的调色板风格，导致这里的风格选择无效；
     // 把系统壁纸种子色显式喂给控制器，miuix 才会改用下面选的 paletteStyle / colorSpec。
     val systemSeed = rememberSystemMonetSeed()
-    val controller = remember(themeColorMode, themeColorSource, themeSeedColor, themePaletteStyle, themeColorSpec, systemSeed) {
-        val darkMode = when (themeColorMode) {
-            ThemeColorMode.SYSTEM -> ColorSchemeMode.System
-            ThemeColorMode.LIGHT -> ColorSchemeMode.Light
-            ThemeColorMode.DARK -> ColorSchemeMode.Dark
+    val backgroundImage = rememberAppBackgroundImage()
+    val backgroundMode = backgroundImage != null
+    val controller = remember(themeColorMode, themeColorSource, themeSeedColor, themePaletteStyle, themeColorSpec, systemSeed, backgroundMode) {
+        val darkMode = if (backgroundMode) {
+            ColorSchemeMode.Light
+        } else {
+            when (themeColorMode) {
+                ThemeColorMode.SYSTEM -> ColorSchemeMode.System
+                ThemeColorMode.LIGHT -> ColorSchemeMode.Light
+                ThemeColorMode.DARK -> ColorSchemeMode.Dark
+            }
         }
-        val monetMode = when (themeColorMode) {
-            ThemeColorMode.SYSTEM -> ColorSchemeMode.MonetSystem
-            ThemeColorMode.LIGHT -> ColorSchemeMode.MonetLight
-            ThemeColorMode.DARK -> ColorSchemeMode.MonetDark
+        val monetMode = if (backgroundMode) {
+            ColorSchemeMode.MonetLight
+        } else {
+            when (themeColorMode) {
+                ThemeColorMode.SYSTEM -> ColorSchemeMode.MonetSystem
+                ThemeColorMode.LIGHT -> ColorSchemeMode.MonetLight
+                ThemeColorMode.DARK -> ColorSchemeMode.MonetDark
+            }
         }
         val paletteStyle = when (themePaletteStyle) {
             ThemePaletteStyle.TONAL_SPOT -> MiuixPaletteStyle.TonalSpot
@@ -194,7 +205,7 @@ fun App(
     }
     ApplyPredictiveBackPreference(enablePredictiveBack)
     val systemDark = isSystemInDarkTheme()
-    val themeIsDark = when (controller.colorSchemeMode) {
+    val themeIsDark = if (backgroundMode) false else when (controller.colorSchemeMode) {
         ColorSchemeMode.Dark, ColorSchemeMode.MonetDark -> true
         ColorSchemeMode.Light, ColorSchemeMode.MonetLight -> false
         ColorSchemeMode.System, ColorSchemeMode.MonetSystem -> systemDark
@@ -225,7 +236,6 @@ fun App(
     } else {
         baseColors
     }
-    val backgroundImage = rememberAppBackgroundImage()
     val themeColors = if (amoledDark && themeIsDark && backgroundImage == null) {
         brandColors.copy(
             background = Color.Black,
@@ -249,6 +259,7 @@ fun App(
             LocalEnableBlur provides enableBlur,
             LocalOpaqueSurface provides themeColors.surface,
             LocalAppBackgroundImage provides backgroundImage,
+            LocalAppDarkTheme provides themeIsDark,
             LocalEnableFloatingBottomBar provides (backgroundImage != null || enableFloatingBottomBar),
             LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,

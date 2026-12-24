@@ -12,7 +12,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -34,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import com.app.market.ui.component.backgroundCapsuleMaterial
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.theme.LocalAppBackgroundImage
+import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.ui.theme.glassAccentFill
 import kotlin.math.sin
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -141,6 +141,7 @@ import com.app.market.resources.updates_title
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.component.AppPullToRefresh
 import com.app.market.ui.component.OceanProgressFill
 import com.app.market.ui.component.SourceTag
 import com.app.market.ui.component.rememberDownloadSourceBadge
@@ -173,8 +174,6 @@ import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -252,13 +251,11 @@ fun UpdatesTab(
                     )
 
                     UpdatesContent.Cards -> {
-                        val pullToRefreshState = rememberPullToRefreshState()
-                        PullToRefresh(
+                        AppPullToRefresh(
                             // 检测中的进度只看卡片顶部那条进度（「检查更新中 x/y」），
                             // 不再让下拉刷新头部弹那个转圈动画；下拉手势仍然可用（松手就收回去）
                             isRefreshing = false,
                             onRefresh = { viewModel.refresh() },
-                            pullToRefreshState = pullToRefreshState,
                             contentPadding = innerPadding,
                             topAppBarScrollBehavior = scrollBehavior,
                             // 下拉只作为「重新检查」的触发手势：不显示任何刷新文案，
@@ -589,7 +586,7 @@ private fun UpdateItemRow(
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
     // 测试版标签的黄色：浅色主题用深黄保对比度，深色主题用亮黄
-    val testVersionTagColor = if (isSystemInDarkTheme()) Color(0xFFFDD663) else Color(0xFFB06000)
+    val testVersionTagColor = if (LocalAppDarkTheme.current) Color(0xFFFDD663) else Color(0xFFB06000)
     val changeLog = app.changeLog.toPlainStoreText().ifBlank { stringResource(Res.string.no_change_log) }
     // 折叠态把换行等空白压平成单行连续文字，避免首行只是「新增」之类的小标题
     val collapsedChangeLog = remember(changeLog) {
@@ -963,6 +960,8 @@ private fun SummaryProgressCard(
 ) {
     if (useSwitchGlass) {
         val shape = RoundedCornerShape(CardDefaults.CornerRadius)
+        // Reviewed exception: this branch needs its own capsule material/color layer for the
+        // in-progress switch; BackgroundAwareCard would apply the regular card material instead.
         top.yukonga.miuix.kmp.basic.Card(
             modifier = modifier.clip(shape).backgroundCapsuleMaterial(LocalPageGlassBackdrop.current, CardDefaults.CornerRadius),
             colors = CardDefaults.defaultColors().copy(color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
@@ -1019,11 +1018,9 @@ private fun RefreshableHint(
     scrollBehavior: ScrollBehavior,
     onRefresh: () -> Unit,
 ) {
-    val pullToRefreshState = rememberPullToRefreshState()
-    PullToRefresh(
+    AppPullToRefresh(
         isRefreshing = false,
         onRefresh = onRefresh,
-        pullToRefreshState = pullToRefreshState,
         contentPadding = padding,
         topAppBarScrollBehavior = scrollBehavior,
         refreshTexts = listOf("", "", "", ""),

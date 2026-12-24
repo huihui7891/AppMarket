@@ -1,6 +1,5 @@
 package com.app.market.ui.screen
 
-import com.app.market.ui.component.backgroundAwareTextFieldColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -40,11 +39,12 @@ import androidx.compose.ui.Alignment
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.app.market.ui.component.GlassTopAppBarIconButton
 import com.app.market.ui.component.GlassAwareDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.AppTextField
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Modifier
@@ -87,10 +87,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
-import com.app.market.ui.component.textFieldCapsuleMaterial
 import com.app.market.ui.theme.LocalAppBackgroundImage
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import com.app.market.ui.component.AppSwitch
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import com.app.market.ui.component.AppSpinnerPreference
@@ -208,15 +205,12 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
         title = stringResource(Res.string.proxy_title),
         onBack = onBack,
         actions = {
-            IconButton(
-                onClick = { showCoreDialog = true },
-                modifier = Modifier.size(40.dp),
-            ) {
+            GlassTopAppBarIconButton(onClick = { showCoreDialog = true }) {
                 Icon(
                     imageVector = AppIcons.Download,
                     contentDescription = "下载或更新内核",
                     tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         },
@@ -291,8 +285,8 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             else -> "未安装内核 · 点击右上角下载"
                         },
                     )
-                    TextField(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).textFieldCapsuleMaterial(),
+                    AppTextField(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         value = subscriptionInput,
                         label = stringResource(Res.string.proxy_subscription_url),
                         singleLine = true,
@@ -300,20 +294,18 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             subscriptionInput = it
                             scope.launch { repository.setSubscriptionUrl(subscriptionInput) }
                         },
-                        colors = backgroundAwareTextFieldColors(),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextField(
-                            modifier = Modifier.weight(1f).textFieldCapsuleMaterial(),
+                        AppTextField(
+                            modifier = Modifier.weight(1f),
                             value = portInput,
                             label = stringResource(Res.string.proxy_mixed_port),
                             singleLine = true,
                             readOnly = randomPort || running || busy,
                             onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
-                            colors = backgroundAwareTextFieldColors(),
                         )
                         Text("随机端口", modifier = Modifier.padding(start = 12.dp, end = 6.dp))
                         AppSwitch(

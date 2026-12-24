@@ -12,7 +12,7 @@ val LocalPageGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 /** Root-hosted overlays sample the page; inline materials must use [LocalPageGlassBackdrop]. */
 val LocalPopupGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** 背景卡片使用同源壁纸采样、轻模糊与边缘镜片；分组行不重复绘制折射。 */
+/** iOS 材质沿用底栏的 vibrancy、4dp 模糊与 24dp 折射；OS4 沿用 Bionic 预设。 */
 @Composable
 fun Modifier.backgroundCardMaterial(topRadius: Dp = 16.dp, bottomRadius: Dp = topRadius, segmented: Boolean = false): Modifier {
     if (LocalAppBackgroundImage.current == null) return this

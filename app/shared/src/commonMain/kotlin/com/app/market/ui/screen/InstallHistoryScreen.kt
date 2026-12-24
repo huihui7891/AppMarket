@@ -52,7 +52,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.app.market.ui.component.GlassTopAppBarIconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -83,7 +83,7 @@ fun InstallHistoryScreen(
         onBack = onBack,
         actions = {
             if (entries.isNotEmpty()) {
-                IconButton(onClick = { showClearDialog = true }) {
+                GlassTopAppBarIconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         imageVector = AppIcons.Delete,
                         contentDescription = "清空记录",

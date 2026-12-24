@@ -3,6 +3,7 @@ package com.app.market.ui.component
 import com.app.market.ui.theme.glassAccentFill
 import com.app.market.ui.theme.glassNeutralTrack
 import com.app.market.ui.theme.isGlassMode
+import com.app.market.ui.theme.LocalAppDarkTheme
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -15,7 +16,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -344,7 +344,7 @@ fun AppCompactButton(
 
 @Composable
 private fun tintedContainerColor(): Color =
-    MiuixTheme.colorScheme.primary.copy(alpha = if (isSystemInDarkTheme()) 0.2f else 0.08f)
+    MiuixTheme.colorScheme.primary.copy(alpha = if (LocalAppDarkTheme.current) 0.2f else 0.08f)
 
 @Composable
 private fun appTintedButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
@@ -621,7 +621,7 @@ private fun DownloadProgressButton(
 ) {
     val glassMode = isGlassMode()
     val base = if (glassMode) glassNeutralTrack()
-        else progressColor.copy(alpha = if (isSystemInDarkTheme()) 0.2f else 0.08f)
+        else progressColor.copy(alpha = if (LocalAppDarkTheme.current) 0.2f else 0.08f)
     val fillColor = if (glassMode) glassAccentFill() else progressColor
     val baseTextColor = contrastColor(base.compositeOver(MiuixTheme.colorScheme.surface), progressColor)
     val fillTextColor = contrastColor(if (glassMode) MiuixTheme.colorScheme.primary else progressColor)

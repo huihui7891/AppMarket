@@ -10,7 +10,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +39,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.border
-import com.app.market.ui.component.AppCompactButton
+import com.app.market.ui.component.AppSegmentedCapsuleTabs
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontFamily
@@ -74,18 +73,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import com.app.market.ui.component.AppGlassDropdownMenu
 import com.app.market.ui.component.AppIconDropdownMenu
 import com.app.market.ui.component.backgroundCapsuleMaterial
-import com.app.market.ui.component.imageBackgroundCapsuleVisuals
 import com.app.market.ui.component.CardSegmentContainer
-import com.app.market.ui.component.LocalPageGlassBackdrop
-import com.app.market.ui.component.ModuleReadmeText
-import com.app.market.ui.component.ReadmeBlock
-import com.app.market.ui.component.parseReadmeBlocks
-import com.app.market.ui.component.liquid.rememberCombinedBackdrop
-import com.app.market.ui.theme.isGlassMode
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.glassAccentFill
 import com.app.market.ui.theme.glassNeutralSolid
@@ -193,6 +182,9 @@ import com.app.market.resources.update
 import com.app.market.resources.video_play
 import com.app.market.resources.view_more
 import com.app.market.resources.view_offer
+import com.app.market.ui.component.ModuleReadmeText
+import com.app.market.ui.component.ReadmeBlock
+import com.app.market.ui.component.parseReadmeBlocks
 import com.app.market.ui.component.AppActionButton
 import com.app.market.ui.component.ProgressButtonWidth
 import com.app.market.ui.component.AppAsyncImage
@@ -204,6 +196,7 @@ import com.app.market.ui.component.AppVideoViewer
 import com.app.market.ui.component.backgroundAwareSectionTitleColor
 import com.app.market.ui.component.AppSearchField
 import com.app.market.ui.component.CollapsibleMarketScaffold
+import com.app.market.ui.component.GlassTopAppBarIconButton
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
@@ -240,7 +233,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -384,63 +376,25 @@ fun AppDetailScreen(
             }
         }
     }
-    // 未翻译 / 翻译中 / 已翻译 / 翻译失败：图标下一行小字（跟随当前页签的真实译文状态）
+    // 翻译状态通过无障碍描述提示，按钮本身只保留图标。
     val translationLabel = when {
         translation.loading -> "翻译中"
         hasTranslationForTab -> "已翻译"
         translation.error.isNotBlank() -> "翻译失败"
         else -> "翻译"
     }
-    // 顶栏只采样壁纸和滚动正文，避免把按钮自身录入采样层。
-    val glassToolbar = isGlassMode()
-    val wallpaper = LocalPageGlassBackdrop.current
-    val detailPage = if (wallpaper != null) rememberLayerBackdrop(backgroundColor = Color.Transparent) else null
-    val toolbarBackdrop = if (wallpaper != null && detailPage != null) {
-        rememberCombinedBackdrop(wallpaper, detailPage)
-    } else wallpaper
-    val buttonSize = GlassTopAppBarDefaults.ButtonSize
-    val toolbarButton: @Composable () -> Modifier = {
-        if (glassToolbar) {
-            Modifier.size(buttonSize).backgroundCapsuleMaterial(
-                backdrop = toolbarBackdrop,
-                cornerRadius = buttonSize / 2,
-                showShadow = false,
-            )
-        } else Modifier
-    }
     val translationButton: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier
-                .padding(start = 8.dp)
-                .then(
-                    if (glassToolbar) {
-                        Modifier.height(buttonSize).widthIn(min = buttonSize)
-                            .backgroundCapsuleMaterial(toolbarBackdrop, buttonSize / 2, showShadow = false)
-                            .clip(CircleShape)
-                    } else Modifier.clip(RoundedCornerShape(10.dp)),
-                )
-                .clickable { toggleTranslation() }
-                .padding(horizontal = if (glassToolbar) 8.dp else 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+        GlassTopAppBarIconButton(
+            onClick = toggleTranslation,
+            useWallpaperCapsule = true,
         ) {
-            val darkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = LocalAppDarkTheme.current
             val iconWhite = if (darkTheme) Color.White else MiuixTheme.colorScheme.onSurface
             Icon(
                 imageVector = remember(darkTheme, iconWhite) { translateIconVector(iconWhite) },
                 contentDescription = translationLabel,
                 tint = Color.Unspecified,
                 modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = translationLabel,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 9.sp, lineHeight = 10.sp),
-                color = if (hasTranslationForTab || translation.loading) {
-                    MiuixTheme.colorScheme.primary
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                maxLines = 1,
             )
         }
     }
@@ -522,8 +476,7 @@ fun AppDetailScreen(
             CollapsibleMarketScaffold(
                 title = collapsedTitle,
                 onBack = onBack,
-                navigationIconModifier = toolbarButton(),
-                alwaysShowActions = true,
+                alwaysShowActions = false,
                 actions = {
                     if (current != null) {
                         translationButton()
@@ -532,9 +485,9 @@ fun AppDetailScreen(
                         val target = current.app.openLink.ifBlank { current.homepageUrl }
                         if (target.isNotBlank()) {
                             val openFailedText = stringResource(Res.string.open_link_failed)
-                            if (glassToolbar) Spacer(Modifier.width(8.dp))
-                            IconButton(
-                                modifier = toolbarButton(),
+                            Spacer(Modifier.width(8.dp))
+                            GlassTopAppBarIconButton(
+                                useWallpaperCapsule = true,
                                 onClick = {
                                     runCatching { uriHandler.openUri(target) }
                                         .onFailure { uiPlatform.showToast(openFailedText) }
@@ -665,7 +618,7 @@ fun AppDetailScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(com.app.market.ui.component.backgroundAwareContainerColor())
-                        .then(if (detailPage != null) Modifier.layerBackdrop(detailPage) else backdropModifier),
+                        .then(backdropModifier),
                     label = "detail",
                 ) { target ->
                     when (target) {
@@ -905,32 +858,12 @@ private fun AppDetailContent(
                     } else {
                         listOf("自述文件", "版本", "信息")
                     }
-                    val pageBackdrop = LocalPageGlassBackdrop.current
-                    if (pageBackdrop != null) {
-                        val visuals = imageBackgroundCapsuleVisuals()
-                        GlassSegmentedTabRow(
-                            tabs = tabs,
-                            selectedIndex = lspTab,
-                            onSelect = onSelectLspTab,
-                            backdrop = pageBackdrop,
-                            style = visuals.style,
-                            material = visuals.material,
-                            trackColor = Color.Transparent,
-                            surfaceAlpha = 1f,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        val surface = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-                        Spacer(Modifier.matchParentSize().layerBackdrop(surface))
-                        GlassSegmentedTabRow(
-                            tabs = tabs,
-                            selectedIndex = lspTab,
-                            onSelect = onSelectLspTab,
-                            backdrop = surface,
-                            surfaceAlpha = 0f,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    AppSegmentedCapsuleTabs(
+                        tabs = tabs,
+                        selectedIndex = lspTab,
+                        onSelect = onSelectLspTab,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
             if (current.app.source == AppSource.GITHUB) {
@@ -2046,6 +1979,8 @@ private fun Modifier.saveImageOnLongPress(
     }
 } else {
     combinedClickable(
+        interactionSource = null,
+        indication = null,
         onClick = onClick,
         onLongClick = { onSave(url, fileName) },
     )

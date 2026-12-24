@@ -1,24 +1,10 @@
 package com.app.market.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -43,31 +29,30 @@ internal fun friendlyError(raw: String): String {
         httpStatus(429) || has("rate limit", "too many requests") -> "请求过于频繁，请稍后再试。"
         httpStatus(500, 502, 503, 504) -> "服务器暂时无法处理请求，请稍后再试。"
         has("no space left", "enospc", "insufficient storage") -> "存储空间不足，请清理空间后重试。"
+        has("no_matching_abis", "failed to extract native libraries") ->
+            "安装包的原生库与本机 CPU 架构不匹配，无法安装；请换一个提供本机架构安装包的来源再试。"
         has("signature", "signatures", "incompatible_update") -> "安装包可能与已安装应用不兼容，请检查签名和版本。"
         has("parseexception", "malformed", "unexpected json", "serializationexception") -> "收到的数据无法解析，请稍后重试或更换来源。"
-        else -> "操作未能完成，请稍后重试；可展开查看详细原因。"
+        else -> raw
     }
 }
 
 /** Same height animation and instant collapse as the updates page. Raw details are selectable. */
 @Composable
 internal fun ErrorDetails(raw: String, modifier: Modifier = Modifier, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
-    var expanded by remember(raw) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))) {
-        Text(text = friendlyError(raw), color = color, style = MiuixTheme.textStyles.body2)
-        Text(
-            text = if (expanded) "收起" else "查看详细错误",
-            modifier = Modifier.padding(top = 4.dp).clickable { expanded = !expanded },
-            color = MiuixTheme.colorScheme.primary,
-            style = MiuixTheme.textStyles.body2,
-        )
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
-            exit = ExitTransition.None,
-        ) {
+    val friendly = friendlyError(raw)
+    Column(modifier.fillMaxWidth()) {
+        if (friendly.isNotBlank()) {
+            Text(text = friendly, color = color, style = MiuixTheme.textStyles.body2)
+        }
+        if (raw.isNotBlank() && raw != friendly) {
             SelectionContainer {
-                Text(text = raw.ifBlank { "没有提供原始错误信息" }, modifier = Modifier.padding(top = 4.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState()), color = color, style = MiuixTheme.textStyles.footnote1)
+                Text(
+                    text = raw,
+                    modifier = Modifier.padding(top = 4.dp),
+                    color = color,
+                    style = MiuixTheme.textStyles.footnote1,
+                )
             }
         }
     }

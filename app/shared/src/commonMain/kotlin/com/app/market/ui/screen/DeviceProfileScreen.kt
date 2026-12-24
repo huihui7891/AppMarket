@@ -59,7 +59,7 @@ import com.app.market.resources.save
 import com.app.market.resources.saved
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppCapsuleTabs
-import com.app.market.ui.component.textFieldCapsuleMaterial
+import com.app.market.ui.component.AppTextField
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.LoadingBox
@@ -75,8 +75,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import com.app.market.ui.component.backgroundAwareTextFieldColors
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -89,24 +87,6 @@ import com.app.market.ui.theme.glassNeutralSolid
 import com.app.market.ui.theme.isGlassMode
 import com.app.market.ui.component.GlassAwareDialog
 import top.yukonga.miuix.kmp.basic.TextButtonColors
-
-@Composable
-private fun TextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    singleLine: Boolean = false,
-) {
-    MiuixTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = label,
-        modifier = modifier.textFieldCapsuleMaterial(),
-        colors = backgroundAwareTextFieldColors(),
-        singleLine = singleLine,
-    )
-}
 
 @Composable
 private fun DeviceGlassTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, colors: TextButtonColors = ButtonDefaults.textButtonColors()) {
@@ -413,7 +393,7 @@ private fun GoogleIdentityPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TextField(
+                    AppTextField(
                         value = draft,
                         onValueChange = {
                             draft = it
@@ -445,7 +425,7 @@ private fun GoogleIdentityPage(
             }
         }
         items(GOOGLE_DEVICE_FIELD_KEYS, key = { it }) { name ->
-            TextField(
+            AppTextField(
                 // 显示当前生效值：没有覆盖时回落到默认画像/本机值
                 value = overrides[name] ?: snapshot[name].orEmpty(),
                 onValueChange = { viewModel.setGoogleDeviceOverride(name, it) },
@@ -566,7 +546,7 @@ private fun DeviceProfileSourcePage(
                 }
             }
             items(oppoRequestValues, key = { "oppo-header-${it.first}" }) { (name, value) ->
-                TextField(
+                AppTextField(
                     value = value,
                     onValueChange = { viewModel.updateOppoRequestContext(name, it) },
                     label = name,
@@ -591,7 +571,7 @@ private fun DeviceProfileSourcePage(
                 }
             }
             items(samsungRequestValues, key = { "samsung-header-${it.first}" }) { (name, value) ->
-                TextField(
+                AppTextField(
                     value = value,
                     onValueChange = { viewModel.updateSamsungRequestContext(name, it) },
                     label = name,
@@ -601,7 +581,7 @@ private fun DeviceProfileSourcePage(
             }
         }
         items(DeviceProfileViewModel.fieldsFor(appSource), key = { it }) { name ->
-            TextField(
+            AppTextField(
                 value = DeviceProfileViewModel.valueOf(profile, name),
                 onValueChange = { viewModel.update(appSource, name, it) },
                 label = name,
@@ -676,7 +656,7 @@ private fun SaveTemplateDialog(
             modifier = Modifier.heightIn(max = 260.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextField(
+            AppTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = stringResource(Res.string.profile_template_name),
