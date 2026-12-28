@@ -24,6 +24,9 @@ import com.app.market.ui.component.AppDropdownPopup
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.component.imageBackgroundCapsule
 import com.app.market.ui.theme.isGlassMode
+import com.app.market.i18n.appStringResource as stringResource
+import com.app.market.resources.Res
+import com.app.market.resources.no_options
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -39,7 +42,7 @@ fun MiuixDropdown(
     onSelectedIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    placeholder: String = "无选项",
+    placeholder: String? = null,
     invertOnBackground: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -84,7 +87,8 @@ fun MiuixDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = items.getOrNull(selectedIndex) ?: placeholder,
+                text = items.getOrNull(selectedIndex) ?: placeholder
+                    ?: stringResource(Res.string.no_options),
                 modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                 style = MiuixTheme.textStyles.subtitle,
                 color = when {

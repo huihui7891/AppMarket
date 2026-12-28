@@ -1,5 +1,16 @@
 package com.app.market.ui.component
 
+import com.app.market.resources.Res
+import com.app.market.resources.installer_mode_third_party
+import com.app.market.resources.installer_mode_root
+import com.app.market.resources.installer_mode_system
+import com.app.market.resources.installer_mode_default
+import com.app.market.resources.close
+import com.app.market.resources.failure_reason
+import com.app.market.resources.view_app_detail
+import com.app.market.resources.history_source
+import com.app.market.resources.package_name
+import com.app.market.i18n.appStringResource as stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,21 +56,21 @@ fun HistoryDetailDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            DetailField(label = "包名", value = packageName)
+            DetailField(label = stringResource(Res.string.package_name), value = packageName)
             rows.forEach { (label, value) ->
                 if (value.isNotBlank()) DetailField(label = label, value = value)
             }
             if (!sourceLabel.isNullOrBlank() && onOpenSource != null) {
                 DetailField(
-                    label = "来源",
-                    value = "$sourceLabel · 查看应用详情 ›",
+                    label = stringResource(Res.string.history_source),
+                    value = stringResource(Res.string.view_app_detail, sourceLabel),
                     valueColor = MiuixTheme.colorScheme.primary,
                     onClick = onOpenSource,
                 )
             }
             if (failureReason != null) {
                 Column {
-                    Text("失败原因", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = MiuixTheme.textStyles.footnote1)
+                    Text(stringResource(Res.string.failure_reason), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = MiuixTheme.textStyles.footnote1)
                     Spacer(Modifier.height(3.dp))
                     ErrorDetails(raw = failureReason, color = MiuixTheme.colorScheme.error)
                 }
@@ -82,7 +93,7 @@ fun HistorySheetDialog(
         IconButton(onClick = { dismissState?.invoke() ?: onDismiss() }) {
             Icon(
                 imageVector = AppIcons.Close,
-                contentDescription = "关闭",
+                contentDescription = stringResource(Res.string.close),
                 tint = MiuixTheme.colorScheme.onSurface,
             )
         }
@@ -154,13 +165,14 @@ private fun DetailField(
     }
 }
 
-/** 安装方式 key → 中文标签（历史里只存 key，旧记录为空时返回空串）。 */
+/** 安装方式 key → 当前语言标签（历史里只存 key，旧记录为空时返回空串）。 */
+@Composable
 fun installerModeLabel(key: String): String = when (key) {
-    InstallerMode.STANDARD.key -> "默认安装"
-    InstallerMode.SYSTEM.key -> "系统权限静默安装"
-    InstallerMode.ROOT.key -> "Root 静默安装"
+    InstallerMode.STANDARD.key -> stringResource(Res.string.installer_mode_default)
+    InstallerMode.SYSTEM.key -> stringResource(Res.string.installer_mode_system)
+    InstallerMode.ROOT.key -> stringResource(Res.string.installer_mode_root)
     InstallerMode.SHIZUKU.key -> "Shizuku"
     InstallerMode.DHIZUKU.key -> "Dhizuku"
-    InstallerMode.THIRD_PARTY.key -> "第三方安装器"
+    InstallerMode.THIRD_PARTY.key -> stringResource(Res.string.installer_mode_third_party)
     else -> ""
 }

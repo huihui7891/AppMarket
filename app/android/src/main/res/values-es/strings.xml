@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tienda de aplicaciones</string>
+    <string name="install_channel_name">Progreso de descarga e instalación</string>
+    <string name="install_alert_channel_name">Instalar resultados</string>
+    <string name="install_notification_text">Preparando la descarga</string>
+    <string name="notif_phase_queued">Espera</string>
+    <string name="notif_phase_downloading">Descargando</string>
+    <string name="notif_phase_preparing">Preparante</string>
+    <string name="notif_phase_installing">Instalación</string>
+    <string name="notif_phase_short_queued">Espera</string>
+    <string name="notif_phase_short_downloading">Descargando</string>
+    <string name="notif_phase_short_preparing">Preparante</string>
+    <string name="notif_phase_short_installing">Instalación</string>
+    <string name="notif_multi_progress">%1$d/%2$d hecho</string>
+    <string name="notif_awaiting_confirm">Esperando confirmación de instalación</string>
+    <string name="notif_tap_to_confirm">Toca para continuar con la instalación</string>
+    <string name="notif_install_success">Instalado</string>
+    <string name="notif_download_complete">Descarga completa</string>
+    <string name="notif_install_failed">La instalación falló</string>
+    <string name="notif_action_open">Abierto</string>
+    <string name="notif_action_cancel">Cancelar</string>
+    <string name="notif_action_pause">Pausa</string>
+</resources>

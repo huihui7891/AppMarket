@@ -157,7 +157,7 @@ internal class GooglePlayRepositoryImpl(
             downloadCount = parseDownloadCount(record.downloadCountText),
             registrationNum = "",
             updateTime = 0L,
-            privacyUrl = "",
+            privacyUrl = record.privacyPolicyUrl,
             screenshots = record.screenshots.map { AppScreenshot(it, ScreenshotOrientation.PORTRAIT) },
             commentCount = 0L,
             comments = emptyList<AppComment>(),

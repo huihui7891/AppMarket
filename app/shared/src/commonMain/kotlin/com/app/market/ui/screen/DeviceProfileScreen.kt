@@ -41,6 +41,13 @@ import com.app.market.domain.model.profile.ProfileTemplate
 import com.app.market.domain.model.profile.SamsungStoreRegion
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
+import com.app.market.i18n.AppStringsStore
+import com.app.market.i18n.platformCountryName
+import com.app.market.resources.profile_default_name
+import com.app.market.resources.profile_gsf_label
+import com.app.market.resources.profile_gsf_getting
+import com.app.market.resources.profile_region_auto
+import com.app.market.resources.profile_gsf_refresh
 import com.app.market.resources.cancel
 import com.app.market.resources.delete
 import com.app.market.resources.device_profile
@@ -69,7 +76,7 @@ import com.app.market.ui.component.deferredTopPadding
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.viewmodel.DeviceProfileViewModel
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
@@ -178,7 +185,7 @@ fun DeviceProfileScreen(
     val focusManager = LocalFocusManager.current
 
     if (editableSources.any { profiles[it] == null }) {
-        MarketScaffold(title = stringResource(Res.string.device_profile), onBack = onBack) { innerPadding, _, _ ->
+        MarketScaffold(title = stringResource(Res.string.device_profile), onBack = onBack) { innerPadding, _ ->
             LoadingBox(Modifier.fillMaxSize().padding(innerPadding))
         }
         return
@@ -220,11 +227,10 @@ fun DeviceProfileScreen(
                 )
             }
         },
-    ) { innerPadding, backdropModifier, scrollBehavior ->
-        // 只在分页容器录制背景，子列表再绑定同一图层会重入 RenderNode.beginRecording。
+    ) { innerPadding, scrollBehavior ->
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize().then(backdropModifier),
+            modifier = Modifier.fillMaxSize(),
             overscrollEffect = null,
             userScrollEnabled = false,
         ) { page ->
@@ -288,7 +294,7 @@ fun DeviceProfileScreen(
     )
     SaveTemplateDialog(
         show = showGoogleTemplateDialog,
-        defaultName = "Google Play 设备信息",
+        defaultName = stringResource(Res.string.profile_default_name),
         onDismiss = { showGoogleTemplateDialog = false },
         onSave = { name ->
             viewModel.saveGoogleTemplate(name)
@@ -371,13 +377,20 @@ private fun GoogleIdentityPage(
         }
         item(key = "google-region") {
             val region by viewModel.googleRegion.collectAsStateWithLifecycle()
-            val regionOptions = remember { GooglePlayRegionOptions }
+            val autoRegionLabel = stringResource(Res.string.profile_region_auto)
+            val languageTag = AppStringsStore.effectiveLanguage
+            val regionOptions = remember(languageTag, autoRegionLabel) {
+                GooglePlayRegionOptions.map { (code, fallback) ->
+                    code to if (code == "auto") autoRegionLabel
+                    else platformCountryName(code, languageTag) ?: fallback
+                }
+            }
             val regionIndex = remember(region, regionOptions) {
                 regionOptions.indexOfFirst { it.first == region }.coerceAtLeast(0)
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 AppSpinnerPreference(
-                    title = "商店地区",
+                    title = stringResource(Res.string.profile_store_region),
                     items = regionOptions.map { it.second },
                     selectedIndex = regionIndex,
                     onSelectedIndexChange = { index ->
@@ -399,13 +412,14 @@ private fun GoogleIdentityPage(
                             draft = it
                             viewModel.setGoogleGsfId(it)
                         },
-                        label = "Google 身份 ID（GSF）",
+                        label = stringResource(Res.string.profile_gsf_label),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     val loading = viewModel.googleGsfIdLoading.value
                     AppTextButton(
-                        text = if (loading) "获取中…" else "重新获取",
+                        text = if (loading) stringResource(Res.string.profile_gsf_getting)
+                        else stringResource(Res.string.profile_gsf_refresh),
                         onClick = { viewModel.resetGoogleIdentity() },
                         enabled = !loading,
                         modifier = Modifier.weight(1f),

@@ -26,13 +26,11 @@ internal class ThemePreferencesRepositoryImpl(
 ) : ThemePreferencesRepository {
     private val _initialized = MutableStateFlow(false)
     override val initialized: StateFlow<Boolean> = _initialized.asStateFlow()
+    private val _appLanguage = MutableStateFlow("")
+    override val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
     private val _enableBlur = MutableStateFlow(ThemePreferenceKeys.EnableBlur.default)
     override val enableBlur: StateFlow<Boolean> = _enableBlur.asStateFlow()
-    private val _enableFloatingBottomBar = MutableStateFlow(false)
-    override val enableFloatingBottomBar: StateFlow<Boolean> = _enableFloatingBottomBar.asStateFlow()
-    private val _enableFloatingBottomBarBlur = MutableStateFlow(false)
-    override val enableFloatingBottomBarBlur: StateFlow<Boolean> = _enableFloatingBottomBarBlur.asStateFlow()
-    private val _liquidBottomBarStyle = MutableStateFlow("")
+    private val _liquidBottomBarStyle = MutableStateFlow("os4")
     override val liquidBottomBarStyle: StateFlow<String> = _liquidBottomBarStyle.asStateFlow()
     private val _topRightFunctions = MutableStateFlow(DEFAULT_TOP_RIGHT_FUNCTIONS)
     override val topRightFunctions: StateFlow<Map<String, String>> = _topRightFunctions.asStateFlow()
@@ -42,6 +40,8 @@ internal class ThemePreferencesRepositoryImpl(
     override val navRailExpanded: StateFlow<Boolean> = _navRailExpanded.asStateFlow()
     private val _enablePredictiveBack = MutableStateFlow(false)
     override val enablePredictiveBack: StateFlow<Boolean> = _enablePredictiveBack.asStateFlow()
+    private val _oobeCompleted = MutableStateFlow(platformPreferences.hasPreviousUse)
+    override val oobeCompleted: StateFlow<Boolean> = _oobeCompleted.asStateFlow()
     private val _pageScale = MutableStateFlow(1f)
     override val pageScale: StateFlow<Float> = _pageScale.asStateFlow()
     private val _bottomBarScaleOs4 = MutableStateFlow(1f)
@@ -77,19 +77,12 @@ internal class ThemePreferencesRepositoryImpl(
 
     init {
         val arrivals = listOf(
+            observe("appLanguage", preferences.observe(ThemePreferenceKeys.AppLanguage)) {
+                _appLanguage.value = it.orEmpty().takeIf { code -> code in setOf("en", "zh", "ja", "ko", "de", "fr", "es", "ru") }.orEmpty()
+            },
             observe("enableBlur", preferences.observe(ThemePreferenceKeys.EnableBlur)) { _enableBlur.value = it },
-            observe("enableFloatingBottomBar", preferences.observe(ThemePreferenceKeys.EnableFloatingBottomBar)) {
-                _enableFloatingBottomBar.value = it
-            },
-            observe("enableFloatingBottomBarBlur", preferences.observe(ThemePreferenceKeys.EnableFloatingBottomBarBlur)) {
-                _enableFloatingBottomBarBlur.value = it
-            },
             observe("liquidBottomBarStyle", preferences.observe(ThemePreferenceKeys.LiquidBottomBarStyle)) { raw ->
-                // 未设置时从旧布尔迁移：旧开关开 = os4 液态，关 = off
-                _liquidBottomBarStyle.value = when (val v = raw.orEmpty()) {
-                    "off", "classic", "os4" -> v
-                    else -> if (_enableFloatingBottomBarBlur.value) "os4" else "off"
-                }
+                _liquidBottomBarStyle.value = if (raw == "classic") "classic" else "os4"
             },
             observe("topRightFunctions", preferences.observe(ThemePreferenceKeys.TopRightFunctions)) {
                 _topRightFunctions.value = parseTopRightFunctions(it.orEmpty())
@@ -103,6 +96,9 @@ internal class ThemePreferencesRepositoryImpl(
             observe("enablePredictiveBack", preferences.observe(ThemePreferenceKeys.EnablePredictiveBack)) {
                 _enablePredictiveBack.value = it
                 platformPreferences.setPredictiveBackEnabled(it)
+            },
+            observe("oobeCompleted", preferences.observe(ThemePreferenceKeys.OobeCompleted)) {
+                _oobeCompleted.value = platformPreferences.hasPreviousUse || it
             },
             observe("pageScale", preferences.observe(ThemePreferenceKeys.PageScale)) {
                 _pageScale.value = it?.toFloatOrNull()?.coerceIn(0.8f, 1.1f) ?: 1f
@@ -187,12 +183,13 @@ internal class ThemePreferencesRepositoryImpl(
     override suspend fun setDownloadSourceBadge(value: DownloadSourceBadge) =
         preferences.put(ThemePreferenceKeys.DownloadSourceBadge, value.key)
 
+    override suspend fun setAppLanguage(value: String) = preferences.put(
+        ThemePreferenceKeys.AppLanguage,
+        value.takeIf { it in setOf("en", "zh", "ja", "ko", "de", "fr", "es", "ru") }.orEmpty(),
+    )
     override suspend fun setEnableBlur(value: Boolean) = preferences.put(ThemePreferenceKeys.EnableBlur, value)
-    override suspend fun setEnableFloatingBottomBar(value: Boolean) = preferences.put(ThemePreferenceKeys.EnableFloatingBottomBar, value)
-
-    override suspend fun setEnableFloatingBottomBarBlur(value: Boolean) =
-        preferences.put(ThemePreferenceKeys.EnableFloatingBottomBarBlur, value)
     override suspend fun setLiquidBottomBarStyle(value: String) {
+        require(value == "classic" || value == "os4")
         _liquidBottomBarStyle.value = value
         preferences.put(ThemePreferenceKeys.LiquidBottomBarStyle, value)
     }
@@ -209,6 +206,9 @@ internal class ThemePreferencesRepositoryImpl(
         platformPreferences.setPredictiveBackEnabled(value)
         preferences.put(ThemePreferenceKeys.EnablePredictiveBack, value)
     }
+
+    override suspend fun setOobeCompleted(value: Boolean) =
+        preferences.put(ThemePreferenceKeys.OobeCompleted, value)
 
     override suspend fun setPageScale(value: Float) =
         preferences.put(ThemePreferenceKeys.PageScale, value.coerceIn(0.8f, 1.1f).toString())

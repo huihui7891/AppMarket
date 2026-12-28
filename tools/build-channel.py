@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
@@ -195,9 +196,12 @@ def publish(apk: Path, name: str) -> Path:
     return archive / apk.name
 
 
-def run_gradle() -> int:
+def run_gradle(channel: str, name: str) -> int:
     command = ['bash', str(ROOT / 'gradlew'), ':app:android:assembleRelease',
                '-PappMarketAlphaBuild=true', '--no-daemon', '--console=plain']
+    profile_dir = os.environ.get('APPMARKET_PERF_DIR') if os.environ.get('APPMARKET_PERF_STATS') == '1' else None
+    if profile_dir:
+        command.append('--profile')
     process = subprocess.Popen(command, cwd=ROOT)
     try:
         return process.wait()
@@ -211,6 +215,20 @@ def run_gradle() -> int:
                 process.kill()
                 process.wait()
         raise
+    finally:
+        if profile_dir:
+            reports = sorted((ROOT / 'build/reports/profile').glob('profile-*.html'),
+                             key=lambda path: path.stat().st_mtime, reverse=True)
+            if reports:
+                target = Path(profile_dir) / f'{channel}-{name}-{int(time.time())}.html'
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(reports[0], target)
+                    print(f'Performance profile: _build/performance/{target.name}', flush=True)
+                except OSError as error:
+                    print(f'Could not save performance profile: {error}', file=sys.stderr, flush=True)
+            else:
+                print('Performance profile: Gradle did not produce a report.', flush=True)
 
 
 def build(channel: str, show_next: bool) -> int:
@@ -237,7 +255,7 @@ def build(channel: str, show_next: bool) -> int:
         rewritten = original[:version.start(1)] + name.encode('ascii') + original[version.end(1):]
         atomic_write(CONFIG, rewritten)
         try:
-            result = run_gradle()
+            result = run_gradle(channel, name)
             if result:
                 return result if result > 0 else 128 - result
             apk = verify_output(name, code)

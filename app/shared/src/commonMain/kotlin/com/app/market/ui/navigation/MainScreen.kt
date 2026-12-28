@@ -110,7 +110,6 @@ import com.app.market.ui.screen.SettingsTab
 import com.app.market.ui.screen.TodayTab
 import com.app.market.ui.screen.UpdatesTab
 import com.app.market.domain.model.market.AppCategory
-import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
@@ -127,7 +126,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
@@ -148,7 +147,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
-import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyles
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
@@ -205,8 +203,7 @@ fun MainPage(
     val uiPlatform = koinInject<UiPlatform>()
     val themePreferences = koinInject<ThemePreferencesRepository>()
     val preferencesInitialized by themePreferences.initialized.collectAsStateWithLifecycle()
-    val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val liquidBottomBarStyle = if (LocalAppBackgroundImage.current != null) "classic" else LocalLiquidBottomBarStyle.current
+    val liquidBottomBarStyle = LocalLiquidBottomBarStyle.current
     // 底栏外观：OS4 与 iOS 各存一份（设置 → 主题 → 底栏自定义）
     val bottomBarScaleOs4 by themePreferences.bottomBarScaleOs4.collectAsStateWithLifecycle()
     val bottomBarHeightOs4 by themePreferences.bottomBarHeightOs4.collectAsStateWithLifecycle()
@@ -597,7 +594,7 @@ fun MainPage(
                                 ) else ButtonDefaults.buttonColors(),
                             )
                         }
-                    } else if (!enableFloatingBottomBar || !isRuntimeShaderSupported()) {
+                    } else if (!isRuntimeShaderSupported()) {
                         classicBar()
                     } else if (liquidBottomBarStyle == "classic") {
                         // iOS = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
@@ -668,7 +665,6 @@ fun MainPage(
                         }
                         }
                     } else {
-                        // 悬浮底栏本体不变：「液态玻璃」只换材质（Bionic 液态预设），高度与间距和 OS4 完全一致
                         // 底栏宽度按内容给足，只有整条要碰到屏幕边缘时才压缩；大小/高度来自「底栏自定义」
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxWidth(),
@@ -701,12 +697,8 @@ fun MainPage(
                             },
                             selectedIndex = mainPagerState.selectedPage,
                             onSelect = { index -> onTabClick(index, tabs[index]) },
-                            backdrop = if (liquidBottomBarStyle == "os4") glassBackdrop else null,
-                            style = when (liquidBottomBarStyle) {
-                                // OS4 = 仿生材质；关闭 = 默认材质（iOS 样式走自绘底栏分支）
-                                "os4" -> GlassStyles.BionicMediumRegular
-                                else -> GlassDefaults.Style
-                            },
+                            backdrop = glassBackdrop,
+                            style = GlassStyles.BionicMediumRegular,
                             )
                             // 角标置顶层：长按时灰色按压胶囊会盖在库内角标上（缺一角），
                             // 占位角标只定尺寸，真角标画在整条底栏之上
@@ -747,7 +739,7 @@ fun MainPage(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if ((enableFloatingBottomBar && liquidBottomBarStyle != "off") || (multiSelectMode && backgroundImage != null)) {
+                            if (isRuntimeShaderSupported() || (multiSelectMode && backgroundImage != null)) {
                                 Modifier.layerBackdrop(glassBackdrop)
                             } else {
                                 Modifier

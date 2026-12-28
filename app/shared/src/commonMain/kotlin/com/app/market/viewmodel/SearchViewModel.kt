@@ -18,6 +18,7 @@ import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SearchHistoryRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.UiPlatform
+import com.app.market.i18n.appStringOrNull
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.SearchResultItem
 import com.app.market.ui.model.resolveActionKind
@@ -470,7 +471,10 @@ class SearchViewModel(
                     val result = runCatchingCancellable {
                         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                             searchSource(source, keyword, page)
-                        } ?: throw IllegalStateException("搜索请求超时（${timeoutMs}ms）")
+                        } ?: throw IllegalStateException(
+                                appStringOrNull("search_request_timeout", timeoutMs)
+                                    ?: "搜索请求超时（${timeoutMs}ms）",
+                            )
                     }
                     result.onSuccess {
                         AppLog.log("Search: $source kw=$keyword -> ${it.items.size} items in ${System.currentTimeMillis() - started}ms")

@@ -25,7 +25,7 @@ import com.app.market.ui.component.AppTextField
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -40,11 +40,10 @@ fun GithubMirrorSettingsScreen(onBack: () -> Unit) {
     var mirrorInput by remember(savedMirror) { mutableStateOf(savedMirror) }
     val scope = rememberCoroutineScope()
 
-    MarketScaffold(title = stringResource(Res.string.proxy_github_mirror), onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
+    MarketScaffold(title = stringResource(Res.string.proxy_github_mirror), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

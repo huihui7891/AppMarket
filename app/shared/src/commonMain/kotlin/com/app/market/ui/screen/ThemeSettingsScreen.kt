@@ -42,6 +42,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.resources.default
+import com.app.market.resources.bottom_bar_icon_spacing
+import com.app.market.resources.bottom_bar_height
+import com.app.market.resources.bottom_bar_size
+import com.app.market.resources.bottom_bar_customize
 import com.app.market.domain.model.preference.HomePage
 import com.app.market.resources.home_page
 import com.app.market.resources.home_page_apps
@@ -94,10 +99,7 @@ import com.app.market.resources.theme_dark_mode_light
 import com.app.market.resources.theme_dark_mode_system
 import com.app.market.resources.theme_enable_blur
 import com.app.market.resources.theme_enable_blur_summary
-import com.app.market.resources.theme_enable_glass
-import com.app.market.resources.theme_enable_glass_summary
-import com.app.market.resources.theme_floating_bottom_bar
-import com.app.market.resources.theme_floating_bottom_bar_summary
+import com.app.market.resources.bottom_bar_style
 import com.app.market.resources.theme_navigation_badge
 import com.app.market.resources.theme_navigation_badge_summary
 import com.app.market.resources.theme_page_scale
@@ -127,7 +129,7 @@ import com.app.market.ui.component.SectionTitle
 import com.app.market.viewmodel.ThemeSettingsUiState
 import com.app.market.viewmodel.ThemeSettingsViewModel
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -143,7 +145,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ColorFilter
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import com.app.market.resources.liquid_style_off
 import com.app.market.resources.liquid_style_classic
 import com.app.market.resources.liquid_style_os4
 import com.app.market.ui.component.AppIcons
@@ -177,7 +178,6 @@ fun ThemeSettingsScreen(
         homePage = homePage,
         onHomePageChange = viewModel::setHomePage,
         onEnableBlur = viewModel::setEnableBlur,
-        onEnableFloatingBottomBar = viewModel::setEnableFloatingBottomBar,
         onLiquidBottomBarStyleChange = viewModel::setLiquidBottomBarStyle,
         topRightFunctions = topRightFunctions,
         onTopRightFunctionChange = viewModel::setTopRightFunction,
@@ -356,7 +356,6 @@ private fun ThemeSettingsContent(
     homePage: HomePage,
     onHomePageChange: (HomePage) -> Unit,
     onEnableBlur: (Boolean) -> Unit,
-    onEnableFloatingBottomBar: (Boolean) -> Unit,
     onLiquidBottomBarStyleChange: (String) -> Unit,
     topRightFunctions: Map<String, String>,
     onTopRightFunctionChange: (String, String) -> Unit,
@@ -393,11 +392,10 @@ private fun ThemeSettingsContent(
         title = stringResource(Res.string.theme),
         onBack = onBack,
         modifier = modifier,
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -415,20 +413,8 @@ private fun ThemeSettingsContent(
                 )
             }
             item(key = "home-page") {
-                val homePageOptions = HomePage.entries
-                    // 手动隐藏 / 右上角功能接管的标签不作为可选首页
-                    .filterNot { it.barTabKey() in hiddenTabs }
-                    .filterNot { it.barTabKey() in functionHiddenTabs }
                 CardSegmentContainer(isFirst = true, isLast = true, horizontalPadding = 0.dp) {
-                    AppSpinnerPreference(
-                        items = homePageOptions.map { stringResource(it.labelRes) },
-                        selectedIndex = homePageOptions.indexOf(homePage).coerceAtLeast(0),
-                        title = stringResource(Res.string.home_page),
-                        summary = stringResource(Res.string.home_page_summary),
-                        onSelectedIndexChange = { index ->
-                            onHomePageChange(homePageOptions[index])
-                        },
-                    )
+                    HomePagePreference(homePage, hiddenTabs + functionHiddenTabs, onHomePageChange)
                     com.app.market.platform.StartupImageSettings()
                 }
             }
@@ -441,18 +427,7 @@ private fun ThemeSettingsContent(
             val monetEnabled = state.colorSource != ThemeColorSource.DEFAULT
             item(key = "dark-mode") {
                 CardSegmentContainer(isFirst = true, isLast = false, horizontalPadding = 0.dp) {
-                    AppSpinnerPreference(
-                        items = listOf(
-                            stringResource(Res.string.theme_dark_mode_system),
-                            stringResource(Res.string.theme_dark_mode_light),
-                            stringResource(Res.string.theme_dark_mode_dark),
-                        ),
-                        selectedIndex = colorModeIndex(state.colorMode),
-                        title = stringResource(Res.string.theme_dark_mode),
-                        onSelectedIndexChange = { index ->
-                            onColorMode(colorModeAt(index))
-                        },
-                    )
+                    ColorModePreference(state.colorMode, onColorMode)
                 }
             }
             item(key = "amoled") {
@@ -592,62 +567,19 @@ private fun ThemeSettingsContent(
                     }
                 }
             }
-            if (!backgroundMode) item(key = "floating-bottom-bar") {
-                CardSegmentContainer(
-                    isFirst = false,
-                    isLast = false,
-                    horizontalPadding = 0.dp,
-                ) {
-                    SwitchPreference(
-                        title = stringResource(Res.string.theme_floating_bottom_bar),
-                        summary = stringResource(Res.string.theme_floating_bottom_bar_summary),
-                        checked = state.enableFloatingBottomBar,
-                        onCheckedChange = onEnableFloatingBottomBar,
-                    )
-                }
-            }
-            if (blurSupported && !backgroundMode) {
-                item(key = "floating-bottom-bar-glass") {
-                    AnimatedVisibility(
-                        visible = state.enableFloatingBottomBar,
-                        enter = expandVertically(tween(200)) + fadeIn(tween(200)),
-                        exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
-                    ) {
-                        CardSegmentContainer(
-                            isFirst = false,
-                            isLast = false,
-                            horizontalPadding = 0.dp,
-                        ) {
-                            // 液态底栏从开关改为三档选项：关闭 / iOS / OS4
-                            val liquidValues = listOf("off", "classic", "os4")
-                            AppSpinnerPreference(
-                                items = listOf(
-                                    stringResource(Res.string.liquid_style_off),
-                                    stringResource(Res.string.liquid_style_classic),
-                                    stringResource(Res.string.liquid_style_os4),
-                                ),
-                                selectedIndex = liquidValues
-                                    .indexOf(state.liquidBottomBarStyle)
-                                    .coerceAtLeast(0),
-                                title = stringResource(Res.string.theme_enable_glass),
-                                summary = stringResource(Res.string.theme_enable_glass_summary),
-                                onSelectedIndexChange = { i ->
-                                    onLiquidBottomBarStyleChange(liquidValues[i])
-                                },
-                            )
-                        }
+            if (blurSupported) {
+                item(key = "bottom-bar-style") {
+                    CardSegmentContainer(isFirst = false, isLast = false, horizontalPadding = 0.dp) {
+                        BottomBarStylePreference(state.liquidBottomBarStyle, onLiquidBottomBarStyleChange)
                     }
                 }
-            }
-            // 底栏自定义：跟随悬浮底栏一起出现/收起（等价于「设置-通用-代理」里的黑白名单折叠行）
-            if (backgroundMode || (state.enableFloatingBottomBar && state.liquidBottomBarStyle != "off")) {
                 item(key = "bottom-bar-customize") {
                     CardSegmentContainer(
                         isFirst = false,
                         isLast = false,
                         horizontalPadding = 0.dp,
                     ) {
-                        val effectiveStyle = if (backgroundMode) "classic" else state.liquidBottomBarStyle
+                        val effectiveStyle = state.liquidBottomBarStyle
                         BottomBarCustomizeBlock(
                             style = effectiveStyle,
                             scale = if (effectiveStyle == "classic") state.bottomBarScaleClassic else state.bottomBarScaleOs4,
@@ -789,6 +721,48 @@ private fun ThemeSettingsContent(
     }
 }
 
+@Composable
+internal fun HomePagePreference(homePage: HomePage, hiddenTabs: Set<String>, onHomePageChange: (HomePage) -> Unit) {
+    val homePageOptions = HomePage.entries
+        // 手动隐藏 / 右上角功能接管的标签不作为可选首页
+        .filterNot { it.barTabKey() in hiddenTabs }
+    AppSpinnerPreference(
+        items = homePageOptions.map { stringResource(it.labelRes) },
+        selectedIndex = homePageOptions.indexOf(homePage).coerceAtLeast(0),
+        title = stringResource(Res.string.home_page),
+        summary = stringResource(Res.string.home_page_summary),
+        onSelectedIndexChange = { index ->
+            onHomePageChange(homePageOptions[index])
+        },
+    )
+}
+
+@Composable
+internal fun ColorModePreference(mode: ThemeColorMode, onColorMode: (ThemeColorMode) -> Unit) {
+    AppSpinnerPreference(
+        items = listOf(
+            stringResource(Res.string.theme_dark_mode_system),
+            stringResource(Res.string.theme_dark_mode_light),
+            stringResource(Res.string.theme_dark_mode_dark),
+        ),
+        selectedIndex = colorModeIndex(mode),
+        title = stringResource(Res.string.theme_dark_mode),
+        onSelectedIndexChange = { index ->
+            onColorMode(colorModeAt(index))
+        },
+    )
+}
+
+@Composable
+internal fun BottomBarStylePreference(style: String, onChange: (String) -> Unit) {
+    AppSpinnerPreference(
+        items = listOf(stringResource(Res.string.liquid_style_classic), stringResource(Res.string.liquid_style_os4)),
+        selectedIndex = if (style == "classic") 0 else 1,
+        title = stringResource(Res.string.bottom_bar_style),
+        onSelectedIndexChange = { onChange(if (it == 0) "classic" else "os4") },
+    )
+}
+
 internal fun colorModeIndex(mode: ThemeColorMode): Int = ThemeColorMode.entries.indexOf(mode)
 
 internal fun colorModeAt(index: Int): ThemeColorMode =
@@ -883,7 +857,7 @@ private fun BottomBarCustomizeBlock(
         label = "bottomBarCustomizeArrow",
     )
     BasicComponent(
-        title = "底栏自定义",
+        title = stringResource(Res.string.bottom_bar_customize),
         endActions = {
             Image(
                 modifier = Modifier
@@ -905,7 +879,7 @@ private fun BottomBarCustomizeBlock(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             BottomBarSliderRow(
-                title = "底栏大小",
+                title = stringResource(Res.string.bottom_bar_size),
                 value = scale,
                 range = 0.8f..1.2f,
                 defaultValue = 1f,
@@ -913,7 +887,7 @@ private fun BottomBarCustomizeBlock(
                 onValueChange = onScale,
             )
             BottomBarSliderRow(
-                title = "底栏高度",
+                title = stringResource(Res.string.bottom_bar_height),
                 value = height,
                 range = 8f..36f,
                 defaultValue = 24f,
@@ -921,7 +895,7 @@ private fun BottomBarCustomizeBlock(
                 onValueChange = onHeight,
             )
             BottomBarSliderRow(
-                title = "图标间距",
+                title = stringResource(Res.string.bottom_bar_icon_spacing),
                 value = margin,
                 range = 45f..75f,
                 defaultValue = 65f,
@@ -945,7 +919,7 @@ private fun BottomBarSliderRow(
     var showDialog by rememberSaveable { mutableStateOf(false) }
     // 数值为默认值时直接显示「默认」；字号与「界面缩放」行一致（不覆盖 fontSize）
     val valueText = if (kotlin.math.abs(value - defaultValue) < 0.001f) {
-        "默认"
+        stringResource(Res.string.default)
     } else if (isPercent) {
         "${(value * 100).toInt()}%"
     } else {

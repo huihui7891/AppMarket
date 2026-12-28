@@ -18,9 +18,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class ThemeSettingsUiState(
     val enableBlur: Boolean = false,
-    val enableFloatingBottomBar: Boolean = false,
-    val enableFloatingBottomBarBlur: Boolean = false,
-    val liquidBottomBarStyle: String = "off",
+    val liquidBottomBarStyle: String = "os4",
     val enableNavigationBadge: Boolean = true,
     val enablePredictiveBack: Boolean = false,
     val pageScale: Float = 1f,
@@ -49,13 +47,6 @@ class ThemeSettingsViewModel(
     fun setHomePage(value: com.app.market.domain.model.preference.HomePage) {
         viewModelScope.launch { updatePreferences.setHomePage(value) }
     }
-    private val appearance = combine(preferences.enableBlur, preferences.enableFloatingBottomBar) { blur, floating ->
-        blur to floating
-    }
-
-    private val glassStyle = combine(preferences.enableFloatingBottomBarBlur, preferences.liquidBottomBarStyle) { legacy, style ->
-        legacy to style
-    }
     // combine 最多接受 5 个 flow，6 个值需分两组再合并；顺序保持与设置页索引一致
     private val bottomBarLook = combine(
         combine(
@@ -70,16 +61,14 @@ class ThemeSettingsViewModel(
         ) { scale, height, margin -> floatArrayOf(scale, height, margin) },
     ) { os4, classic -> floatArrayOf(os4[0], os4[1], os4[2], classic[0], classic[1], classic[2]) }
     private val appearanceState = combine(
-        appearance,
-        glassStyle,
+        preferences.enableBlur,
+        preferences.liquidBottomBarStyle,
         preferences.enableNavigationBadge,
         preferences.enablePredictiveBack,
-    ) { appearance, glass, badge, predictiveBack ->
+    ) { blur, style, badge, predictiveBack ->
         ThemeSettingsUiState(
-            enableBlur = appearance.first,
-            enableFloatingBottomBar = appearance.second,
-            enableFloatingBottomBarBlur = glass.first,
-            liquidBottomBarStyle = glass.second.ifEmpty { if (glass.first) "os4" else "off" },
+            enableBlur = blur,
+            liquidBottomBarStyle = style,
             enableNavigationBadge = badge,
             enablePredictiveBack = predictiveBack,
         )
@@ -138,8 +127,6 @@ class ThemeSettingsViewModel(
     val bottomBarTabOrder: StateFlow<List<String>> = preferences.bottomBarTabOrder
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun setEnableBlur(value: Boolean) = persist { preferences.setEnableBlur(value) }
-    fun setEnableFloatingBottomBar(value: Boolean) = persist { preferences.setEnableFloatingBottomBar(value) }
-    fun setEnableFloatingBottomBarBlur(value: Boolean) = persist { preferences.setEnableFloatingBottomBarBlur(value) }
     fun setLiquidBottomBarStyle(value: String) = persist { preferences.setLiquidBottomBarStyle(value) }
     fun setTopRightFunction(pageKey: String, value: String) = persist { preferences.setTopRightFunction(pageKey, value) }
     fun setEnableNavigationBadge(value: Boolean) = persist { preferences.setEnableNavigationBadge(value) }

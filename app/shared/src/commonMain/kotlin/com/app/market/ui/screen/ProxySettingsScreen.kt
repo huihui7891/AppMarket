@@ -59,6 +59,32 @@ import com.app.market.domain.repository.ClashCoreController
 import com.app.market.domain.repository.ClashState
 import com.app.market.domain.repository.ProxyMode
 import com.app.market.domain.repository.ProxySettingsRepository
+import com.app.market.resources.proxy_core_dialog_title
+import com.app.market.resources.proxy_core_uninstalling
+import com.app.market.resources.proxy_core_downloading_detail
+import com.app.market.resources.proxy_core_checking
+import com.app.market.resources.proxy_core_installed_version
+import com.app.market.resources.proxy_core_not_installed
+import com.app.market.resources.proxy_core_latest_version
+import com.app.market.resources.proxy_core_restart_new
+import com.app.market.resources.proxy_core_restart_removed
+import com.app.market.resources.proxy_core_uninstall_busy
+import com.app.market.resources.proxy_core_uninstall
+import com.app.market.resources.proxy_core_uninstall_failed
+import com.app.market.resources.proxy_core_download
+import com.app.market.resources.proxy_core_downloading_short
+import com.app.market.resources.proxy_core_update
+import com.app.market.resources.proxy_core_redownload
+import com.app.market.resources.proxy_core_icon_description
+import com.app.market.resources.proxy_connected_node
+import com.app.market.resources.proxy_subscription_info
+import com.app.market.resources.proxy_random_port
+import com.app.market.resources.proxy_test_failed
+import com.app.market.resources.proxy_node_failed
+import com.app.market.resources.proxy_speed_summary
+import com.app.market.resources.proxy_port_invalid
+import com.app.market.resources.proxy_core_port_invalid
+import com.app.market.resources.close
 import com.app.market.resources.Res
 import com.app.market.resources.proxy_clash_starting
 import com.app.market.resources.proxy_clash_core
@@ -81,7 +107,7 @@ import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.util.appSourceLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import com.app.market.ui.component.BackgroundAwareCard as Card
@@ -134,6 +160,9 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
     val subscriptionInfo by clash.subscriptionInfo.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
+    val proxyPortInvalid = stringResource(Res.string.proxy_port_invalid)
+    val proxyCorePortInvalid = stringResource(Res.string.proxy_core_port_invalid)
+    val proxyCoreUninstallFailed = stringResource(Res.string.proxy_core_uninstall_failed)
     var subscriptionInput by remember(subscriptionUrl) { mutableStateOf(subscriptionUrl) }
     var switchError by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -164,13 +193,13 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
         try {
             val requestedPort = if (randomPort) 0 else {
                 portInput.toIntOrNull()?.takeIf { it in 1024..65535 }
-                    ?: throw IllegalArgumentException("端口必须在 1024 到 65535 之间")
+                    ?: throw IllegalArgumentException(proxyPortInvalid)
             }
             repository.setEnabled(false)
             clash.setMixedPort(requestedPort)
             clash.start(subscriptionInput.ifBlank { subscriptionUrl })
             val actualPort = clash.mixedPort.value
-            check(actualPort in 1..65535) { "内核端口无效" }
+            check(actualPort in 1..65535) { proxyCorePortInvalid }
             repository.setMixedPort(actualPort.toString())
             repository.setType("http")
             repository.setHost("127.0.0.1")
@@ -208,17 +237,16 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
             GlassTopAppBarIconButton(onClick = { showCoreDialog = true }) {
                 Icon(
                     imageVector = AppIcons.Download,
-                    contentDescription = "下载或更新内核",
+                    contentDescription = stringResource(Res.string.proxy_core_icon_description),
                     tint = MiuixTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp),
                 )
             }
         },
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -233,7 +261,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                     SwitchPreference(
                         title = stringResource(Res.string.proxy_enable),
                         summary = when {
-                            running -> "已连接 · " + currentNode
+                            running -> stringResource(Res.string.proxy_connected_node, currentNode)
                             clashState == ClashState.STARTING -> stringResource(Res.string.proxy_clash_starting)
                             else -> stringResource(Res.string.proxy_enable_summary)
                         },
@@ -257,7 +285,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             .padding(top = 12.dp),
                     ) {
                         SectionHeader(
-                            title = "订阅信息",
+                            title = stringResource(Res.string.proxy_subscription_info),
                             summary = "",
                         )
                         subscriptionInfo.forEach { line ->
@@ -278,11 +306,11 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                     SectionHeader(
                         title = stringResource(Res.string.proxy_clash_core),
                         summary = when {
-                            coreInfo.downloading -> "正在下载内核 · ${(coreInfo.progress * 100).toInt()}%"
-                            coreInfo.restartRequired && !coreInfo.installed -> "内核已卸载，请重启应用"
-                            coreInfo.restartRequired -> "新内核已下载，重启应用后生效"
+                            coreInfo.downloading -> stringResource(Res.string.proxy_core_downloading_detail, (coreInfo.progress * 100).toInt())
+                            coreInfo.restartRequired && !coreInfo.installed -> stringResource(Res.string.proxy_core_restart_removed)
+                            coreInfo.restartRequired -> stringResource(Res.string.proxy_core_restart_new)
                             coreInfo.installed -> "mihomo ${coreInfo.localVersion}"
-                            else -> "未安装内核 · 点击右上角下载"
+                            else -> stringResource(Res.string.proxy_core_not_installed)
                         },
                     )
                     AppTextField(
@@ -307,7 +335,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             readOnly = randomPort || running || busy,
                             onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
                         )
-                        Text("随机端口", modifier = Modifier.padding(start = 12.dp, end = 6.dp))
+                        Text(stringResource(Res.string.proxy_random_port), modifier = Modifier.padding(start = 12.dp, end = 6.dp))
                         AppSwitch(
                             checked = randomPort,
                             enabled = !running && !busy,
@@ -345,7 +373,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                                 ) + fadeOut(animationSpec = tween(120)),
                             ) {
                                 Text(
-                                    text = if (delays.isEmpty()) "测速失败 ${timeouts.size}/${clashNodes.size}" else delaySummary(delays, clashNodes.size),
+                                    text = if (delays.isEmpty()) stringResource(Res.string.proxy_test_failed, timeouts.size, clashNodes.size) else delaySummary(delays, clashNodes.size),
                                     fontSize = MiuixTheme.textStyles.body2.fontSize,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -361,7 +389,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             val ms = delays[name]
                             when {
                                 ms != null -> "${nodeLabelBudget(name, 9.0)} · ${ms}ms"
-                                name in timeouts -> "${nodeLabelBudget(name, 10.0)} · 失败"
+                                name in timeouts -> stringResource(Res.string.proxy_node_failed, nodeLabelBudget(name, 10.0))
                                 else -> name
                             }
                         }
@@ -444,26 +472,26 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
 
     GlassAwareDialog(
         show = showCoreDialog,
-        title = "mihomo 内核",
+        title = stringResource(Res.string.proxy_core_dialog_title),
         onDismissRequest = { showCoreDialog = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = when {
-                    uninstallingCore -> "正在卸载内核…"
-                    coreInfo.downloading -> "正在下载 · ${(coreInfo.progress * 100).toInt()}%"
-                    checkingCore -> "正在检查内核更新…"
-                    coreInfo.installed -> "已安装 ${coreInfo.localVersion}"
-                    else -> "尚未安装内核"
+                    uninstallingCore -> stringResource(Res.string.proxy_core_uninstalling)
+                    coreInfo.downloading -> stringResource(Res.string.proxy_core_downloading_detail, (coreInfo.progress * 100).toInt())
+                    checkingCore -> stringResource(Res.string.proxy_core_checking)
+                    coreInfo.installed -> stringResource(Res.string.proxy_core_installed_version, coreInfo.localVersion)
+                    else -> stringResource(Res.string.proxy_core_not_installed)
                 },
                 style = MiuixTheme.textStyles.body1,
             )
             if (coreInfo.latestVersion.isNotBlank()) {
-                Text("最新版本 ${coreInfo.latestVersion}", style = MiuixTheme.textStyles.body2)
+                Text(stringResource(Res.string.proxy_core_latest_version, coreInfo.latestVersion), style = MiuixTheme.textStyles.body2)
             }
             if (coreInfo.restartRequired) {
                 Text(
-                    text = if (coreInfo.installed) "新内核已下载，重启应用后生效。" else "内核已卸载，请重启应用以完成卸载。",
+                    text = if (coreInfo.installed) stringResource(Res.string.proxy_core_restart_new) else stringResource(Res.string.proxy_core_restart_removed),
                     style = MiuixTheme.textStyles.body2,
                 )
             }
@@ -475,7 +503,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
             }
             if (coreInfo.installed) {
                 AppTextButton(
-                    text = if (uninstallingCore) "卸载中…" else "卸载内核",
+                    text = if (uninstallingCore) stringResource(Res.string.proxy_core_uninstall_busy) else stringResource(Res.string.proxy_core_uninstall),
                     enabled = !checkingCore && !coreInfo.downloading && !busy,
                     onClick = {
                         scope.launch {
@@ -488,7 +516,7 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                             } catch (error: kotlinx.coroutines.CancellationException) {
                                 throw error
                             } catch (error: Exception) {
-                                switchError = error.message ?: "卸载内核失败，请重试"
+                                switchError = error.message ?: proxyCoreUninstallFailed
                             } finally {
                                 uninstallingCore = false
                                 busy = false
@@ -503,16 +531,16 @@ fun ProxySettingsScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 AppTextButton(
-                    text = "关闭",
+                    text = stringResource(Res.string.close),
                     onClick = { showCoreDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 AppTextButton(
                     text = when {
-                        coreInfo.downloading -> "下载中…"
-                        coreInfo.updateAvailable -> "更新内核"
-                        coreInfo.installed -> "重新下载"
-                        else -> "下载内核"
+                        coreInfo.downloading -> stringResource(Res.string.proxy_core_downloading_short)
+                        coreInfo.updateAvailable -> stringResource(Res.string.proxy_core_update)
+                        coreInfo.installed -> stringResource(Res.string.proxy_core_redownload)
+                        else -> stringResource(Res.string.proxy_core_download)
                     },
                     enabled = !checkingCore && !coreInfo.downloading && !busy,
                     onClick = { scope.launch { clash.downloadCore() } },
@@ -545,11 +573,12 @@ private fun nodeLabelBudget(name: String, budget: Double): String {
     return name
 }
 
+@Composable
 private fun delaySummary(delays: Map<String, Int>, total: Int): String {
     if (delays.isEmpty()) return ""
     val sorted = delays.values.sorted()
     val avg = sorted.average().toInt()
-    return "${sorted.size}/$total · 最快 ${sorted.first()} · 平均 $avg ms"
+    return stringResource(Res.string.proxy_speed_summary, sorted.size, total, sorted.first(), avg)
 }
 
 /**

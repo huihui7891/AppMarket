@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ColumnScope
+import top.yukonga.miuix.kmp.blur.Backdrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -36,6 +38,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.market.resources.receive_prerelease_summary
+import com.app.market.resources.receive_prerelease
+import com.app.market.resources.about_license_intro_komi
+import com.app.market.resources.about_github_repository
+import com.app.market.resources.about_gitlab_repository
 import com.app.market.viewmodel.UpdatesViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -63,6 +70,7 @@ import com.app.market.resources.about_open_source_licenses
 import com.app.market.resources.about_fork_source
 import com.app.market.resources.about_original_upstream
 import com.app.market.resources.about_project
+import com.app.market.resources.about_license_intro_hyperceiler
 import com.app.market.resources.about_license_intro_miuix
 import com.app.market.resources.about_license_intro_kyant
 import com.app.market.resources.about_license_intro_cmp
@@ -92,7 +100,7 @@ import com.app.market.ui.component.blur.ColorBlendToken
 import com.app.market.ui.component.blur.rememberBlurBackdrop
 import com.app.market.ui.component.blur.rememberBlurEnabled
 import com.app.market.ui.component.effect.OsBackground
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -106,7 +114,7 @@ import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.blur.layerBackdrop
+import com.app.market.ui.component.MarketPageContent
 import top.yukonga.miuix.kmp.blur.textureBlur
 import com.app.market.ui.component.AppArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -140,7 +148,7 @@ fun AboutScreen(
             }
         }
     }
-    val collapsed by remember { derivedStateOf { scrollProgress.value == 1f } }
+    val collapsed by remember { derivedStateOf { scrollProgress.value * 3f >= 1f } }
 
     val blurEnabled = rememberBlurEnabled().value
     val glassMode = com.app.market.ui.theme.isGlassMode()
@@ -169,7 +177,7 @@ fun AboutScreen(
                 expandable = false,
                 wrapWallpaperControls = true,
                 titleAlpha = { ((scrollProgress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) },
-                backgroundAlpha = { if (blurEnabled) scrollProgress.value else 0f },
+                blurProgress = { scrollProgress.value },
                 navigationIcon = {
                     val layoutDirection = LocalLayoutDirection.current
                     com.app.market.ui.component.GlassTopAppBarIconButton(onClick = onBack) {
@@ -189,7 +197,7 @@ fun AboutScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = if (page != null) Modifier.layerBackdrop(page) else Modifier) {
+        MarketPageContent(page) {
             AboutContent(
                 innerPadding = innerPadding,
                 scrollBehavior = scrollBehavior,
@@ -222,12 +230,8 @@ private fun AboutContent(
     val backdrop = rememberBlurBackdrop()
 
     val isDark = LocalAppDarkTheme.current
-    val blurEnabled by rememberBlurEnabled()
     val effectBackground = remember { isRuntimeShaderSupported() }
 
-    val cardBlendColors = remember(isDark) {
-        if (isDark) ColorBlendToken.Overlay_Extra_Thin_Dark else ColorBlendToken.Pured_Regular_Light
-    }
     val logoBlend = remember(isDark) {
         if (isDark) {
             listOf(
@@ -377,43 +381,14 @@ private fun AboutContent(
             item(key = "about") {
                 Column(modifier = Modifier.heightIn(min = with(density) { viewportHeight.toDp() }).padding(bottom = 12.dp)) {
                     SectionTitle(text = stringResource(Res.string.about_project))
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .then(
-                                if (backdrop != null) {
-                                    Modifier.textureBlur(
-                                        backdrop = backdrop,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 60f,
-                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                        colors = BlurColors(blendColors = cardBlendColors),
-                                        enabled = true,
-                                    )
-                                } else Modifier
-                            ),
-                        colors = CardDefaults.defaultColors(
-                            if (backdrop != null && blurEnabled) Color.Transparent else colorScheme.surfaceContainer,
-                            Color.Transparent,
-                        ),
-                    ) {
-                        ArrowPreference(
-                            title = "GitLab项目地址",
-                            summary = "gitlab.com/FengGuan/AppMarket",
-                            onClick = { onOpenUrl("https://gitlab.com/FengGuan/AppMarket") },
-                        )
-                        ArrowPreference(
-                            title = "GitHub项目地址",
-                            summary = "github.com/peacegm365/AppMarket",
-                            onClick = { onOpenUrl("https://github.com/peacegm365/AppMarket") },
-                        )
+                    TintedSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp), backdrop) {
+                        AppMarketProjectLinks(onOpenUrl)
                         // 「接收测试版」原来在「更新」分类里，收纳到 AppMarket（关于自身）这一块
                         val selfUpdateVm: UpdatesViewModel = koinViewModel()
                         val receivePrerelease by selfUpdateVm.receivePrerelease.collectAsStateWithLifecycle()
                         SwitchPreference(
-                            title = "接收测试版",
-                            summary = "是否接收 GitLab 预发布（Upcoming Release）的测试版本",
+                            title = stringResource(Res.string.receive_prerelease),
+                            summary = stringResource(Res.string.receive_prerelease_summary),
                             checked = receivePrerelease,
                             onCheckedChange = selfUpdateVm::setReceivePrerelease,
                         )
@@ -434,27 +409,13 @@ private fun AboutContent(
                         )
                     }
                     SectionTitle(text = stringResource(Res.string.about_open_source_licenses))
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .then(
-                                if (backdrop != null) {
-                                    Modifier.textureBlur(
-                                        backdrop = backdrop,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 60f,
-                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                        colors = BlurColors(blendColors = cardBlendColors),
-                                        enabled = true,
-                                    )
-                                } else Modifier
-                        ),
-                        colors = CardDefaults.defaultColors(
-                            if (backdrop != null && blurEnabled) Color.Transparent else colorScheme.surfaceContainer,
-                            Color.Transparent,
-                        ),
-                    ) {
+                    TintedSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp), backdrop) {
+                        LicenseRow(
+                            name = "HyperCeiler",
+                            intro = stringResource(Res.string.about_license_intro_hyperceiler),
+                            license = "AGPL-3.0",
+                            onClick = { onOpenUrl("https://github.com/ReChronoRain/HyperCeiler") },
+                        )
                         LicenseRow(
                             name = "miuix",
                             intro = stringResource(Res.string.about_license_intro_miuix),
@@ -505,7 +466,7 @@ private fun AboutContent(
                         )
                         LicenseRow(
                             name = "Komi Store",
-                            intro = "GitHub 榜单与发现参考项目",
+                            intro = stringResource(Res.string.about_license_intro_komi),
                             license = "Apache-2.0",
                             onClick = { onOpenUrl("https://github.com/komi-store/komi-store") },
                         )
@@ -630,4 +591,47 @@ private fun LicenseBadge(text: String) {
             color = Color.White,
         )
     }
+}
+
+@Composable
+internal fun AppMarketProjectLinks(onOpenUrl: (String) -> Unit) {
+    ArrowPreference(
+        title = stringResource(Res.string.about_gitlab_repository),
+        summary = "gitlab.com/FengGuan/AppMarket",
+        onClick = { onOpenUrl("https://gitlab.com/FengGuan/AppMarket") },
+    )
+    ArrowPreference(
+        title = stringResource(Res.string.about_github_repository),
+        summary = "github.com/peacegm365/AppMarket",
+        onClick = { onOpenUrl("https://github.com/peacegm365/AppMarket") },
+    )
+}
+
+@Composable
+internal fun TintedSettingsCard(
+    modifier: Modifier,
+    backdrop: Backdrop?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val blurEnabled by rememberBlurEnabled()
+    val dark = LocalAppDarkTheme.current
+    val blend = if (dark) ColorBlendToken.Overlay_Extra_Thin_Dark else ColorBlendToken.Pured_Regular_Light
+    val source = backdrop?.takeIf { blurEnabled }
+    Card(
+        modifier = if (source != null) {
+            modifier.textureBlur(
+                backdrop = source,
+                shape = RoundedCornerShape(16.dp),
+                blurRadius = 60f,
+                noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                colors = BlurColors(blendColors = blend),
+                enabled = true,
+            )
+        } else modifier,
+        colors = CardDefaults.defaultColors(
+            if (source != null) Color.Transparent else colorScheme.surfaceContainer.copy(alpha = 0.62f),
+            Color.Transparent,
+        ),
+        content = content,
+    )
 }

@@ -45,6 +45,8 @@ import coil3.request.ImageRequest
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.today.TodayArticle
 import com.app.market.domain.model.today.TodayArticleBlock
+import com.app.market.resources.today_article_empty
+import com.app.market.resources.today_default_title
 import com.app.market.resources.Res
 import com.app.market.resources.golden_award
 import com.app.market.ui.component.AppAsyncImage
@@ -67,7 +69,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
@@ -99,7 +101,7 @@ fun TodayArticleScreen(
     val summary = feedItem?.summary.orEmpty()
     val awardName = feedItem?.awardName.orEmpty()
         .ifBlank { article?.awardName.orEmpty() }
-        .ifBlank { "今日推荐" }
+        .ifBlank { stringResource(Res.string.today_default_title) }
     val appName = feedItem?.app?.displayName
         ?: feedItem?.apps?.singleOrNull()?.displayName
         ?: article?.app?.displayName
@@ -224,7 +226,7 @@ fun TodayArticleScreen(
                     // 正文为空（应用型推荐没有图文）时给明确提示，别留一片空白
                     if (bodyBlocks.isEmpty()) {
                         ArticleErrorState(
-                            message = "该推荐暂无图文内容",
+                            message = stringResource(Res.string.today_article_empty),
                             safePadding = safePadding,
                         )
                     } else {

@@ -22,6 +22,8 @@ import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.download.DownloadTaskKey
 import com.app.market.domain.model.download.taskKey
+import com.app.market.domain.model.history.InstallHistoryAction
+import com.app.market.domain.model.history.InstallHistoryEntry
 import com.app.market.domain.model.install.DeltaFallback
 import com.app.market.domain.model.install.InstallArtifact
 import com.app.market.domain.model.install.InstallEvent
@@ -32,6 +34,7 @@ import com.app.market.domain.model.install.InstallSource
 import com.app.market.domain.model.install.InstallUserAction
 import com.app.market.domain.model.installer.InstallerMode
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.repository.InstallHistoryRepository
 import com.app.market.domain.repository.InstallRepository
 import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.PackageRepository
@@ -70,6 +73,7 @@ internal class AndroidDownloadDataSource(
     private val staging: ArtifactStagingStore,
     private val systemDownloader: com.app.market.data.install.SystemDownloadManager,
     private val preferences: InstallerPreferencesRepository,
+    private val installLog: InstallHistoryRepository,
     private val packages: PackageRepository,
     private val launcher: InstallTaskLauncher,
     private val packageChanges: PackageChangeHandler,
@@ -517,7 +521,7 @@ internal class AndroidDownloadDataSource(
             val records = tasks.all()
             // 回执有任务 ID 时只处理该任务。广播仅带包名，同版本有多个候选时等待各自的回执。
             val record = if (completedTaskId != null) {
-                records.firstOrNull { it.id == completedTaskId && it.request.packageName == packageName }
+                records.firstOrNull { it.id == completedTaskId && it.installAfterDownload && it.request.packageName == packageName }
             } else {
                 records.singleOrNull { it.matchesPendingInstall(packageName, installedNow) }
             } ?: return@withLock false
@@ -526,9 +530,9 @@ internal class AndroidDownloadDataSource(
             removePublishedState(record)
             true
         }
-        if (completed) runManualDexopt(packageName)
-        // This broadcast is the authoritative signal that PackageManager now sees the package.
-        // Emit it even when the install-result callback already removed our task record.
+        // Package changes have already refreshed the system cache. Only our task can complete here.
+        if (!completed) return
+        runManualDexopt(packageName)
         AppLog.log("onPackageChanged: $packageName installedNow=$installedNow, completed=$completed")
         mutableInstalledPackages.emit(packageName)
     }
@@ -547,6 +551,26 @@ internal class AndroidDownloadDataSource(
             }
         }
         tasks.remove(record.id)
+        // 回执、广播和恢复对账共用同一个已消费的任务，不从全局包名或旧下载状态推断来源。
+        val request = record.request
+        if (request.installedVersionName.isNotBlank()) return // 更新另记入更新历史
+        runCatching {
+            installLog.record(
+                InstallHistoryEntry(
+                    packageName = request.packageName,
+                    displayName = request.displayName,
+                    versionName = request.versionName,
+                    apkSize = request.apkSize,
+                    icon = request.icon,
+                    action = InstallHistoryAction.INSTALL,
+                    success = true,
+                    timestamp = System.currentTimeMillis(),
+                    source = request.marketSource,
+                    appId = record.appId,
+                    installerMode = runCatching { preferences.mode().key }.getOrDefault(""),
+                ),
+            )
+        }.onFailure { debugLog("InstallHistory") { "record install ${request.packageName} failed: $it" } }
     }
 
     /** 手动 dex 优化（安装成功后 pm compile）；仅 Root/Shizuku，其余模式静默跳过。 */

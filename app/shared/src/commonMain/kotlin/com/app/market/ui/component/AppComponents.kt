@@ -97,6 +97,7 @@ import com.app.market.resources.ignore_permanent
 import com.app.market.resources.no_change_log
 import com.app.market.resources.search_ad_tag
 import com.app.market.resources.search_quickapp_tag
+import com.app.market.resources.update_required
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.util.allowColorSampling
 import com.app.market.ui.util.appDisplayName
@@ -106,7 +107,7 @@ import com.app.market.ui.util.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.CardColors
@@ -466,7 +467,7 @@ private fun LsposedModuleRow(
                 if (actionKind == AppActionKind.UPDATE) {
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "需要更新",
+                        text = stringResource(Res.string.update_required),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.primary,
                         modifier = Modifier

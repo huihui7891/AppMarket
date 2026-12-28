@@ -142,6 +142,7 @@ internal fun JsonElement?.dig(vararg keys: Any): JsonElement? {
     for (key in keys) {
         current = when {
             current is JsonArray && key is Int -> current.getOrNull(key)
+            current is JsonObject && key is Int -> current[key.toString()]
             current is JsonObject && key is String -> current[key]
             else -> return null
         }

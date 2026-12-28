@@ -6,15 +6,17 @@ import com.app.market.data.local.StringPreferenceKey
 object ThemePreferenceKeys {
     private const val NS = "theme_preferences"
     val EnableBlur = BooleanPreferenceKey(NS, "enable_blur")
-    val EnableFloatingBottomBar = BooleanPreferenceKey(NS, "enable_floating_bottom_bar")
-    val EnableFloatingBottomBarBlur = BooleanPreferenceKey(NS, "enable_floating_bottom_bar_blur")
-    /** 液态底栏三档：off=关闭 / classic=经典玻璃 / os4=OS4 液态玻璃。 */
+    /** App locale language code; empty means follow system. */
+    val AppLanguage = StringPreferenceKey(NS, "app_language")
+    /** 底栏样式：classic=iOS / os4=OS4。 */
     val LiquidBottomBarStyle = StringPreferenceKey(NS, "liquid_bottom_bar_style")
     /** 每个页面的右上角功能：pageKey -> off/search/download，序列化 key:value 逗号分隔。 */
     val TopRightFunctions = StringPreferenceKey(NS, "top_right_functions")
     val EnableNavigationBadge = BooleanPreferenceKey(NS, "enable_navigation_badge", true)
     val NavRailExpanded = BooleanPreferenceKey(NS, "nav_rail_expanded")
     val EnablePredictiveBack = BooleanPreferenceKey(NS, "enable_predictive_back")
+    /** 首次使用引导完成状态。 */
+    val OobeCompleted = BooleanPreferenceKey(NS, "oobe_completed")
     val PageScale = StringPreferenceKey(NS, "page_scale")
     val ColorMode = StringPreferenceKey(NS, "color_mode")
     val ColorSource = StringPreferenceKey(NS, "color_source")

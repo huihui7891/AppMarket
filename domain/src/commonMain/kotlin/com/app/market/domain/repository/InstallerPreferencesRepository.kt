@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.flowOf
 interface InstallerPreferencesRepository {
     suspend fun mode(): InstallerMode
     suspend fun setMode(mode: InstallerMode)
+
+    /** Requests only the platform grant required by the selected installation mode. */
+    suspend fun requestInstallModeAuthorization(mode: InstallerMode): Boolean =
+        mode == InstallerMode.STANDARD
+
     suspend fun thirdPartyInstallerPackage(): String
     suspend fun setThirdPartyInstallerPackage(packageName: String)
     /** Root 提权命令（默认 su）。 */

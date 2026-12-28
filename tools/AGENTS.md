@@ -59,6 +59,7 @@ rootfs 由使用者自行准备，且需要支持当前 Android 设备可执行�
 | `WORKSPACE` | 临时源码工作区 | `/var/tmp/appmarket-build` |
 | `GRADLE_USER_HOME` | Gradle 缓存目录 | `$WORKSPACE/gradle-home` |
 | `TASK_TOTAL` | 首次进度估算分母 | `146`；成功后用实际 Task 数校准 |
+| `PERF_STATS` | Gradle 任务性能报告 | 默认 `0`；设为 `1` 后保存到外层 `_build/performance/`，并在构建日志记录路径 |
 
 如果自动探测不适合你的 rootfs，在配置文件里明确填写路径即可。例如：
 

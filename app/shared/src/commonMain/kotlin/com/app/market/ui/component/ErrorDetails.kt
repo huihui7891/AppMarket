@@ -8,10 +8,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.app.market.i18n.appStringResource as stringResource
+import com.app.market.resources.Res
+import com.app.market.resources.error_abi
+import com.app.market.resources.error_auth
+import com.app.market.resources.error_connect
+import com.app.market.resources.error_forbidden
+import com.app.market.resources.error_not_found
+import com.app.market.resources.error_parse
+import com.app.market.resources.error_rate_limit
+import com.app.market.resources.error_server
+import com.app.market.resources.error_signature
+import com.app.market.resources.error_ssl
+import com.app.market.resources.error_storage
+import com.app.market.resources.error_timeout
+import com.app.market.resources.error_unknown_host
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Never infer a specific cause when the diagnostic does not establish one. */
+@Composable
 internal fun friendlyError(raw: String): String {
     val text = raw.lowercase()
     fun has(vararg words: String) = words.any(text::contains)
@@ -19,20 +35,20 @@ internal fun friendlyError(raw: String): String {
         Regex("(?:http(?:/\\d(?:\\.\\d)?)?\\s*(?:status|error|code)?\\s*[:=]?\\s*|status(?:\\s+code)?\\s*[:=]?\\s*|response\\s*[:=]?\\s*)$code\\b").containsMatchIn(text)
     }
     return when {
-        has("unknownhost", "unable to resolve host", "nodename nor servname", "name or service not known") -> "找不到服务器，请检查网络或 DNS 设置。"
-        has("timeout", "timed out", "超时") -> "操作等待超时，请稍后重试。"
-        has("connection refused", "failed to connect", "connectexception", "connection reset", "unreachable") -> "无法连接服务器，请检查网络或代理设置后重试。"
-        has("ssl", "tls", "certificate", "handshake") -> "安全连接未能建立，请检查网络、代理和设备时间。"
-        httpStatus(401) || has("unauthorized", "bad credentials") -> "身份验证失败，请检查登录信息或令牌。"
-        httpStatus(403) || has("forbidden", "permission denied", "securityexception") -> "没有完成操作所需的权限，或服务器拒绝了请求。"
-        httpStatus(404) -> "没有找到请求的内容，可能已被移除。"
-        httpStatus(429) || has("rate limit", "too many requests") -> "请求过于频繁，请稍后再试。"
-        httpStatus(500, 502, 503, 504) -> "服务器暂时无法处理请求，请稍后再试。"
-        has("no space left", "enospc", "insufficient storage") -> "存储空间不足，请清理空间后重试。"
+        has("unknownhost", "unable to resolve host", "nodename nor servname", "name or service not known") -> stringResource(Res.string.error_unknown_host)
+        has("timeout", "timed out", "超时") -> stringResource(Res.string.error_timeout)
+        has("connection refused", "failed to connect", "connectexception", "connection reset", "unreachable") -> stringResource(Res.string.error_connect)
+        has("ssl", "tls", "certificate", "handshake") -> stringResource(Res.string.error_ssl)
+        httpStatus(401) || has("unauthorized", "bad credentials") -> stringResource(Res.string.error_auth)
+        httpStatus(403) || has("forbidden", "permission denied", "securityexception") -> stringResource(Res.string.error_forbidden)
+        httpStatus(404) -> stringResource(Res.string.error_not_found)
+        httpStatus(429) || has("rate limit", "too many requests") -> stringResource(Res.string.error_rate_limit)
+        httpStatus(500, 502, 503, 504) -> stringResource(Res.string.error_server)
+        has("no space left", "enospc", "insufficient storage") -> stringResource(Res.string.error_storage)
         has("no_matching_abis", "failed to extract native libraries") ->
-            "安装包的原生库与本机 CPU 架构不匹配，无法安装；请换一个提供本机架构安装包的来源再试。"
-        has("signature", "signatures", "incompatible_update") -> "安装包可能与已安装应用不兼容，请检查签名和版本。"
-        has("parseexception", "malformed", "unexpected json", "serializationexception") -> "收到的数据无法解析，请稍后重试或更换来源。"
+            stringResource(Res.string.error_abi)
+        has("signature", "signatures", "incompatible_update") -> stringResource(Res.string.error_signature)
+        has("parseexception", "malformed", "unexpected json", "serializationexception") -> stringResource(Res.string.error_parse)
         else -> raw
     }
 }

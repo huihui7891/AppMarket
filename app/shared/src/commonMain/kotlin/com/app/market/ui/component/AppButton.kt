@@ -82,12 +82,13 @@ import com.app.market.resources.cancel_download_message
 import com.app.market.resources.cancel_download_title
 import com.app.market.resources.confirm
 import com.app.market.resources.download_paused
+import com.app.market.resources.download_resume
 import com.app.market.resources.downloading_short
 import com.app.market.resources.install
 import com.app.market.resources.download
 import com.app.market.resources.installing_short
 import com.app.market.ui.model.AppActionKind
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
@@ -481,7 +482,7 @@ private fun AppActionButtonContent(
                     }
                     DownloadProgressButton(
                         label = when (visibleDownloadState.phase) {
-                            DownloadPhase.PAUSED -> "继续"
+                            DownloadPhase.PAUSED -> stringResource(Res.string.download_resume)
                             DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
                             DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
                             DownloadPhase.DOWNLOADING -> if ((visibleDownloadState.progress ?: 0f) >= 100f) {

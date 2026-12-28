@@ -88,7 +88,7 @@ android {
     }
 
     androidResources {
-        localeFilters.addAll(listOf("en", "zh"))
+        localeFilters.addAll(listOf("en", "zh", "ja", "ko", "de", "fr", "es", "ru"))
     }
 
     dependenciesInfo {

@@ -87,7 +87,7 @@ import com.app.market.resources.update_source_all
 import com.app.market.resources.update_source_aggregate
 import com.app.market.ui.component.AppSearchField
 import com.app.market.ui.component.SearchSourceSwitch
-import com.app.market.ui.component.blur.BackgroundGlassProvider
+import com.app.market.ui.component.MarketPageContent
 import com.app.market.ui.component.backgroundCapsuleMaterial
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
@@ -109,13 +109,12 @@ import com.app.market.viewmodel.SearchUiState
 import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -248,16 +247,16 @@ fun SearchTab(
                 enter = expandHorizontally() + fadeIn(),
                 exit = shrinkHorizontally() + fadeOut(),
             ) {
-                Text(
-                    text = stringResource(Res.string.cancel),
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary,
+                Icon(
+                    imageVector = AppIcons.Close,
+                    contentDescription = stringResource(Res.string.cancel),
+                    tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier
                         .padding(start = 4.dp, end = if (isMainTab) 4.dp else 16.dp)
                         .padding(bottom = 6.dp).then(collapsingTopPadding)
                         .then(if (hasWallpaper) Modifier.backgroundCapsuleMaterial() else Modifier)
                         .clickable(interactionSource = null, indication = null, onClick = cancelSearch)
-                        .then(if (hasWallpaper) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
+                        .size(44.dp).padding(11.dp),
                 )
             }
         }
@@ -316,19 +315,16 @@ fun SearchTab(
             )
         },
     ) { innerPadding ->
-        val backdropModifier = if (page != null) Modifier.layerBackdrop(page) else Modifier
         val contentPadding = PaddingValues(
             start = 12.dp,
             end = 12.dp,
             top = innerPadding.calculateTopPadding() + PageVerticalPadding,
             bottom = bottomPadding + PageVerticalPadding,
         )
-        BackgroundGlassProvider {
+        MarketPageContent(page) {
             Crossfade(
                 targetState = state.loading && state.results.isEmpty(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(backdropModifier),
+                modifier = Modifier.fillMaxSize(),
                 label = "search",
             ) { fullScreenLoading ->
                 if (fullScreenLoading) {

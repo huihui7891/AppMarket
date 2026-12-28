@@ -22,6 +22,17 @@ import androidx.compose.ui.platform.LocalContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import java.io.File
+import com.app.market.i18n.appStringOrNull
+import com.app.market.i18n.appStringResource as stringResource
+import com.app.market.resources.Res
+import com.app.market.resources.startup_image_invalid
+import com.app.market.resources.startup_image_pick
+import com.app.market.resources.startup_image_read_failed
+import com.app.market.resources.startup_image_selected
+import com.app.market.resources.startup_image_summary
+import com.app.market.resources.startup_image_title
+import com.app.market.resources.startup_image_too_large
+import com.app.market.resources.startup_image_unselected
 
 private const val PREFS = "startup_image"
 private const val IMAGE = "startup_image.bin"
@@ -38,7 +49,7 @@ actual fun StartupImageSettings() {
             val temp = File(context.filesDir, "$IMAGE.tmp")
             val result = runCatching {
                 context.contentResolver.openInputStream(uri).use { input ->
-                    requireNotNull(input) { "无法读取图片" }
+                    requireNotNull(input) { appStringOrNull("startup_image_read_failed") ?: "无法读取图片" }
                     temp.outputStream().use { output ->
                         val buffer = ByteArray(8192)
                         var total = 0L
@@ -46,18 +57,18 @@ actual fun StartupImageSettings() {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= 20L * 1024 * 1024) { "图片不能超过 20 MB" }
+                            require(total <= 20L * 1024 * 1024) { appStringOrNull("startup_image_too_large") ?: "图片不能超过 20 MB" }
                             output.write(buffer, 0, count)
                         }
                     }
                 }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(temp.path, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "图片格式无效" }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { appStringOrNull("startup_image_invalid") ?: "图片格式无效" }
             }
             result.onSuccess { editing = true }.onFailure {
                 temp.delete()
-                Toast.makeText(context, it.message ?: "读取图片失败", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, it.message ?: appStringOrNull("startup_image_read_failed") ?: "读取图片失败", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -71,8 +82,8 @@ actual fun StartupImageSettings() {
     }
     Column {
         SwitchPreference(
-            title = "自定义背景图",
-            summary = "自定义应用背景图片",
+            title = stringResource(Res.string.startup_image_title),
+            summary = stringResource(Res.string.startup_image_summary),
             checked = enabled,
             onCheckedChange = { enabled = it; prefs.edit().putBoolean("enabled", it).apply() },
         )
@@ -83,8 +94,9 @@ actual fun StartupImageSettings() {
             exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
         ) {
             ArrowPreference(
-                title = "选择背景图片",
-                summary = if (hasImage) "已选择图片" else "请选择图片",
+                title = stringResource(Res.string.startup_image_pick),
+                summary = if (hasImage) stringResource(Res.string.startup_image_selected)
+                else stringResource(Res.string.startup_image_unselected),
                 onClick = { picker.launch("image/*") },
             )
         }

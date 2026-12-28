@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">App Store</string>
+    <string name="install_channel_name">Laden Sie den Fortschritt herunter und installieren Sie ihn</string>
+    <string name="install_alert_channel_name">Ergebnisse installieren</string>
+    <string name="install_notification_text">Download wird vorbereitet</string>
+    <string name="notif_phase_queued">Warten</string>
+    <string name="notif_phase_downloading">Herunterladen</string>
+    <string name="notif_phase_preparing">Vorbereiten</string>
+    <string name="notif_phase_installing">Installieren</string>
+    <string name="notif_phase_short_queued">Warten</string>
+    <string name="notif_phase_short_downloading">Herunterladen</string>
+    <string name="notif_phase_short_preparing">Vorbereiten</string>
+    <string name="notif_phase_short_installing">Installieren</string>
+    <string name="notif_multi_progress">%1$d/%2$d erledigt</string>
+    <string name="notif_awaiting_confirm">Warten auf Installationsbestätigung</string>
+    <string name="notif_tap_to_confirm">Tippen Sie, um mit der Installation fortzufahren</string>
+    <string name="notif_install_success">Installiert</string>
+    <string name="notif_download_complete">Download abgeschlossen</string>
+    <string name="notif_install_failed">Die Installation ist fehlgeschlagen</string>
+    <string name="notif_action_open">Offen</string>
+    <string name="notif_action_cancel">Stornieren</string>
+    <string name="notif_action_pause">Pause</string>
+</resources>

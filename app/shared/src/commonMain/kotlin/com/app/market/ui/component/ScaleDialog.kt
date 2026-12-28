@@ -11,9 +11,10 @@ import androidx.compose.ui.unit.dp
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
 import com.app.market.resources.confirm
+import com.app.market.resources.reset_default
 import com.app.market.resources.theme_page_scale
 import com.app.market.resources.theme_page_scale_range
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.component.AppTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -30,7 +31,7 @@ fun ScaleDialog(
     suffix: String = "%",
     valueFactor: Float = 100f,
     resetValue: Float? = null,
-    resetLabel: String = "恢复默认",
+    resetLabel: String? = null,
 ) {
     GlassAwareDialog(
         show = show,
@@ -55,7 +56,7 @@ fun ScaleDialog(
             },
         )
         DialogActions(
-            secondaryText = resetValue?.let { resetLabel } ?: stringResource(Res.string.cancel),
+            secondaryText = resetValue?.let { resetLabel ?: stringResource(Res.string.reset_default) } ?: stringResource(Res.string.cancel),
             onSecondary = {
                 if (resetValue != null) onScaleChange(resetValue)
                 onDismissRequest()

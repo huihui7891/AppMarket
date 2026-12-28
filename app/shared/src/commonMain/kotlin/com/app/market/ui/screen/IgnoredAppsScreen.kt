@@ -41,7 +41,7 @@ import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.component.SectionTitle
 import com.app.market.ui.util.appDisplayName
 import com.app.market.viewmodel.IgnoredAppsViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -88,12 +88,11 @@ fun IgnoredAppsScreen(
                 TopRightSelectAllButton(onClick = { viewModel.toggleMultiSelectAll() })
             }
         },
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

@@ -26,6 +26,24 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.translation.TranslationProvider
+import com.app.market.resources.translation
+import com.app.market.resources.translation_engine
+import com.app.market.resources.translation_engine_summary
+import com.app.market.resources.api_endpoint
+import com.app.market.resources.api_key
+import com.app.market.resources.model_id
+import com.app.market.resources.fetching_models
+import com.app.market.resources.fetch_models
+import com.app.market.resources.fetch_models_failed
+import com.app.market.resources.select_model
+import com.app.market.resources.translation_prompt
+import com.app.market.resources.testing
+import com.app.market.resources.test_connection
+import com.app.market.resources.available_result
+import com.app.market.resources.test_failed
+import com.app.market.resources.Res
+import com.app.market.i18n.appGetString
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.domain.repository.TranslationRepository
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
@@ -66,11 +84,10 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
     var testFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    MarketScaffold(title = "翻译", onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
+    MarketScaffold(title = stringResource(Res.string.translation), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -87,8 +104,8 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                     AppSpinnerPreference(
                         items = TranslationProvider.displayNames,
                         selectedIndex = provider.ordinal,
-                        title = "翻译引擎",
-                        summary = "详情页右上角翻译按钮使用的服务",
+                        title = stringResource(Res.string.translation_engine),
+                        summary = stringResource(Res.string.translation_engine_summary),
                         onSelectedIndexChange = { index ->
                             val target = TranslationProvider.entries.getOrNull(index) ?: return@AppSpinnerPreference
                             scope.launch { translations.setProvider(target) }
@@ -113,7 +130,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     baseUrlDraft = it
                                     scope.launch { translations.setAiBaseUrl(it) }
                                 },
-                                label = "接口地址",
+                                label = stringResource(Res.string.api_endpoint),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -123,7 +140,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     apiKeyDraft = it
                                     scope.launch { translations.setAiApiKey(it) }
                                 },
-                                label = "API Key",
+                                label = stringResource(Res.string.api_key),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -138,12 +155,12 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                         modelDraft = it
                                         scope.launch { translations.setAiModel(it) }
                                     },
-                                    label = "模型 ID",
+                                    label = stringResource(Res.string.model_id),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 AppTextButton(
-                                    text = if (busy) "拉取中" else "拉取模型",
+                                    text = if (busy) stringResource(Res.string.fetching_models) else stringResource(Res.string.fetch_models),
                                     enabled = !busy,
                                     glassCapsule = true,
                                     glassCornerRadius = 50.dp,
@@ -155,7 +172,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                                 .onSuccess { models = it }
                                                 .onFailure {
                                                     testFailed = true
-                                                    testResult = it.message ?: "拉取失败"
+                                                    testResult = it.message ?: appGetString(Res.string.fetch_models_failed)
                                                 }
                                             busy = false
                                         }
@@ -166,7 +183,7 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                 AppSpinnerPreference(
                                     items = models,
                                     selectedIndex = models.indexOf(modelDraft).coerceAtLeast(0),
-                                    title = "选择模型",
+                                    title = stringResource(Res.string.select_model),
                                     showValue = true,
                                     onSelectedIndexChange = { index ->
                                         val picked = models.getOrNull(index) ?: return@AppSpinnerPreference
@@ -182,12 +199,12 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     promptDraft = it
                                     scope.launch { translations.setAiPrompt(it) }
                                 },
-                                label = "翻译提示词",
+                                label = stringResource(Res.string.translation_prompt),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             // 只有 AI 需要「测试连接」：URL/Key/模型都可能填错
                             AppTextButton(
-                                 text = if (busy) "测试中…" else "测试连接",
+                                 text = if (busy) stringResource(Res.string.testing) else stringResource(Res.string.test_connection),
                                  enabled = !busy,
                                  colors = ButtonDefaults.textButtonColorsPrimary(),
                                  glassCapsule = true,
@@ -198,10 +215,10 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     testFailed = false
                                     scope.launch {
                                         runCatching { translations.testConnection() }
-                                            .onSuccess { testResult = "可用：" + it.take(60) }
+                                            .onSuccess { testResult = appGetString(Res.string.available_result, it.take(60)) }
                                             .onFailure {
                                                 testFailed = true
-                                                testResult = it.message ?: "测试失败"
+                                                testResult = it.message ?: appGetString(Res.string.test_failed)
                                             }
                                         busy = false
                                     }

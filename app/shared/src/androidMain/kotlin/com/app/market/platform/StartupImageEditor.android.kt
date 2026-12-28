@@ -1,5 +1,7 @@
 package com.app.market.platform
 
+import com.app.market.i18n.appStringOrNull
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
@@ -83,7 +85,7 @@ internal fun StartupImageEditor(source: File, destination: File, onDismiss: () -
             Text("✕", color = Color.White, fontSize = 24.sp, modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 40.dp).size(48.dp).background(Color(0x66000000), CircleShape).clickable(onClick = onDismiss).padding(11.dp))
             Text("✓", color = Color.White, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 40.dp).size(48.dp).background(Color(0x66000000), CircleShape).clickable {
                 if (bitmap == null || viewport.width <= 0 || viewport.height <= 0) {
-                    Toast.makeText(context, "无法读取图片", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, appStringOrNull("startup_image_read_failed") ?: "无法读取图片", Toast.LENGTH_LONG).show()
                 } else {
                     val result = runCatching {
                         val outputScale = minOf(1f, 2160f / max(viewport.width, viewport.height))
@@ -97,11 +99,11 @@ internal fun StartupImageEditor(source: File, destination: File, onDismiss: () -
                         canvas.drawBitmap(bitmap, null, RectF((viewport.width-w)/2+offset.x, (viewport.height-h)/2+offset.y, (viewport.width+w)/2+offset.x, (viewport.height+h)/2+offset.y), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                         val tmp = File(destination.parentFile, "${destination.name}.saved")
                         try {
-                            tmp.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) { "图片保存失败" } }
-                            check(tmp.renameTo(destination)) { "图片保存失败" }
+                            tmp.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) { appStringOrNull("startup_image_save_failed") ?: "图片保存失败" } }
+                            check(tmp.renameTo(destination)) { appStringOrNull("startup_image_save_failed") ?: "图片保存失败" }
                         } finally { tmp.delete(); output.recycle() }
                     }
-                    result.onSuccess { onSaved() }.onFailure { Toast.makeText(context, it.message ?: "图片保存失败", Toast.LENGTH_LONG).show() }
+                    result.onSuccess { onSaved() }.onFailure { Toast.makeText(context, it.message ?: appStringOrNull("startup_image_save_failed") ?: "图片保存失败", Toast.LENGTH_LONG).show() }
                 }
             }.padding(8.dp))
         }

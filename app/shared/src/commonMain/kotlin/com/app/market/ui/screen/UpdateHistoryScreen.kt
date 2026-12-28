@@ -46,6 +46,9 @@ import com.app.market.resources.date_yesterday
 import com.app.market.resources.expand_change_log
 import com.app.market.resources.no_update_history
 import com.app.market.resources.update_history
+import com.app.market.resources.history_version_change
+import com.app.market.resources.history_version_code
+import com.app.market.resources.history_time
 import com.app.market.resources.update_history_clear
 import com.app.market.resources.update_history_clear_confirm
 import com.app.market.ui.component.UpdateChangeLogText
@@ -74,7 +77,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
 import com.app.market.ui.component.GlassTopAppBarIconButton
@@ -118,7 +121,7 @@ fun UpdateHistoryScreen(
                 }
             }
         },
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         val groups = remember(entries) {
             entries.groupBy { localDateOf(it.installedAt) }
                 .map { (date, items) -> HistoryDayGroup(date, items) }
@@ -127,7 +130,6 @@ fun UpdateHistoryScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -197,9 +199,9 @@ fun UpdateHistoryScreen(
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
-                "版本变化" to "${entry.previousVersionName} → ${entry.versionName}",
-                "版本号" to entry.versionCode.takeIf { it > 0L }?.toString().orEmpty(),
-                "时间" to formatDateTimeFull(entry.installedAt),
+                stringResource(Res.string.history_version_change) to "${entry.previousVersionName} → ${entry.versionName}",
+                stringResource(Res.string.history_version_code) to entry.versionCode.takeIf { it > 0L }?.toString().orEmpty(),
+                stringResource(Res.string.history_time) to formatDateTimeFull(entry.installedAt),
             ),
             onDismiss = { showDetail = false },
             sourceLabel = entry.source?.let { appSourceLabel(it) },

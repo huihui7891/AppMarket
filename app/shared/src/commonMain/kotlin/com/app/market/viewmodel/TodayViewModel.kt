@@ -8,6 +8,7 @@ import com.app.market.domain.model.today.TodayFeaturedItem
 import com.app.market.domain.model.today.TodayFeedPage
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
+import com.app.market.i18n.appStringOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -176,7 +177,8 @@ class TodayViewModel(
                         it.copy(
                             article = article,
                             articleLoading = false,
-                            articleError = if (renderable) "" else "该推荐暂无图文内容",
+                            articleError = if (renderable) "" else
+                                appStringOrNull("today_article_empty") ?: "该推荐暂无图文内容",
                         )
                     }
                 }

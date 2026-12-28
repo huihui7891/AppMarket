@@ -27,11 +27,20 @@ import com.app.market.resources.download_connections
 import com.app.market.resources.download_connections_summary
 import com.app.market.resources.download_multi_thread
 import com.app.market.resources.download_multi_thread_summary
+import com.app.market.resources.dynamic_part_creation
+import com.app.market.resources.dynamic_part_creation_summary
+import com.app.market.resources.min_part_size
+import com.app.market.resources.min_part_size_summary
+import com.app.market.resources.multi_thread_unsupported
+import com.app.market.resources.part_max_retries
+import com.app.market.resources.part_max_retries_summary
+import com.app.market.resources.part_progress
+import com.app.market.resources.part_progress_summary
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.viewmodel.InstallerSettingsViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
@@ -49,12 +58,11 @@ fun MultiThreadSettingsScreen(
     MarketScaffold(
         title = stringResource(Res.string.download_multi_thread),
         onBack = onBack,
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -97,21 +105,21 @@ fun MultiThreadSettingsScreen(
                                 )
                                 // 以下三项对应 AB Download Manager 的 dynamicPartCreationMode / minPartSize / PART_MAX_TRIES
                                 SwitchPreference(
-                                    title = "显示分片进度",
-                                    summary = "在下载任务中显示各分片的下载进度",
+                                    title = stringResource(Res.string.part_progress),
+                                    summary = stringResource(Res.string.part_progress_summary),
                                     checked = state.showPartProgress,
                                     onCheckedChange = viewModel::setShowPartProgress,
                                 )
                                 SwitchPreference(
-                                    title = "动态分段",
-                                    summary = "分片下完后把最大的剩余分片对半劈开，交给空闲连接继续下载",
+                                    title = stringResource(Res.string.dynamic_part_creation),
+                                    summary = stringResource(Res.string.dynamic_part_creation_summary),
                                     checked = state.dynamicPartCreationEnabled,
                                     onCheckedChange = viewModel::setDynamicPartCreationEnabled,
                                 )
                                 val minPartSizeOptions = listOf(64L, 128L, 256L, 512L, 1024L, 2048L, 4096L, 8192L).map { it * 1024 }
                                 AppSpinnerPreference(
-                                    title = "最小分片大小",
-                                    summary = "剩余量小于该值就不再继续劈分",
+                                    title = stringResource(Res.string.min_part_size),
+                                    summary = stringResource(Res.string.min_part_size_summary),
                                     items = minPartSizeOptions.map {
                                         if (it >= 1024L * 1024) "${it / (1024L * 1024)}MB" else "${it / 1024}KB"
                                     },
@@ -124,8 +132,8 @@ fun MultiThreadSettingsScreen(
                                 )
                                 val partRetryOptions = listOf(3, 5, 10, 20)
                                 AppSpinnerPreference(
-                                    title = "分片重试次数",
-                                    summary = "单个分片下载失败后的最大重试次数",
+                                    title = stringResource(Res.string.part_max_retries),
+                                    summary = stringResource(Res.string.part_max_retries_summary),
                                     items = partRetryOptions.map { it.toString() },
                                     selectedIndex = partRetryOptions
                                         .indexOf(state.partMaxRetries)
@@ -138,7 +146,7 @@ fun MultiThreadSettingsScreen(
                         }
                     } else {
                         Text(
-                            text = "当前设备不支持多线程下载",
+                            text = stringResource(Res.string.multi_thread_unsupported),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             style = MiuixTheme.textStyles.body2,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),

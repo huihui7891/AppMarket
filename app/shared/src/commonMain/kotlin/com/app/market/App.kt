@@ -1,5 +1,14 @@
 package com.app.market
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.Rect
+import com.app.market.ui.screen.oobeExpandFrom
+import androidx.compose.ui.zIndex
+import com.app.market.ui.screen.OobeExpandMillis
+import com.app.market.ui.screen.oobeRevealProgress
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Image
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -32,7 +41,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +51,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.app.market.domain.model.install.InstallUserAction
 import com.app.market.domain.model.market.MarketLink
 import com.app.market.domain.model.theme.ThemeColorMode
@@ -51,6 +63,7 @@ import com.app.market.domain.repository.InstallerPreferencesRepository
 import com.app.market.domain.repository.ProfileRepository
 import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
+import com.app.market.i18n.AppStringsStore
 import com.app.market.platform.ApplyPredictiveBackPreference
 import com.app.market.platform.UiPlatform
 import com.app.market.platform.rememberSystemMonetSeed
@@ -69,18 +82,19 @@ import com.app.market.resources.installer_delta_fallback_toast
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.DialogActions
 import com.app.market.ui.navigation.AppNavigation
+import com.app.market.ui.screen.OobeScreen
 import com.app.market.ui.theme.LocalEnableBlur
 import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.LocalAppDarkTheme
-import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.theme.LocalLiquidBottomBarStyle
 import com.app.market.ui.theme.LocalEnableNavigationBadge
 import com.app.market.ui.util.LocalStripAppNameSubtitle
-import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appGetString as getString
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -108,6 +122,33 @@ fun App(
     val uiPlatform = koinInject<UiPlatform>()
     val updatePrefs = koinInject<UpdatePreferencesRepository>()
     val themePrefs = koinInject<ThemePreferencesRepository>()
+    val themePreferencesInitialized by themePrefs.initialized.collectAsStateWithLifecycle()
+    val appLanguagePreference by themePrefs.appLanguage.collectAsStateWithLifecycle()
+    LaunchedEffect(appLanguagePreference) { AppStringsStore.load(appLanguagePreference) }
+    var oobeRequested by rememberSaveable { mutableStateOf(false) }
+    var firstUse by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(themePreferencesInitialized) {
+        if (themePreferencesInitialized && firstUse == null) {
+            firstUse = !themePrefs.oobeCompleted.value
+            if (firstUse == true) themePrefs.setOobeCompleted(true)
+        }
+    }
+    var startBounds by remember { mutableStateOf<Rect?>(null) }
+    val enteringApp = startBounds != null
+    var homeSession by rememberSaveable { mutableStateOf(0) }
+    val expansion = remember(enteringApp) { Animatable(0f) }
+    LaunchedEffect(enteringApp) {
+        if (!enteringApp) return@LaunchedEffect
+        expansion.animateTo(1f, tween(OobeExpandMillis, easing = LinearEasing))
+        firstUse = false
+        oobeRequested = false
+        startBounds = null
+    }
+    val oobeVisibility = resolveAppOobeVisibility(
+        preferencesInitialized = themePreferencesInitialized && firstUse != null,
+        oobeCompleted = firstUse != true,
+        oobeRequested = oobeRequested,
+    )
     val themeColorMode by themePrefs.colorMode.collectAsStateWithLifecycle()
     val themeColorSource by themePrefs.colorSource.collectAsStateWithLifecycle()
     val themeSeedColor by themePrefs.seedColor.collectAsStateWithLifecycle()
@@ -115,7 +156,6 @@ fun App(
     val themeColorSpec by themePrefs.colorSpec.collectAsStateWithLifecycle()
     val amoledDark by themePrefs.amoledDark.collectAsStateWithLifecycle()
     val enableBlur by themePrefs.enableBlur.collectAsStateWithLifecycle()
-    val enableFloatingBottomBar by themePrefs.enableFloatingBottomBar.collectAsStateWithLifecycle()
     val liquidBottomBarStyle by themePrefs.liquidBottomBarStyle.collectAsStateWithLifecycle()
     val enableNavigationBadge by themePrefs.enableNavigationBadge.collectAsStateWithLifecycle()
     val enablePredictiveBack by themePrefs.enablePredictiveBack.collectAsStateWithLifecycle()
@@ -260,7 +300,6 @@ fun App(
             LocalOpaqueSurface provides themeColors.surface,
             LocalAppBackgroundImage provides backgroundImage,
             LocalAppDarkTheme provides themeIsDark,
-            LocalEnableFloatingBottomBar provides (backgroundImage != null || enableFloatingBottomBar),
             LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
@@ -295,17 +334,44 @@ fun App(
                                         contentScale = ContentScale.Crop,
                                     )
                                 }
-                                AppNavigation(
-                                    externalDetailLink = externalDetailLink,
-                                    externalDetailQuery = externalDetailQuery,
-                                    onExternalDetailConsumed = onExternalDetailConsumed,
-                                    externalSearchKeyword = externalSearchKeyword,
-                                    onExternalSearchConsumed = onExternalSearchConsumed,
-                                    externalOpenDownloads = externalOpenDownloads,
-                                    onExternalDownloadsConsumed = onExternalDownloadsConsumed,
-                                    externalManualQuery = externalManualQuery,
-                                    onExternalManualConsumed = onExternalManualConsumed,
-                                )
+                                if (oobeVisibility.showNavigation || enteringApp) {
+                                    val origin = startBounds
+                                    val home = Modifier.fillMaxSize()
+                                    Box(if (origin == null) home else home.zIndex(1f).oobeExpandFrom(
+                                        origin,
+                                        progress = { oobeRevealProgress(expansion.value) },
+                                        opacity = { if (oobeRevealProgress(expansion.value) > 0f) 1f else 0f },
+                                    )) {
+                                        key(homeSession) {
+                                            AppNavigation(
+                                                externalDetailLink = externalDetailLink,
+                                                externalDetailQuery = externalDetailQuery,
+                                                onExternalDetailConsumed = onExternalDetailConsumed,
+                                                externalSearchKeyword = externalSearchKeyword,
+                                                onExternalSearchConsumed = onExternalSearchConsumed,
+                                                externalOpenDownloads = externalOpenDownloads,
+                                                onExternalDownloadsConsumed = onExternalDownloadsConsumed,
+                                                externalManualQuery = externalManualQuery,
+                                                onExternalManualConsumed = onExternalManualConsumed,
+                                                onOpenOobe = { oobeRequested = true },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!themePreferencesInitialized) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        InfiniteProgressIndicator()
+                                    }
+                                }
+                                if (oobeVisibility.showOnboarding) {
+                                    OobeScreen(enteringApp = enteringApp, appEnterProgress = { expansion.value }) { bounds ->
+                                        if (startBounds == null) {
+                                            // A replay must land on the configured home tab, not the Misc route.
+                                            if (oobeRequested) homeSession++
+                                            startBounds = bounds
+                                        }
+                                    }
+                                }
                             }
                             InstallFailureDialog(
                                 show = failureMessage != null,

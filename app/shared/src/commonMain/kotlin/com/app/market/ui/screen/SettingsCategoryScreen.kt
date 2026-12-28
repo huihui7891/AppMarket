@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.CommentSourceSetting
 import com.app.market.domain.repository.ReleaseTokenRepository
@@ -67,8 +69,35 @@ import com.app.market.resources.filter_reservation_apps
 import com.app.market.resources.filter_reservation_apps_summary
 import com.app.market.resources.focus_notification_optimization
 import com.app.market.resources.general
+import com.app.market.resources.language
 import com.app.market.resources.ignored_apps
 import com.app.market.resources.ignored_apps_summary
+import com.app.market.resources.settings_include_prerelease
+import com.app.market.resources.settings_include_prerelease_summary
+import com.app.market.resources.settings_prefer_newer_results
+import com.app.market.resources.settings_prefer_newer_results_summary
+import com.app.market.resources.settings_show_multiple_sources
+import com.app.market.resources.settings_show_multiple_sources_summary
+import com.app.market.resources.settings_exact_search
+import com.app.market.resources.settings_exact_search_summary
+import com.app.market.resources.download_engine
+import com.app.market.resources.download_engine_system_summary
+import com.app.market.resources.download_engine_builtin_summary
+import com.app.market.resources.download_engine_builtin
+import com.app.market.resources.download_engine_system
+import com.app.market.resources.download_notification
+import com.app.market.resources.download_notification_off
+import com.app.market.resources.download_notification_normal
+import com.app.market.resources.download_notification_live
+import com.app.market.resources.download_notification_island
+import com.app.market.resources.install_history
+import com.app.market.resources.install_history_summary
+import com.app.market.resources.misc
+import com.app.market.resources.misc_summary
+import com.app.market.resources.translation
+import com.app.market.resources.translation_summary
+import com.app.market.resources.language_summary
+import com.app.market.resources.language_system
 import com.app.market.resources.installer_delta_fallback_notice
 import com.app.market.resources.installer_delta_fallback_notice_summary
 import com.app.market.resources.installer_delta_update
@@ -126,7 +155,7 @@ import com.app.market.ui.component.UpdateSourceSelectionPicker
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.viewmodel.InstallerSettingsViewModel
 import com.app.market.viewmodel.UpdatesViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import com.app.market.ui.component.BackgroundAwareCard as Card
@@ -202,11 +231,10 @@ fun SettingsCategoryScreen(
         SettingsCategories.DOWNLOAD_INSTALL -> stringResource(Res.string.settings_section_download_install)
         else -> stringResource(Res.string.general)
     }
-    MarketScaffold(title = title, onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
+    MarketScaffold(title = title, onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -450,8 +478,8 @@ fun SettingsCategoryScreen(
                             val includePrerelease by updatesViewModel.includePrereleaseUpdates
                                 .collectAsStateWithLifecycle()
                             SwitchPreference(
-                                title = "包含预览版更新",
-                                summary = "GitHub / LSPosed 来源把 prerelease、beta、rc 版本也算作新版本",
+                                title = stringResource(Res.string.settings_include_prerelease),
+                                summary = stringResource(Res.string.settings_include_prerelease_summary),
                                 checked = includePrerelease,
                                 onCheckedChange = updatesViewModel::setIncludePrereleaseUpdates,
                             )
@@ -497,21 +525,21 @@ fun SettingsCategoryScreen(
                             val preferHigherVersion by updatesViewModel.searchPreferHigherVersion.collectAsStateWithLifecycle()
                             val showMultipleSources by updatesViewModel.searchShowMultipleSources.collectAsStateWithLifecycle()
                             SwitchPreference(
-                                title = "优先显示较新版本",
-                                summary = "同一应用来自多个来源时，优先选择版本号较高的结果；版本相同或未知时按来源优先级选择",
+                                title = stringResource(Res.string.settings_prefer_newer_results),
+                                summary = stringResource(Res.string.settings_prefer_newer_results_summary),
                                 checked = preferHigherVersion,
                                 onCheckedChange = updatesViewModel::setSearchPreferHigherVersion,
                             )
                             SwitchPreference(
-                                title = "显示同应用的多个来源",
-                                summary = "同一应用在不同来源的搜索结果分别显示",
+                                title = stringResource(Res.string.settings_show_multiple_sources),
+                                summary = stringResource(Res.string.settings_show_multiple_sources_summary),
                                 checked = showMultipleSources,
                                 onCheckedChange = updatesViewModel::setSearchShowMultipleSources,
                             )
                             // 精确搜索等搜索过滤设置保留在「搜索」分类；来源多选在「来源」分类（与更新来源同处）
                             SwitchPreference(
-                                title = "精确搜索",
-                                summary = "只保留标题或包名命中的结果，去掉商店推荐的无关项",
+                                title = stringResource(Res.string.settings_exact_search),
+                                summary = stringResource(Res.string.settings_exact_search_summary),
                                 checked = exactSearch,
                                 onCheckedChange = updatesViewModel::setExactSearch,
                             )
@@ -539,12 +567,12 @@ fun SettingsCategoryScreen(
                             val concurrentDownloadOptions = listOf(1, 2, 3, 4, 6, 8)
                             // 下载器选择排第一：内置（分片并发/断点续传/增量更新）或系统 DownloadManager
                             AppSpinnerPreference(
-                                title = "下载器",
+                                title = stringResource(Res.string.download_engine),
                                 summary = when {
-                                    installerState.downloadEngineIsSystem -> "由 Android 系统下载，完成后由 AppMarket 处理安装包"
-                                    else -> "内置下载器：多线程分片、断点续传、增量更新"
+                                    installerState.downloadEngineIsSystem -> stringResource(Res.string.download_engine_system_summary)
+                                    else -> stringResource(Res.string.download_engine_builtin_summary)
                                 },
-                                items = listOf("内置下载器", "系统下载器"),
+                                items = listOf(stringResource(Res.string.download_engine_builtin), stringResource(Res.string.download_engine_system)),
                                 selectedIndex = if (installerState.downloadEngineIsSystem) 1 else 0,
                                 onSelectedIndexChange = { installerSettingsViewModel.setDownloadEngine(it == 1) },
                             )
@@ -579,19 +607,19 @@ fun SettingsCategoryScreen(
                             if (installerState.installationSupported) {
                                 if (installerState.focusNotificationSupported) {
                                     val styleValues = listOf("off", "normal", "live", "island")
-                                    val styleLabels = listOf("关闭", "普通", "实时通知", "小米超级岛")
+                                    val styleLabels = listOf(stringResource(Res.string.download_notification_off), stringResource(Res.string.download_notification_normal), stringResource(Res.string.download_notification_live), stringResource(Res.string.download_notification_island))
                                     val styleIndex = styleValues
                                         .indexOf(installerState.downloadNotificationStyle)
                                         .coerceAtLeast(0)
                                     // 副标题跟着当前选项走：岛那档沿用原来的白名单提示
                                     val styleSummary = when (styleValues[styleIndex]) {
-                                        "off" -> "关闭下载与安装过程中的通知"
-                                        "normal" -> "普通进度通知"
-                                        "live" -> "安卓原生实时活动通知"
+                                        "off" -> stringResource(Res.string.download_notification_off)
+                                        "normal" -> stringResource(Res.string.download_notification_normal)
+                                        "live" -> stringResource(Res.string.download_notification_live)
                                         else -> stringResource(Res.string.xiaomi_island_optimization_summary)
                                     }
                                     AppSpinnerPreference(
-                                        title = "下载通知",
+                                        title = stringResource(Res.string.download_notification),
                                         summary = styleSummary,
                                         items = styleLabels,
                                         selectedIndex = styleIndex,
@@ -609,13 +637,29 @@ fun SettingsCategoryScreen(
                                 )
                             }
                             ArrowPreference(
-                                title = "安装历史",
-                                summary = "记录每次安装的结果，失败原因也能回看",
+                                title = stringResource(Res.string.install_history),
+                                summary = stringResource(Res.string.install_history_summary),
                                 onClick = onNavigateInstallHistory,
                             )
                         }
                         else -> {
                             // 通用：名称精简/剪贴板识别/设备信息/主题/关于
+                            val languageCodes = listOf("", "zh", "en", "ja", "ko", "de", "fr", "es", "ru")
+                            val languageNames = listOf(
+                                stringResource(Res.string.language_system),
+                                "简体中文", "English", "日本語", "한국어", "Deutsch", "Français", "Español", "Русский",
+                            )
+                            val appLanguage by themePreferences.appLanguage.collectAsStateWithLifecycle()
+                            val languageScope = rememberCoroutineScope()
+                            AppSpinnerPreference(
+                                title = stringResource(Res.string.language),
+                                summary = stringResource(Res.string.language_summary),
+                                items = languageNames,
+                                selectedIndex = languageCodes.indexOf(appLanguage).coerceAtLeast(0),
+                                onSelectedIndexChange = { index ->
+                                    languageScope.launch { themePreferences.setAppLanguage(languageCodes[index]) }
+                                },
+                            )
                             // 首页 = 启动第一个页面；已被挪到「主题」页里（启动页）
                             // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
                             ArrowPreference(
@@ -643,13 +687,13 @@ fun SettingsCategoryScreen(
                                 onClick = onNavigateGithubMirror,
                             )
                             ArrowPreference(
-                                title = "杂项",
-                                summary = "名称精简、剪贴板识别、日志",
+                                title = stringResource(Res.string.misc),
+                                summary = stringResource(Res.string.misc_summary),
                                 onClick = onNavigateMisc,
                             )
                             ArrowPreference(
-                                title = "翻译",
-                                summary = "翻译引擎、AI接口地址与密钥",
+                                title = stringResource(Res.string.translation),
+                                summary = stringResource(Res.string.translation_summary),
                                 onClick = onNavigateTranslation,
                             )
                             ArrowPreference(

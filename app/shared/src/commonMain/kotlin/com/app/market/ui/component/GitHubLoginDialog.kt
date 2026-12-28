@@ -39,7 +39,7 @@ import com.app.market.ui.theme.glassAccentFill
 import com.app.market.ui.theme.glassNeutralSolid
 import com.app.market.ui.theme.isGlassMode
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

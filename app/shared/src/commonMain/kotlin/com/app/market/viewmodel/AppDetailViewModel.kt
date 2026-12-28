@@ -14,6 +14,7 @@ import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.domain.model.market.isReservation
+import com.app.market.i18n.appStringOrNull
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.MarketRepository
 import com.app.market.domain.repository.MarketSourceRepository
@@ -39,6 +40,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
 const val APP_NOT_LISTED_MESSAGE = "应用商店尚未收录此应用"
+
+/** 详情加载失败：固定的未收录提示按当前界面语言显示，其他错误原样透传。 */
+private fun localizeAppDetailError(message: String?): String {
+    if (message == null || message == APP_NOT_LISTED_MESSAGE) {
+        return appStringOrNull("app_not_listed_message") ?: APP_NOT_LISTED_MESSAGE
+    }
+    return message
+}
 
 @Immutable
 data class AppDetailUiState(
@@ -267,7 +276,7 @@ class AppDetailViewModel(
                 throw error
             } catch (error: Throwable) {
                 _uiState.update {
-                    it.copy(loading = false, errorMessage = error.message ?: APP_NOT_LISTED_MESSAGE)
+                    it.copy(loading = false, errorMessage = localizeAppDetailError(error.message))
                 }
             }
         }
@@ -356,7 +365,11 @@ class AppDetailViewModel(
                 if (assets.none { it.name == _selectedAssetName.value }) {
                     _selectedAssetName.value = assets.firstOrNull()?.name
                 }
-            }.onFailure { uiPlatform.showToast(it.message ?: "获取下载附件失败") }
+            }.onFailure {
+                uiPlatform.showToast(
+                    it.message ?: appStringOrNull("fetch_download_attachments_failed") ?: "获取下载附件失败",
+                )
+            }
         }
         _moduleReleasesLoading.value = true
         releasesJob = viewModelScope.launch {
@@ -382,7 +395,11 @@ class AppDetailViewModel(
                             }
                         }
                     }
-                }.onFailure { uiPlatform.showToast(it.message ?: "获取历史版本失败") }
+                }.onFailure {
+                    uiPlatform.showToast(
+                        it.message ?: appStringOrNull("fetch_historical_versions_failed") ?: "获取历史版本失败",
+                    )
+                }
             } finally {
                 if (releasesGeneration == moduleReleasesGeneration) _moduleReleasesLoading.value = false
             }

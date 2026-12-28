@@ -15,16 +15,15 @@ import com.app.market.resources.about_icon_settings
 import com.app.market.ui.component.BackgroundAwareCard
 import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.PageVerticalPadding
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 internal fun AboutIconSettingsScreen(onBack: () -> Unit) {
-    MarketScaffold(title = stringResource(Res.string.about_icon_settings), onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
+    MarketScaffold(title = stringResource(Res.string.about_icon_settings), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier.fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

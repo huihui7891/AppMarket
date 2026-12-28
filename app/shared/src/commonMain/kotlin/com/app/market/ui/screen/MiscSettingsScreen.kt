@@ -11,6 +11,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.resources.Res
+import com.app.market.resources.oobe_reopen
+import com.app.market.resources.oobe_reopen_summary
+import com.app.market.resources.misc
+import com.app.market.resources.page_cache
+import com.app.market.resources.page_cache_summary
+import com.app.market.resources.clear_cache
+import com.app.market.resources.clear_cache_summary
+import com.app.market.resources.logs
+import com.app.market.resources.logs_summary
+import com.app.market.resources.log_limit
+import com.app.market.resources.log_limit_summary
+import com.app.market.resources.log_limit_unlimited
 import com.app.market.resources.misc_share_log
 import com.app.market.resources.misc_share_log_summary
 import com.app.market.resources.strip_name_subtitle
@@ -19,7 +31,7 @@ import com.app.market.ui.component.MarketScaffold
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.viewmodel.UpdatesViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import com.app.market.ui.component.AppSwitchPreference as SwitchPreference
 import com.app.market.ui.component.AppArrowPreference as ArrowPreference
@@ -33,6 +45,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 @Composable
 fun MiscSettingsScreen(
     onBack: () -> Unit,
+    onOpenOobe: () -> Unit,
     updatesViewModel: UpdatesViewModel,
 ) {
     val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
@@ -41,13 +54,12 @@ fun MiscSettingsScreen(
     val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
     // 日志限制档位：字节数 → 显示文案（0 = 不限制）
     val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
-    val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", "不限制")
+    val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", stringResource(Res.string.log_limit_unlimited))
 
-    MarketScaffold(title = "杂项", onBack = onBack) { innerPadding, backdropModifier, scrollBehavior ->
+    MarketScaffold(title = stringResource(Res.string.misc), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -67,33 +79,38 @@ fun MiscSettingsScreen(
                         onCheckedChange = updatesViewModel::setStripAppNameSubtitle,
                     )
                     SwitchPreference(
-                        title = "页面缓存",
-                        summary = "先显示缓存，再联网刷新；关闭后不读取或保存页面缓存",
+                        title = stringResource(Res.string.page_cache),
+                        summary = stringResource(Res.string.page_cache_summary),
                         checked = pageCacheEnabled,
                         onCheckedChange = updatesViewModel::setPageCacheEnabled,
                     )
                     ArrowPreference(
-                        title = "清除缓存",
-                        summary = "清除页面、更新列表及翻译缓存",
+                        title = stringResource(Res.string.clear_cache),
+                        summary = stringResource(Res.string.clear_cache_summary),
                         onClick = updatesViewModel::clearPageCaches,
                     )
                     SwitchPreference(
-                        title = "日志",
-                        summary = "记录运行日志到应用私有目录，可通过下方「日志分享」导出",
+                        title = stringResource(Res.string.logs),
+                        summary = stringResource(Res.string.logs_summary),
                         checked = logEnabled,
                         onCheckedChange = updatesViewModel::setLogEnabled,
                     )
                     AppSpinnerPreference(
                         items = logLimitLabels,
                         selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
-                        title = "日志限制",
-                        summary = "超过上限时截断旧日志，只保留最新内容",
+                        title = stringResource(Res.string.log_limit),
+                        summary = stringResource(Res.string.log_limit_summary),
                         onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
                     )
                     ArrowPreference(
                         title = stringResource(Res.string.misc_share_log),
                         summary = stringResource(Res.string.misc_share_log_summary),
                         onClick = { updatesViewModel.shareLogFile() },
+                    )
+                    ArrowPreference(
+                        title = stringResource(Res.string.oobe_reopen),
+                        summary = stringResource(Res.string.oobe_reopen_summary),
+                        onClick = onOpenOobe,
                     )
                 }
             }

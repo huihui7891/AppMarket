@@ -10,15 +10,17 @@ import kotlinx.coroutines.flow.StateFlow
 /** Persisted appearance and navigation preferences shared by all UI targets. */
 interface ThemePreferencesRepository {
     val initialized: StateFlow<Boolean>
+    val appLanguage: StateFlow<String>
+    suspend fun setAppLanguage(value: String)
     val enableBlur: StateFlow<Boolean>
-    val enableFloatingBottomBar: StateFlow<Boolean>
-    val enableFloatingBottomBarBlur: StateFlow<Boolean>
     val liquidBottomBarStyle: StateFlow<String>
     /** 每个页面的右上角功能：pageKey -> off / search / download。 */
     val topRightFunctions: StateFlow<Map<String, String>>
     val enableNavigationBadge: StateFlow<Boolean>
     val navRailExpanded: StateFlow<Boolean>
     val enablePredictiveBack: StateFlow<Boolean>
+    /** 是否已完成首次使用引导。 */
+    val oobeCompleted: StateFlow<Boolean>
     val pageScale: StateFlow<Float>
     val colorMode: StateFlow<ThemeColorMode>
     val colorSource: StateFlow<ThemeColorSource>
@@ -35,13 +37,12 @@ interface ThemePreferencesRepository {
     /** 底栏标签顺序（BottomBarTab key 列表；空 = 默认顺序）。 */
     val bottomBarTabOrder: StateFlow<List<String>>
     suspend fun setEnableBlur(value: Boolean)
-    suspend fun setEnableFloatingBottomBar(value: Boolean)
-    suspend fun setEnableFloatingBottomBarBlur(value: Boolean)
     suspend fun setLiquidBottomBarStyle(value: String) {}
     suspend fun setTopRightFunction(pageKey: String, value: String)
     suspend fun setEnableNavigationBadge(value: Boolean)
     suspend fun setNavRailExpanded(value: Boolean)
     suspend fun setEnablePredictiveBack(value: Boolean)
+    suspend fun setOobeCompleted(value: Boolean)
     /** 底栏内容缩放：1f = 默认。OS4 与「经典」底栏各存一份。 */
     val bottomBarScaleOs4: StateFlow<Float>
     val bottomBarScaleClassic: StateFlow<Float>

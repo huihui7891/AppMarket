@@ -15,6 +15,7 @@ import com.app.market.domain.model.profile.SamsungStoreRegion
 import com.app.market.domain.model.profile.oppoRequestContext
 import com.app.market.domain.model.profile.requestContext
 import com.app.market.domain.repository.ProfileRepository
+import com.app.market.i18n.appStringOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,7 +61,8 @@ class DeviceProfileViewModel(
                 googleRepo.resetGoogleIdentity()
                 refreshGoogleGsfId()
                 if (googleGsfId.value.isBlank()) {
-                    googleGsfIdError.value = "云端没有返回设备 ID，请检查代理是否可用后重试"
+                    googleGsfIdError.value = appStringOrNull("profile_gsf_missing")
+                        ?: "云端没有返回设备 ID，请检查代理是否可用后重试"
                 }
             } catch (e: Throwable) {
                 // 鉴权分发器（auroraoss）走网络：代理没开/被墙时连接会直接失败，
@@ -69,10 +71,17 @@ class DeviceProfileViewModel(
                 googleGsfIdError.value = when {
                     raw.contains("127.0.0.1") || raw.contains("Failed to connect", true) ||
                         raw.contains("refused", true) ->
-                        "无法连接本机代理（$raw）：请到「设置 → 代理」确认内核已启动"
+                        appStringOrNull("profile_proxy_connect_error", raw)
+                            ?: "无法连接本机代理（$raw）：请到「设置 → 代理」确认内核已启动"
                     raw.contains("鉴权", true) || raw.contains("auth", true) ->
-                        "Google 鉴权服务不可用：$raw"
-                    else -> "获取失败：${raw.ifBlank { e::class.simpleName ?: "未知错误" }}"
+                        appStringOrNull("profile_google_auth_unavailable", raw)
+                            ?: "Google 鉴权服务不可用：$raw"
+                    else -> {
+                        val detail = raw.ifBlank {
+                            e::class.simpleName ?: appStringOrNull("unknown_error") ?: "未知错误"
+                        }
+                        appStringOrNull("profile_fetch_failed", detail) ?: "获取失败：$detail"
+                    }
                 }
             } finally {
                 googleGsfIdLoading.value = false
@@ -283,9 +292,12 @@ class DeviceProfileViewModel(
     fun defaultTemplateName(): String {
         val used = _templates.value.mapTo(mutableSetOf()) { it.name }
         var index = 1
-        while ("模板$index" in used) index++
-        return "模板$index"
+        while (templateCandidateName(index) in used) index++
+        return templateCandidateName(index)
     }
+
+    private fun templateCandidateName(index: Int): String =
+        appStringOrNull("profile_template_default_name", index) ?: "模板$index"
 
     fun saveTemplate(name: String, appSource: AppSource) = mutate {
         val profile = _profiles.value[appSource] ?: return@mutate

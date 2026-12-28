@@ -18,7 +18,7 @@ internal class ShizukuInstallerBackend(
     override val mode: InstallerMode = InstallerMode.SHIZUKU
 
     override suspend fun open(installerPackageName: String?): PackageInstallerAccess {
-        requirePermission()
+        ensureShizukuPermission()
         return factory.create(
             wrapBinder = { binder -> ShizukuBinderWrapper(binder) },
             // 会话归属决定「安装来源」：Google Play 来源的应用会校验 installer,
@@ -26,41 +26,41 @@ internal class ShizukuInstallerBackend(
             callerPackageName = installerPackageName ?: XIAOMI_MARKET_PACKAGE_NAME,
         )
     }
+}
 
-    private suspend fun requirePermission() {
-        if (!Shizuku.pingBinder()) {
+internal suspend fun ensureShizukuPermission() {
+    if (!Shizuku.pingBinder()) {
+        throw InstallPipelineException(
+            InstallFailureCode.SHIZUKU_UNAVAILABLE,
+            "Shizuku service is not running",
+        )
+    }
+    if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return
+
+    val requestCode = Random.nextInt()
+    val result = CompletableDeferred<Int>()
+    val listener = Shizuku.OnRequestPermissionResultListener { code, grantResult ->
+        if (code == requestCode) result.complete(grantResult)
+    }
+    Shizuku.addRequestPermissionResultListener(listener)
+    try {
+        Shizuku.requestPermission(requestCode)
+        val grantResult = try {
+            withTimeout(60_000L.milliseconds) { result.await() }
+        } catch (error: TimeoutCancellationException) {
             throw InstallPipelineException(
-                InstallFailureCode.SHIZUKU_UNAVAILABLE,
-                "Shizuku service is not running",
+                InstallFailureCode.SHIZUKU_PERMISSION_DENIED,
+                "Shizuku permission request timed out",
+                error,
             )
         }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return
-
-        val requestCode = Random.nextInt()
-        val result = CompletableDeferred<Int>()
-        val listener = Shizuku.OnRequestPermissionResultListener { code, grantResult ->
-            if (code == requestCode) result.complete(grantResult)
+        if (grantResult != PackageManager.PERMISSION_GRANTED) {
+            throw InstallPipelineException(
+                InstallFailureCode.SHIZUKU_PERMISSION_DENIED,
+                "Shizuku permission was denied",
+            )
         }
-        Shizuku.addRequestPermissionResultListener(listener)
-        try {
-            Shizuku.requestPermission(requestCode)
-            val grantResult = try {
-                withTimeout(60_000L.milliseconds) { result.await() }
-            } catch (error: TimeoutCancellationException) {
-                throw InstallPipelineException(
-                    InstallFailureCode.SHIZUKU_PERMISSION_DENIED,
-                    "Shizuku permission request timed out",
-                    error,
-                )
-            }
-            if (grantResult != PackageManager.PERMISSION_GRANTED) {
-                throw InstallPipelineException(
-                    InstallFailureCode.SHIZUKU_PERMISSION_DENIED,
-                    "Shizuku permission was denied",
-                )
-            }
-        } finally {
-            Shizuku.removeRequestPermissionResultListener(listener)
-        }
+    } finally {
+        Shizuku.removeRequestPermissionResultListener(listener)
     }
 }

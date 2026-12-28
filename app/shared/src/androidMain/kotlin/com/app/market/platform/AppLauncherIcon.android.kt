@@ -33,7 +33,7 @@ import com.app.market.resources.Res
 import com.app.market.resources.about_icon_classic
 import com.app.market.resources.about_icon_new
 import com.app.market.resources.about_icon_launcher_error
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -44,12 +44,12 @@ private const val NEW = "new"
 private const val CLASSIC = "classic"
 
 private fun Context.aboutIconPrefs() = getSharedPreferences("about_icon", Context.MODE_PRIVATE)
-private fun SharedPreferences.selection(context: Context): String = when (val value = getString(SELECTION, NEW)) {
+private fun SharedPreferences.selection(context: Context): String = when (val value = getString(SELECTION, CLASSIC)) {
     NEW -> NEW
     CLASSIC -> CLASSIC
     else -> if (context.packageManager.getComponentEnabledSetting(
         ComponentName(context.packageName, "com.app.market.LauncherClassic")
-    ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) CLASSIC else NEW
+    ) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) CLASSIC else NEW
 }
 
 private fun Context.switchLauncherIcon(classic: Boolean) {
@@ -100,7 +100,10 @@ private fun AboutIconImage(selection: String, contentDescription: String?, modif
         val icon = if (selection == CLASSIC) {
             requireNotNull(context.getDrawable(R.drawable.about_icon_classic)).toBitmap()
         } else {
-            context.packageManager.getApplicationIcon(context.applicationInfo).toBitmap()
+            val alias = ComponentName(context.packageName, "com.app.market.LauncherNew")
+            @Suppress("DEPRECATION")
+            val iconId = context.packageManager.getActivityInfo(alias, PackageManager.MATCH_DISABLED_COMPONENTS).icon
+            requireNotNull(context.getDrawable(iconId)).toBitmap()
         }
         icon.asImageBitmap()
     }

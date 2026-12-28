@@ -11,7 +11,12 @@ import com.app.market.resources.source_taptap
 import com.app.market.resources.source_vivo
 import com.app.market.resources.source_wandoujia
 import com.app.market.resources.source_xiaomi
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.resources.source_coolapk
+import com.app.market.resources.source_kuaibao
+import com.app.market.resources.source_appchina
+import com.app.market.resources.source_tencent
+import com.app.market.resources.source_box7723
+import com.app.market.i18n.appStringResource as stringResource
 
 @Composable
 fun appSourceLabel(source: AppSource): String = when (source) {
@@ -23,13 +28,12 @@ fun appSourceLabel(source: AppSource): String = when (source) {
     AppSource.HONOR -> stringResource(Res.string.source_honor)
     AppSource.HUAWEI -> stringResource(Res.string.source_huawei)
     AppSource.TAPTAP -> stringResource(Res.string.source_taptap)
-    // TODO: source_coolapk 资源访问器未生成，先用字面量，后续补 i18n
     AppSource.GOOGLE -> "Google Play"
-    AppSource.COOLAPK -> "酷安"
-    AppSource.KUAIBAO -> "好游快爆"
-    AppSource.APPCHINA -> "应用汇"
-    AppSource.TENCENT -> "应用宝"
-    AppSource.BOX7723 -> "7723游戏盒"
+    AppSource.COOLAPK -> stringResource(Res.string.source_coolapk)
+    AppSource.KUAIBAO -> stringResource(Res.string.source_kuaibao)
+    AppSource.APPCHINA -> stringResource(Res.string.source_appchina)
+    AppSource.TENCENT -> stringResource(Res.string.source_tencent)
+    AppSource.BOX7723 -> stringResource(Res.string.source_box7723)
     AppSource.FDROID -> "F-Droid"
     AppSource.APKPURE -> "APKPure"
     AppSource.APTOIDE -> "Aptoide"

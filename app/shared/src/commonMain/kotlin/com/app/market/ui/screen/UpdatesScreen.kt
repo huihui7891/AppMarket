@@ -166,7 +166,7 @@ import com.app.market.ui.util.formatSize
 import com.app.market.ui.util.markdownToHtml
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.viewmodel.UpdatesViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults

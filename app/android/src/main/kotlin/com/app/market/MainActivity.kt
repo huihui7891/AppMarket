@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,8 +83,15 @@ class MainActivity : ComponentActivity(), KoinComponent {
             val manualQuery by externalManualQuery.collectAsState()
             val preferencesReady by updatePreferences.initialized.collectAsState()
             val themePreferencesReady by themePreferences.initialized.collectAsState()
+            val appLanguage by themePreferences.appLanguage.collectAsState()
             val appReady = preferencesReady && themePreferencesReady
-            if (appReady) {
+            LaunchedEffect(appReady, appLanguage) {
+                if (appReady) {
+                    com.app.market.i18n.AppStringsStore.load(appLanguage)
+                    com.app.market.i18n.NativeAppLanguageStore.set(applicationContext, appLanguage)
+                }
+            }
+            if (appReady && com.app.market.i18n.AppStringsStore.loaded) {
                 App(
                     externalDetailLink = detailRequest?.link,
                     externalDetailQuery = detailRequest?.encodedQuery,

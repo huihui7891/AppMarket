@@ -24,6 +24,11 @@ import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
+import com.app.market.i18n.appStringResource as stringResource
+import com.app.market.resources.Res
+import com.app.market.resources.download
+import com.app.market.resources.multi_select_all
+import com.app.market.resources.nav_search
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.theme.isGlassMode
@@ -64,7 +69,7 @@ fun DownloadStatusButton(
         if (active == null) {
             Icon(
                 imageVector = AppIcons.Download,
-                contentDescription = "下载",
+                contentDescription = stringResource(Res.string.download),
                 tint = MiuixTheme.colorScheme.onSurface,
                 modifier = Modifier.size(28.dp),
             )
@@ -132,7 +137,7 @@ fun TopRightSearchButton(
     TopRightActionShell(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = AppIcons.Search,
-            contentDescription = "搜索",
+            contentDescription = stringResource(Res.string.nav_search),
             tint = MiuixTheme.colorScheme.onSurface,
             modifier = Modifier.size(28.dp),
         )
@@ -152,7 +157,7 @@ fun TopRightSelectAllButton(
     TopRightActionShell(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = AppIcons.SelectAll,
-            contentDescription = "全选",
+            contentDescription = stringResource(Res.string.multi_select_all),
             // 未全选用普通色，全部选中后才变主题蓝
             tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
             modifier = Modifier.size(28.dp),

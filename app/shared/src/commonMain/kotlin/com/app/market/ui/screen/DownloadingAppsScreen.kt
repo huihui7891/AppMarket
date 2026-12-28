@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.selection.SelectionContainer
 import com.app.market.resources.expand_change_log
+import com.app.market.resources.collapse_change_log
 import com.app.market.resources.version_transition
 import com.app.market.resources.version_transition_label
 import com.app.market.ui.component.AppActionButton
@@ -112,7 +113,7 @@ import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.toPlainStoreText
 import com.app.market.ui.util.appSourceBrandBrush
 import com.app.market.viewmodel.DownloadingAppsViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -305,10 +306,8 @@ fun DownloadingAppsScreen(
             title = title,
             onBack = onBack,
             actions = moreActions,
-        ) { innerPadding, backdropModifier, scrollBehavior ->
-            Box(Modifier.padding(top = innerPadding.calculateTopPadding()).then(backdropModifier)) {
-                listContent(Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), PaddingValues())
-            }
+        ) { innerPadding, scrollBehavior ->
+            listContent(Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), innerPadding)
         }
     } else {
         MainTabScaffold(
@@ -627,7 +626,9 @@ private fun DownloadingAppRow(
                     }
                     if (overflows || expanded) {
                         Text(
-                            text = if (expanded) "收起" else stringResource(Res.string.expand_change_log),
+                            text = stringResource(
+                                if (expanded) Res.string.collapse_change_log else Res.string.expand_change_log,
+                            ),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .clickable(interactionSource = null, indication = null) { expanded = !expanded },

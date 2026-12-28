@@ -1,20 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">App Store</string>
     <string name="about_icon_settings">Switch icon</string>
     <string name="about_icon_new">New icon</string>
     <string name="about_icon_classic">Classic icon</string>
     <string name="about_icon_launcher_error">Could not switch the launcher icon.</string>
-
-    <!-- Navigation -->
     <string name="nav_today">Today</string>
+    <string name="today_home">Home</string>
     <string name="nav_updates">Updates</string>
     <string name="nav_search">Search</string>
     <string name="nav_downloads">Downloads</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_games">Games</string>
     <string name="nav_apps">Apps</string>
-
-    <!-- Common -->
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
@@ -26,13 +24,9 @@
     <string name="loading">Loading…</string>
     <string name="view">View</string>
     <string name="view_more">View more</string>
-
-    <!-- Today -->
     <string name="featured">Featured</string>
     <string name="recommended">Recommended</string>
     <string name="golden_award">Golden Award</string>
-
-    <!-- Actions -->
     <string name="install">Install</string>
     <string name="download">Download</string>
     <string name="update">Update</string>
@@ -42,7 +36,7 @@
     <string name="more_options">More options</string>
     <string name="share">Share</string>
     <string name="share_link_copied">Link copied</string>
-    <string name="share_failed">Couldn\'t share</string>
+    <string name="share_failed">Couldn't share</string>
     <string name="open_in_other_app_store">Open in another app store</string>
     <string name="no_other_app_store">No other app store was found</string>
     <string name="save_image">Save image</string>
@@ -53,8 +47,6 @@
     <string name="open_failed">Unable to open app</string>
     <string name="download_failed">Download failed</string>
     <string name="reserve">Pre-order</string>
-
-    <!-- Updates -->
     <string name="updates_title">App updates</string>
     <string name="check_updates">Check updates</string>
     <string name="available_updates">Available updates</string>
@@ -78,8 +70,6 @@
     <string name="version_transition_label">Version:</string>
     <string name="version_transition">%1$s → %2$s</string>
     <string name="collapse_change_log">Collapse</string>
-
-    <!-- Search -->
     <string name="search_hint">Search apps</string>
     <string name="search_games_hint">Search games</string>
     <string name="search_apps_hint">Search apps</string>
@@ -89,24 +79,28 @@
     <string name="search_history">Search history</string>
     <string name="clear_history">Clear</string>
     <string name="search_history_clear_confirm">Clear all search history?</string>
-
-    <!-- Settings -->
+    <string name="language">Language</string>
+    <string name="language_summary">App display language</string>
+    <string name="language_system">System default</string>
     <string name="settings">Settings</string>
     <string name="general">General</string>
+    <string name="oobe_complete_title">Setup complete</string>
+    <string name="oobe_start">Get started</string>
+    <string name="oobe_continue">Next</string>
+    <string name="oobe_install_permission_title">Choose an installation method</string>
+    <string name="oobe_reopen">View welcome screen</string>
+    <string name="oobe_reopen_summary">View the welcome screen again</string>
     <string name="theme">Theme</string>
     <string name="theme_summary">Appearance and navigation behavior</string>
     <string name="theme_enable_blur">Blur</string>
     <string name="theme_enable_blur_summary">Use blurred surfaces where supported</string>
-    <string name="theme_floating_bottom_bar">Floating bottom bar</string>
-    <string name="theme_floating_bottom_bar_summary">Use a floating style for the bottom navigation bar</string>
     <string name="theme_top_right_action">Right-top function</string>
     <string name="theme_top_right_action_summary">Set the top-right button for each page (Downloads page cannot choose Download; Search page cannot choose Search)</string>
     <string name="theme_top_right_action_page_summary">Button shown at the top-right of this page</string>
     <string name="top_right_action_off">Off</string>
     <string name="top_right_action_search">Search</string>
     <string name="top_right_action_download">Download</string>
-    <string name="theme_enable_glass">Liquid glass</string>
-    <string name="theme_enable_glass_summary">Apply a translucent glass effect to the floating bottom bar</string>
+    <string name="bottom_bar_style">Bottom bar style</string>
     <string name="theme_navigation_badge">Navigation badge</string>
     <string name="theme_navigation_badge_summary">Show the number of apps that can be updated</string>
     <string name="theme_predictive_back">Predictive back</string>
@@ -198,7 +192,7 @@
     <string name="game_search_source">Game source</string>
     <string name="game_search_source_summary">Source used when searching games</string>
     <string name="show_update_source">Show source</string>
-    <string name="show_update_source_summary">Show each app\'s source on update cards when the update source is All</string>
+    <string name="show_update_source_summary">Show each app's source on update cards when the update source is All</string>
     <string name="update_source_summary">Used to check for app updates</string>
     <string name="update_source_priority">Update source priority</string>
     <string name="update_source_priority_summary">The earlier-ranked source wins</string>
@@ -255,8 +249,6 @@
     <string name="profile_save_template">Save as template</string>
     <string name="profile_delete_template_confirm">Delete template "%1$s"?</string>
     <string name="profile_template_name">Template name</string>
-
-    <!-- Installer -->
     <string name="installer_section">Installer</string>
     <string name="installer_section_summary">Choose the installer and package storage options</string>
     <string name="installer_mode_default">Standard installation</string>
@@ -277,9 +269,9 @@
     <string name="install_permission_settings_unavailable">Unable to open installation permission settings</string>
     <string name="install_failed_title">Installation failed</string>
     <string name="installing_short">Installing</string>
-    <string name="install_waiting_message">Preparing installation for &quot;%1$s&quot;...</string>
+    <string name="install_waiting_message">Preparing installation for "%1$s"...</string>
     <string name="install_success_title">Installation complete</string>
-    <string name="install_success_message">&quot;%1$s&quot; was installed successfully.</string>
+    <string name="install_success_message">"%1$s" was installed successfully.</string>
     <string name="waiting_install_confirmation">Waiting for installation</string>
     <string name="installer_delta_update">Delta updates</string>
     <string name="installer_delta_update_summary">Download and synthesize patch files when available</string>
@@ -323,8 +315,6 @@
     <string name="xiaomi_island_optimization">Xiaomi Super Island optimization</string>
     <string name="focus_notification_optimization">Xiaomi focus notification optimization</string>
     <string name="xiaomi_island_optimization_summary">Requires Shizuku authorization or a module that bypasses the whitelist</string>
-
-    <!-- App detail -->
     <string name="app_detail">App detail</string>
     <string name="detail_failed">Failed to load detail</string>
     <string name="preview">Preview</string>
@@ -354,8 +344,6 @@
     <string name="app_update_time">Updated</string>
     <string name="app_size">Size</string>
     <string name="package_name">Package name</string>
-
-    <!-- Ignored apps -->
     <string name="ignored_apps">Ignored updates</string>
     <string name="ignored_apps_summary">View and restore updates you've ignored</string>
     <string name="ignored_permanent">Permanently ignored</string>
@@ -365,14 +353,10 @@
     <string name="ignore_once">Ignore this version</string>
     <string name="ignore_permanent">Ignore permanently</string>
     <string name="system_app_tag">System app</string>
-
-    <!-- About -->
     <string name="about">About</string>
     <string name="about_summary">Version info and project link</string>
     <string name="about_title">About</string>
     <string name="about_open_source_licenses">Open source licenses</string>
-
-    <!-- Update history -->
     <string name="update_history">Update history</string>
     <string name="update_history_summary">Installs and updates completed through this app</string>
     <string name="saved_packages">Saved installers</string>
@@ -422,6 +406,7 @@
     <string name="about_appharbor">Trove</string>
     <string name="about_fork_source">Fork source</string>
     <string name="about_original_upstream">Original upstream</string>
+    <string name="about_license_intro_hyperceiler">OOBE reference</string>
     <string name="about_license_intro_miuix">HyperOS-style Compose UI component library</string>
     <string name="about_license_intro_kyant">Compose liquid glass effect implementation</string>
     <string name="about_license_intro_cmp">Cross-platform Compose UI runtime</string>
@@ -530,7 +515,6 @@
     <string name="only_uninstalled">Only show not installed</string>
     <string name="proxy_unreachable">Proxy is not running (port %1$s)</string>
     <string name="proxy_unreachable_hint">Open Settings → Proxy and start the built-in core again, or change the port.</string>
-    <string name="liquid_style_off">Off</string>
     <string name="liquid_style_classic">iOS</string>
     <string name="liquid_style_os4">OS4</string>
     <string name="installer_mode_system">System privilege silent install</string>
@@ -542,4 +526,213 @@
     <string name="google_account_anonymous">Anonymous %1$s</string>
     <string name="google_account_delete_title">Remove account?</string>
     <string name="google_account_delete_summary">Remove %1$s from AppMarket? This does not remove it from your device.</string>
+    <string name="settings_include_prerelease">Include preview updates</string>
+    <string name="settings_include_prerelease_summary">Count prerelease, beta, and rc releases from GitHub / LSPosed sources as new versions</string>
+    <string name="settings_prefer_newer_results">Prefer newer versions</string>
+    <string name="settings_prefer_newer_results_summary">When an app appears from multiple sources, prefer the result with the higher version; use source priority when versions are equal or unknown</string>
+    <string name="settings_show_multiple_sources">Show results from multiple sources</string>
+    <string name="settings_show_multiple_sources_summary">Show search results for the same app from different sources separately</string>
+    <string name="settings_exact_search">Exact search</string>
+    <string name="settings_exact_search_summary">Keep only title or package-name matches and remove unrelated store recommendations</string>
+    <string name="download_engine">Downloader</string>
+    <string name="download_engine_system_summary">Downloaded by Android; AppMarket handles the package after the download finishes</string>
+    <string name="download_engine_builtin_summary">Built-in downloader with multi-connection, resumable, and delta downloads</string>
+    <string name="download_engine_builtin">Built-in downloader</string>
+    <string name="download_engine_system">System downloader</string>
+    <string name="download_notification">Download notifications</string>
+    <string name="download_notification_off">Off</string>
+    <string name="download_notification_normal">Standard</string>
+    <string name="download_notification_live">Live activity notification</string>
+    <string name="download_notification_island">Xiaomi Super Island</string>
+    <string name="install_history">Install history</string>
+    <string name="install_history_summary">Review the result and failure reason for each installation</string>
+    <string name="misc">Miscellaneous</string>
+    <string name="misc_summary">Name trimming, clipboard detection, and logs</string>
+    <string name="translation">Translation</string>
+    <string name="translation_summary">Translation engine, AI endpoint, and credentials</string>
+    <string name="update_required">Update required</string>
+    <string name="close">Close</string>
+    <string name="default">Default</string>
+    <string name="reset_default">Reset to default</string>
+    <string name="available">Available</string>
+    <string name="page_cache">Page cache</string>
+    <string name="page_cache_summary">Show cached content first, then refresh online; when off, page cache is neither read nor written</string>
+    <string name="clear_cache">Clear cache</string>
+    <string name="clear_cache_summary">Clear page, update-list and translation caches</string>
+    <string name="logs">Logs</string>
+    <string name="logs_summary">Write logs to the app's private directory; use “Share log” below to export them</string>
+    <string name="log_limit">Log size limit</string>
+    <string name="log_limit_summary">Truncate old logs once the limit is exceeded and keep only the newest entries</string>
+    <string name="log_limit_unlimited">Unlimited</string>
+    <string name="translation_engine">Translation engine</string>
+    <string name="translation_engine_summary">Service used by the translate button in the top-right of app details</string>
+    <string name="api_endpoint">API endpoint</string>
+    <string name="api_key">API key</string>
+    <string name="model_id">Model ID</string>
+    <string name="fetching_models">Fetching…</string>
+    <string name="fetch_models">Fetch models</string>
+    <string name="fetch_models_failed">Failed to fetch models</string>
+    <string name="select_model">Select model</string>
+    <string name="translation_prompt">Translation prompt</string>
+    <string name="testing">Testing…</string>
+    <string name="test_connection">Test connection</string>
+    <string name="available_result">Available: %1$s</string>
+    <string name="test_failed">Test failed</string>
+    <string name="part_progress">Show segment progress</string>
+    <string name="part_progress_summary">Show the progress of each segment in download tasks</string>
+    <string name="dynamic_part_creation">Dynamic segmentation</string>
+    <string name="dynamic_part_creation_summary">After a segment finishes, split the largest remaining segment in half and give it to an idle connection</string>
+    <string name="min_part_size">Minimum segment size</string>
+    <string name="min_part_size_summary">Stop splitting when the remaining size is below this value</string>
+    <string name="part_max_retries">Segment retries</string>
+    <string name="part_max_retries_summary">Maximum retries after a single segment fails to download</string>
+    <string name="multi_thread_unsupported">This device does not support multi-threaded downloads</string>
+    <string name="clear_records">Clear records</string>
+    <string name="no_install_records">No installation records</string>
+    <string name="clear_install_history">Clear install history</string>
+    <string name="clear_install_history_summary">All installation records will be deleted and cannot be restored.</string>
+    <string name="operation_type">Operation</string>
+    <string name="status">Status</string>
+    <string name="success">Success</string>
+    <string name="failure">Failure</string>
+    <string name="version_name">Version name</string>
+    <string name="size">Size</string>
+    <string name="time">Time</string>
+    <string name="install_method">Install method</string>
+    <string name="action_succeeded">%1$s succeeded</string>
+    <string name="action_failed">%1$s failed</string>
+    <string name="history_source">Source</string>
+    <string name="view_app_detail">%1$s · View app details ›</string>
+    <string name="failure_reason">Failure reason</string>
+    <string name="install_date_ymd">%1$d-%2$d-%3$d</string>
+    <string name="privilege_command_label">Custom privilege command (default su)</string>
+    <string name="running_as_system_app">Running as a system app</string>
+    <string name="available_privilege">Available (%1$s)</string>
+    <string name="bottom_bar_customize">Bottom bar customization</string>
+    <string name="bottom_bar_size">Bottom bar size</string>
+    <string name="bottom_bar_height">Bottom bar height</string>
+    <string name="bottom_bar_icon_spacing">Icon spacing</string>
+    <string name="about_gitlab_repository">GitLab repository</string>
+    <string name="about_github_repository">GitHub repository</string>
+    <string name="about_license_intro_komi">Reference project for GitHub rankings and discovery</string>
+    <string name="proxy_core_dialog_title">mihomo core</string>
+    <string name="proxy_core_uninstalling">Uninstalling core…</string>
+    <string name="proxy_core_downloading_detail">Downloading · %1$d%%</string>
+    <string name="proxy_core_checking">Checking for core updates…</string>
+    <string name="proxy_core_installed_version">Installed %1$s</string>
+    <string name="proxy_core_not_installed">Core not installed</string>
+    <string name="proxy_core_latest_version">Latest version %1$s</string>
+    <string name="proxy_core_restart_new">A new core has been downloaded. Restart the app to apply it.</string>
+    <string name="proxy_core_restart_removed">The core has been removed. Restart the app to finish uninstalling.</string>
+    <string name="proxy_core_uninstall_busy">Uninstalling…</string>
+    <string name="proxy_core_uninstall">Uninstall core</string>
+    <string name="proxy_core_uninstall_failed">Failed to uninstall the core. Please try again.</string>
+    <string name="proxy_core_downloading_short">Downloading…</string>
+    <string name="proxy_core_update">Update core</string>
+    <string name="proxy_core_redownload">Download again</string>
+    <string name="proxy_core_icon_description">Download or update core</string>
+    <string name="proxy_connected_node">Connected · %1$s</string>
+    <string name="proxy_subscription_info">Subscription info</string>
+    <string name="proxy_random_port">Random port</string>
+    <string name="proxy_test_failed">Latency test failed %1$d/%2$d</string>
+    <string name="proxy_node_failed">%1$s · failed</string>
+    <string name="proxy_speed_summary">%1$d/%2$d · fastest %3$s · average %4$s ms</string>
+    <string name="proxy_port_invalid">Port must be between 1024 and 65535</string>
+    <string name="proxy_core_port_invalid">Invalid core port</string>
+    <string name="proxy_clash_running_short">Connected · %1$s</string>
+    <string name="history_version_change">Version change</string>
+    <string name="history_version_code">Version code</string>
+    <string name="history_time">Time</string>
+    <string name="today_default_title">Today's recommendation</string>
+    <string name="today_article_empty">No content is available for this recommendation</string>
+    <string name="cache_cleared">Cache cleared</string>
+    <string name="clear_cache_failed">Failed to clear cache</string>
+    <string name="log_share_opened">Log sharing opened</string>
+    <string name="log_share_failed">Log sharing failed</string>
+    <string name="log_share_unsupported">Log sharing is not supported on this platform</string>
+    <string name="app_not_listed_message">This app is not listed in the app store yet</string>
+    <string name="fetch_download_attachments_failed">Failed to get download attachments</string>
+    <string name="fetch_historical_versions_failed">Failed to get historical versions</string>
+    <string name="download_info_timeout">Timed out getting download information. Check your network and try again.</string>
+    <string name="search_request_timeout">Search request timed out (%1$d ms)</string>
+    <string name="unknown_error">Unknown error</string>
+    <string name="no_translatable_content">There is nothing to translate yet</string>
+    <string name="translation_failed">Translation failed</string>
+    <string name="translation_in_progress">Translating</string>
+    <string name="translated">Translated</string>
+    <string name="detail_open_source_link">Open source link</string>
+    <string name="detail_tab_readme">README</string>
+    <string name="detail_tab_versions">Versions</string>
+    <string name="detail_tab_info">Info</string>
+    <string name="detail_readme_load_failed">README failed to load (GitHub API may be flaky) · Tap to retry</string>
+    <string name="detail_module_attachments">Module attachments</string>
+    <string name="detail_package_name_label">Package name: %1$s</string>
+    <string name="detail_installed_label">✓ Installed %1$s</string>
+    <string name="detail_attachments">Attachments</string>
+    <string name="detail_history_load_failed">Could not load historical versions (GitHub API may be flaky) · Tap to retry</string>
+    <string name="detail_no_older_versions">No older versions</string>
+    <string name="detail_collapse_versions">Hide version history</string>
+    <string name="detail_show_versions">Show version history</string>
+    <string name="detail_homepage">Home page</string>
+    <string name="detail_collaborators">Collaborators</string>
+    <string name="detail_back_to_source">Back · %1$s</string>
+    <string name="detail_document_load_failed">Could not load this document</string>
+    <string name="detail_loading_dots">Loading…</string>
+    <string name="profile_default_name">Google Play device profile</string>
+    <string name="profile_gsf_label">Google identity ID (GSF)</string>
+    <string name="profile_gsf_getting">Fetching…</string>
+    <string name="profile_gsf_refresh">Fetch again</string>
+    <string name="profile_region_auto">Auto</string>
+    <string name="profile_region_gsf_missing">The cloud returned no device ID. Check whether the proxy is available and try again.</string>
+    <string name="profile_proxy_connect_error">Unable to connect to the local proxy (%1$s). Check that the core is started in Settings → Proxy.</string>
+    <string name="profile_google_auth_unavailable">Google authentication service is unavailable: %1$s</string>
+    <string name="profile_fetch_failed">Fetch failed: %1$s</string>
+    <string name="error_unknown_host">Server not found. Check your network or DNS settings.</string>
+    <string name="error_timeout">The operation timed out. Please try again later.</string>
+    <string name="error_connect">Could not connect to the server. Check your network or proxy settings and try again.</string>
+    <string name="error_ssl">Could not establish a secure connection. Check your network, proxy and device time.</string>
+    <string name="error_auth">Authentication failed. Check your sign-in information or token.</string>
+    <string name="error_forbidden">You do not have permission to complete this action, or the server rejected the request.</string>
+    <string name="error_not_found">The requested content was not found and may have been removed.</string>
+    <string name="error_rate_limit">Too many requests. Please try again later.</string>
+    <string name="error_server">The server cannot process the request right now. Please try again later.</string>
+    <string name="error_storage">Not enough storage space. Free up space and try again.</string>
+    <string name="error_abi">The package's native libraries do not match this device's CPU architecture. Try a source that provides a build for this architecture.</string>
+    <string name="error_signature">The package may be incompatible with the installed app. Check its signature and version.</string>
+    <string name="error_parse">The received data could not be parsed. Try again later or switch sources.</string>
+    <string name="no_options">No options</string>
+    <string name="profile_gsf_missing">The cloud did not return a device ID. Check that the proxy is available and try again.</string>
+    <string name="profile_template_default_name">Template %1$d</string>
+    <string name="source_kuaibao">Kuaibao</string>
+    <string name="source_appchina">AppChina</string>
+    <string name="source_tencent">MyApp</string>
+    <string name="source_box7723">7723 Games</string>
+    <string name="github_chart_trending">Trending</string>
+    <string name="github_chart_releases">New releases</string>
+    <string name="github_chart_popular">Most popular</string>
+    <string name="github_topic_all">All</string>
+    <string name="github_topic_ai">AI</string>
+    <string name="github_topic_privacy">Privacy</string>
+    <string name="github_topic_networking">Networking</string>
+    <string name="github_topic_media">Media</string>
+    <string name="github_topic_social">Social</string>
+    <string name="github_topic_reading">Reading</string>
+    <string name="github_topic_tools">Tools</string>
+    <string name="github_ranking">Ranking</string>
+    <string name="github_discover">Discover</string>
+    <string name="today_install_count">%1$s installs</string>
+    <string name="date_time_full">%2$d/%3$d/%1$d %4$s:%5$s</string>
+    <string name="count_small_divisor">1000</string>
+    <string name="count_big_divisor">1000000</string>
+    <string name="count_unit_small">K</string>
+    <string name="count_unit_big">M</string>
+    <string name="startup_image_title">Custom background image</string>
+    <string name="startup_image_summary">Use a custom image as the app background</string>
+    <string name="startup_image_pick">Choose background image</string>
+    <string name="startup_image_selected">Image selected</string>
+    <string name="startup_image_unselected">No image selected</string>
+    <string name="startup_image_read_failed">Could not read the image</string>
+    <string name="startup_image_too_large">The image must not exceed 20 MB</string>
+    <string name="startup_image_invalid">Invalid image format</string>
+    <string name="startup_image_save_failed">Could not save the image</string>
 </resources>

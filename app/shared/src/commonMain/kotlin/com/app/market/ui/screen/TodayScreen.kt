@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.today.TodayArticle
 import com.app.market.domain.model.today.TodayFeaturedItem
+import com.app.market.resources.today_default_title
 import com.app.market.resources.Res
 import com.app.market.resources.golden_award
 import com.app.market.resources.nav_today
@@ -72,14 +73,13 @@ import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.util.appSourceLabel
 import com.app.market.ui.widget.MiuixDropdown
 import com.app.market.ui.component.PageVerticalPadding
-import com.app.market.ui.theme.LocalEnableFloatingBottomBar
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.todayAwardLabel
 import com.app.market.ui.util.todayAppSummary
 import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -108,7 +108,6 @@ fun TodayTab(
     val pendingUpdates =
         if (updateState != null && !updateState.loading) updateState.updates else emptyList()
     // 今日页不再展示「应用待更新」卡片（更新统一去「更新」页看）
-    val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
 
 
     LaunchedEffect(listState, viewModel) {
@@ -131,11 +130,7 @@ fun TodayTab(
     MainTabScaffold(
         title = stringResource(Res.string.nav_today),
         isContentScrolled = listState.canScrollBackward,
-        bottomTransitionHeight = if (enableFloatingBottomBar) {
-            bottomPadding + PageVerticalPadding
-        } else {
-            0.dp
-        },
+        bottomTransitionHeight = bottomPadding + PageVerticalPadding,
     ) { innerPadding, scrollBehavior ->
         // 今日来源快捷切换：与搜索页同款下拉，切换后立即重载今日内容
         val todaySourceOptions = com.app.market.domain.model.market.AppSource.orderLikeUpdateSources(
@@ -572,7 +567,7 @@ private fun EditorialFeatureContent(
     item: TodayFeaturedItem,
     modifier: Modifier = Modifier,
 ) {
-    val label = item.awardName.ifBlank { "今日推荐" }
+    val label = item.awardName.ifBlank { stringResource(Res.string.today_default_title) }
     val appName = (item.app ?: item.apps.singleOrNull())?.displayName
     Column(
         modifier = modifier

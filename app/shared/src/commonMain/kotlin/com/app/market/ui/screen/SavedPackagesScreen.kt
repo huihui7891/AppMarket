@@ -52,7 +52,7 @@ import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.util.formatSize
 import com.app.market.ui.util.formatTimeHm
 import com.app.market.viewmodel.SavedPackagesViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -81,12 +81,11 @@ fun SavedPackagesScreen(
     MarketScaffold(
         title = stringResource(Res.string.saved_packages),
         onBack = onBack,
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         val layoutDirection = LocalLayoutDirection.current
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),

@@ -19,6 +19,7 @@ import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.SelfUpdateRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
+import com.app.market.i18n.appStringOrNull
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
 import com.app.market.resources.check_update_current
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import misc.VersionInfo
-import org.jetbrains.compose.resources.getString
+import com.app.market.i18n.appGetString as getString
 
 /** 自更新行的虚拟 appId（自更新不来自任何市场源）。 */
 internal const val SELF_UPDATE_APP_ID = -1L
@@ -131,9 +132,14 @@ class UpdatesViewModel(
     val includePrereleaseUpdates: StateFlow<Boolean> = prefs.includePrereleaseUpdates
     /** 是否写入诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     fun clearPageCaches() = persist {
-        try { prefs.clearPageCaches(); uiPlatform.showToast("缓存已清除") }
+        try {
+            prefs.clearPageCaches()
+            uiPlatform.showToast(appStringOrNull("cache_cleared") ?: "缓存已清除")
+        }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { uiPlatform.showToast(e.message ?: "清除缓存失败") }
+        catch (e: Exception) {
+            uiPlatform.showToast(e.message ?: appStringOrNull("clear_cache_failed") ?: "清除缓存失败")
+        }
     }
     val pageCacheEnabled: StateFlow<Boolean> = prefs.pageCacheEnabled
     fun setPageCacheEnabled(value: Boolean) = persist { prefs.setPageCacheEnabled(value) }
@@ -299,9 +305,12 @@ class UpdatesViewModel(
             val result = uiPlatform.shareLogFile()
             uiPlatform.showToast(
                 when (result) {
-                    com.app.market.platform.ShareResult.Shared, com.app.market.platform.ShareResult.Copied -> "已打开日志分享"
-                    com.app.market.platform.ShareResult.Failed -> "日志分享失败"
-                    com.app.market.platform.ShareResult.Unsupported -> "当前平台不支持日志分享"
+                    com.app.market.platform.ShareResult.Shared, com.app.market.platform.ShareResult.Copied ->
+                        appStringOrNull("log_share_opened") ?: "已打开日志分享"
+                    com.app.market.platform.ShareResult.Failed ->
+                        appStringOrNull("log_share_failed") ?: "日志分享失败"
+                    com.app.market.platform.ShareResult.Unsupported ->
+                        appStringOrNull("log_share_unsupported") ?: "当前平台不支持日志分享"
                 }
             )
         }

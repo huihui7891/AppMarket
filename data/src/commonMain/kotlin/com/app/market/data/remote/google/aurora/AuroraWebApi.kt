@@ -127,6 +127,7 @@ internal class AuroraWebApi(client: HttpClient) {
             ratingText = rating.digString(0, 0),
             downloadCountText = appInfo.digString(13, 3).ifBlank { downloads.digDouble(2).toLong().toString() },
             screenshots = appInfo.digList(78, 0).map { it.digString(3, 2) }.filter { it.isNotBlank() },
+            privacyPolicyUrl = appInfo.digString(99, 0, 5, 2),
         )
     }
 

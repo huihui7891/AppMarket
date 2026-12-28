@@ -66,13 +66,14 @@ import com.app.market.viewmodel.TodayViewModel
 import com.app.market.viewmodel.UpdateHistoryViewModel
 import com.app.market.viewmodel.InstallHistoryViewModel
 import com.app.market.viewmodel.UpdatesViewModel
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -93,6 +94,7 @@ fun AppNavigation(
     onExternalDownloadsConsumed: () -> Unit = {},
     externalManualQuery: String? = null,
     onExternalManualConsumed: (String) -> Unit = {},
+    onOpenOobe: () -> Unit = {},
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val navigator = remember { Navigator(backStack) }
@@ -103,11 +105,6 @@ fun AppNavigation(
     val installerSettingsViewModel = koinViewModel<InstallerSettingsViewModel>()
     val todayViewModel = koinViewModel<TodayViewModel>()
     val categoryViewModel = koinViewModel<CategoryViewModel>()
-    val swipeBackDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
-        NavSwipeDirection.RightToLeft
-    } else {
-        NavSwipeDirection.LeftToRight
-    }
 
     // 提示：自动检查新版本已移除（进入/切页/点通知进入都不再联网），
     // 只在用户下拉刷新或手动点检查更新时顺带检查（见 UpdatesViewModel.refresh）。
@@ -142,31 +139,8 @@ fun AppNavigation(
         onExternalManualConsumed(query)
     }
 
-    val backgroundMode = LocalAppBackgroundImage.current != null
-    val backgroundTransition = remember {
-        navGraphicsTransition { scope ->
-            val depth = scope.relativeDepth
-            if (depth <= 0f) {
-                val direction = if (scope.layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                val enterFraction = (-depth).coerceIn(0f, 1f)
-                translationX = direction * enterFraction * scope.layoutSize.width
-                alpha = 1f - 0.15f * enterFraction
-            } else {
-                alpha = 1f - depth.coerceIn(0f, 1f)
-            }
-        }
-    }
     CompositionLocalProvider(LocalNavigator provides navigator) {
-        NavDisplay(
-            backStack = backStack,
-            transition = if (backgroundMode) backgroundTransition else NavTransitions.MiuixDefault,
-            onBack = { navigator.pop() },
-            effects = NavDisplayEffects(
-                enableCornerClip = true,
-                cornerClipRadius = rememberNavSystemCornerRadius(),
-                dimAmount = if (backgroundMode) 0f else 0.5f,
-            ),
-        ) {
+        MarketNavDisplay(navigator) { swipeBackDirection ->
             entry<Route.Main> {
                 MainPage(
                     navigator = navigator,
@@ -369,7 +343,7 @@ fun AppNavigation(
                 GithubMirrorSettingsScreen(onBack = { navigator.pop() })
             }
             entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
-                MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel)
+                MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel, onOpenOobe = onOpenOobe)
             }
             entry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
                 TranslationSettingsScreen(onBack = { navigator.pop() })
@@ -397,6 +371,44 @@ fun AppNavigation(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun MarketNavDisplay(
+    navigator: Navigator,
+    content: NavEntryBuilder.(NavSwipeDirection) -> Unit,
+) {
+    val swipeBackDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+        NavSwipeDirection.RightToLeft
+    } else {
+        NavSwipeDirection.LeftToRight
+    }
+    val backgroundMode = LocalAppBackgroundImage.current != null
+    val backgroundTransition = remember {
+        navGraphicsTransition { scope ->
+            val depth = scope.relativeDepth
+            if (depth <= 0f) {
+                val direction = if (scope.layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                val enterFraction = (-depth).coerceIn(0f, 1f)
+                translationX = direction * enterFraction * scope.layoutSize.width
+                alpha = 1f - 0.15f * enterFraction
+            } else {
+                alpha = 1f - depth.coerceIn(0f, 1f)
+            }
+        }
+    }
+    NavDisplay(
+        backStack = navigator.backStack,
+        transition = if (backgroundMode) backgroundTransition else NavTransitions.MiuixDefault,
+        onBack = { navigator.pop() },
+        effects = NavDisplayEffects(
+            enableCornerClip = true,
+            cornerClipRadius = rememberNavSystemCornerRadius(),
+            dimAmount = if (backgroundMode) 0f else 0.5f,
+        ),
+    ) {
+        content(swipeBackDirection)
     }
 }
 

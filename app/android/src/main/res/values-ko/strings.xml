@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">앱스토어</string>
+    <string name="install_channel_name">다운로드 및 설치 진행</string>
+    <string name="install_alert_channel_name">설치 결과</string>
+    <string name="install_notification_text">다운로드 준비 중</string>
+    <string name="notif_phase_queued">대기 중</string>
+    <string name="notif_phase_downloading">다운로드 중</string>
+    <string name="notif_phase_preparing">준비 중</string>
+    <string name="notif_phase_installing">설치 중</string>
+    <string name="notif_phase_short_queued">대기 중</string>
+    <string name="notif_phase_short_downloading">다운로드 중</string>
+    <string name="notif_phase_short_preparing">준비 중</string>
+    <string name="notif_phase_short_installing">설치 중</string>
+    <string name="notif_multi_progress">%1$d/%2$d 완료</string>
+    <string name="notif_awaiting_confirm">설치 확인을 기다리는 중</string>
+    <string name="notif_tap_to_confirm">설치를 계속하려면 탭하세요.</string>
+    <string name="notif_install_success">설치됨</string>
+    <string name="notif_download_complete">다운로드 완료</string>
+    <string name="notif_install_failed">설치 실패</string>
+    <string name="notif_action_open">열려 있는</string>
+    <string name="notif_action_cancel">취소</string>
+    <string name="notif_action_pause">정지시키다</string>
+</resources>

@@ -25,6 +25,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.history.InstallHistoryAction
+import com.app.market.resources.Res
+import com.app.market.resources.action_failed
+import com.app.market.resources.action_succeeded
+import com.app.market.resources.cancel
+import com.app.market.resources.clear_install_history
+import com.app.market.resources.clear_install_history_summary
+import com.app.market.resources.clear_records
+import com.app.market.resources.confirm
+import com.app.market.resources.date_today
+import com.app.market.resources.date_yesterday
+import com.app.market.resources.download
+import com.app.market.resources.failure
+import com.app.market.resources.install
+import com.app.market.resources.install_date_ymd
+import com.app.market.resources.install_history
+import com.app.market.resources.install_method
+import com.app.market.resources.no_install_records
+import com.app.market.resources.operation_type
+import com.app.market.resources.size
+import com.app.market.resources.status
+import com.app.market.resources.success
+import com.app.market.resources.time
+import com.app.market.resources.version_name
+import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.history.InstallHistoryEntry
 import com.app.market.ui.component.AppIcon
@@ -79,20 +103,20 @@ fun InstallHistoryScreen(
     var showDetail by remember { mutableStateOf(false) }
 
     MarketScaffold(
-        title = "安装历史",
+        title = stringResource(Res.string.install_history),
         onBack = onBack,
         actions = {
             if (entries.isNotEmpty()) {
                 GlassTopAppBarIconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         imageVector = AppIcons.Delete,
-                        contentDescription = "清空记录",
+                        contentDescription = stringResource(Res.string.clear_records),
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }
             }
         },
-    ) { innerPadding, backdropModifier, scrollBehavior ->
+    ) { innerPadding, scrollBehavior ->
         val groups = remember(entries) {
             entries.groupBy { localDateOf(it.timestamp) }
                 .map { (date, items) -> date to items }
@@ -101,7 +125,6 @@ fun InstallHistoryScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(backdropModifier)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -119,7 +142,7 @@ fun InstallHistoryScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "暂无安装记录",
+                            stringResource(Res.string.no_install_records),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             style = MiuixTheme.textStyles.main,
                         )
@@ -151,14 +174,14 @@ fun InstallHistoryScreen(
 
     PopupTheme { GlassAwareDialog(
         show = showClearDialog,
-        title = "清空安装历史",
-        summary = "所有安装记录都会被删除，不可恢复。",
+        title = stringResource(Res.string.clear_install_history),
+        summary = stringResource(Res.string.clear_install_history_summary),
         onDismissRequest = { showClearDialog = false },
     ) {
         DialogActions(
-            secondaryText = "取消",
+            secondaryText = stringResource(Res.string.cancel),
             onSecondary = { showClearDialog = false },
-            primaryText = "确定",
+            primaryText = stringResource(Res.string.confirm),
             onPrimary = {
                 viewModel.clear()
                 showClearDialog = false
@@ -167,18 +190,18 @@ fun InstallHistoryScreen(
     } }
 
     detailEntry?.let { entry ->
-        val actionLabel = if (entry.action == InstallHistoryAction.INSTALL) "安装" else "下载"
+        val actionLabel = if (entry.action == InstallHistoryAction.INSTALL) stringResource(Res.string.install) else stringResource(Res.string.download)
         HistoryDetailDialog(
             show = showDetail,
             title = appDisplayName(entry.displayName, entry.source, entry.localLabel),
             packageName = entry.packageName,
             rows = listOf(
-                "操作类型" to actionLabel,
-                "状态" to if (entry.success) "成功" else "失败",
-                "版本名称" to entry.versionName.takeIf { it.isNotBlank() }?.let { "v$it" }.orEmpty(),
-                "大小" to if (entry.apkSize > 0L) formatSize(entry.apkSize) else "",
-                "时间" to formatDateTimeFull(entry.timestamp),
-                "安装方式" to installerModeLabel(entry.installerMode),
+                stringResource(Res.string.operation_type) to actionLabel,
+                stringResource(Res.string.status) to if (entry.success) stringResource(Res.string.success) else stringResource(Res.string.failure),
+                stringResource(Res.string.version_name) to entry.versionName.takeIf { it.isNotBlank() }?.let { "v$it" }.orEmpty(),
+                stringResource(Res.string.size) to if (entry.apkSize > 0L) formatSize(entry.apkSize) else "",
+                stringResource(Res.string.time) to formatDateTimeFull(entry.timestamp),
+                stringResource(Res.string.install_method) to installerModeLabel(entry.installerMode),
             ),
             onDismiss = { showDetail = false },
             sourceLabel = entry.source?.let { appSourceLabel(it) },
@@ -195,19 +218,19 @@ fun InstallHistoryScreen(
 private fun installDayLabel(date: LocalDate): String {
     val today = currentLocalDate()
     return when (date) {
-        today -> "今天"
-        today.minus(1, DateTimeUnit.DAY) -> "昨天"
-        else -> "${date.year}年${date.month.number}月${date.day}日"
+        today -> stringResource(Res.string.date_today)
+        today.minus(1, DateTimeUnit.DAY) -> stringResource(Res.string.date_yesterday)
+        else -> stringResource(Res.string.install_date_ymd, date.year, date.month.number, date.day)
     }
 }
 
 @Composable
 private fun InstallHistoryRow(entry: InstallHistoryEntry) {
     val actionLabel = when (entry.action) {
-        InstallHistoryAction.DOWNLOAD -> "下载"
-        InstallHistoryAction.INSTALL -> "安装"
+        InstallHistoryAction.DOWNLOAD -> stringResource(Res.string.download)
+        InstallHistoryAction.INSTALL -> stringResource(Res.string.install)
     }
-    val statusLabel = if (entry.success) "${actionLabel}成功" else "${actionLabel}失败"
+    val statusLabel = if (entry.success) stringResource(Res.string.action_succeeded, actionLabel) else stringResource(Res.string.action_failed, actionLabel)
     HistoryRecordRow(
         icon = when {
             // AppMarket 自己的记录（自更新）没有网络图标，用内置启动图标

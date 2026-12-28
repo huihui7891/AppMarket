@@ -89,6 +89,9 @@ GRADLE_USER_HOME=
 # 只影响通知栏进度估算，不影响 Gradle 实际构建
 TASK_TOTAL=146
 
+# 可选 Gradle 任务性能报告；设为 1 后保存至外层 _build/performance/
+PERF_STATS=0
+
 # Release 签名配置，四项必须完整
 KEYSTORE_PATH=
 KEYSTORE_PASS=
@@ -109,6 +112,7 @@ KEY_PASSWORD=
 | `WORKSPACE` | rootfs 内的临时源码工作区 | 默认 `/var/tmp/appmarket-build` |
 | `GRADLE_USER_HOME` | rootfs 内的 Gradle 缓存目录 | 留空时使用 `$WORKSPACE/gradle-home` |
 | `TASK_TOTAL` | 首次进度估算分母 | 默认 `146`；成功构建后会用实际 Task 数校准 |
+| `PERF_STATS` | Gradle 任务性能报告 | 默认 `0`；设为 `1` 后将报告保存在外层 `_build/performance/`，并在构建日志记录路径 |
 | `KEYSTORE_PATH` | Android 宿主机上的签名密钥库路径 | 必须是绝对路径，且位于外层工程目录内 |
 | `KEYSTORE_PASS` | 密钥库密码 | 不要提交到公开仓库 |
 | `KEY_ALIAS` | 密钥别名 | 不要提交到公开仓库 |

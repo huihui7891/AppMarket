@@ -75,22 +75,19 @@ class InstallerSettingsViewModel(
     )
     val uiState: StateFlow<InstallerSettingsUiState> = _uiState.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            // 偏好读取链路上任何一环抛错都不应让设置页崩溃：失败即保留默认值
-            runCatchingCancellable { loadInitialState() }
-        }
+    private val initialLoad = viewModelScope.launch {
+        runCatchingCancellable { loadInitialState() }
     }
 
     private val _privileges = MutableStateFlow(com.app.market.domain.model.installer.InstallerPrivileges())
     val privileges: StateFlow<com.app.market.domain.model.installer.InstallerPrivileges> =
         _privileges.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            _privileges.value = runCatching { controller.installerPrivileges() }
-                .getOrDefault(com.app.market.domain.model.installer.InstallerPrivileges())
-        }
+    suspend fun awaitInstallerSettings() = initialLoad.join()
+
+    suspend fun refreshPrivileges() {
+        _privileges.value = runCatchingCancellable { controller.installerPrivileges() }
+            .getOrDefault(com.app.market.domain.model.installer.InstallerPrivileges())
     }
 
     private suspend fun loadInitialState() {

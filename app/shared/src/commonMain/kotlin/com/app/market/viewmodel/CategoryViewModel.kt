@@ -18,6 +18,7 @@ import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.UiPlatform
+import com.app.market.i18n.appStringOrNull
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.SearchResultItem
 import com.app.market.ui.model.resolveActionKind
@@ -518,7 +519,9 @@ class CategoryViewModel(
                 runCatchingCancellable {
                     if (repositoryPlaceholder) {
                         withTimeoutOrNull(30_000) { sources.downloadMeta(app.source, app) }
-                            ?: throw IllegalStateException("获取下载信息超时，请检查网络后重试")
+                            ?: throw IllegalStateException(
+                                appStringOrNull("download_info_timeout") ?: "获取下载信息超时，请检查网络后重试",
+                            )
                     } else if (update) sources.downloadUpdateMeta(app.source, app)
                     else sources.downloadMeta(app.source, app)
                 }

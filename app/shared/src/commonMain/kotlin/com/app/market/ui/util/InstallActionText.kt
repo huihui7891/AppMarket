@@ -5,7 +5,7 @@ import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
 import com.app.market.resources.download
 import com.app.market.resources.install
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import org.koin.compose.koinInject
 
 /** 平台不支持直接安装（桌面端）时，「安装」动作实际是保存安装包，文案改用「下载」。 */

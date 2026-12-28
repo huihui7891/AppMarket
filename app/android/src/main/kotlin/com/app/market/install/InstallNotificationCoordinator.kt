@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
 import com.app.market.R
+import com.app.market.i18n.appString
 import com.app.market.data.install.HyperOsFocusCapability
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.domain.model.download.DownloadState
@@ -203,7 +204,7 @@ internal class InstallNotificationCoordinator(
                         packageName = packageName,
                         notification = InstallNotifications.downloadComplete(context, name, icon),
                         islandTitle = name,
-                        islandContent = context.getString(R.string.notif_download_complete),
+                        islandContent = context.appString(R.string.notif_download_complete),
                         icon = icon,
                         dismissAfterSeconds = InstallNotifications.AUTO_HIDE_SECONDS,
                     )
@@ -229,7 +230,7 @@ internal class InstallNotificationCoordinator(
             packageName = packageName,
             notification = InstallNotifications.installSuccess(context, packageName, task.displayName, icon),
             islandTitle = task.displayName,
-            islandContent = context.getString(R.string.notif_install_success),
+            islandContent = context.appString(R.string.notif_install_success),
             icon = icon,
             dismissAfterSeconds = InstallNotifications.AUTO_HIDE_SECONDS,
         )
@@ -251,7 +252,7 @@ internal class InstallNotificationCoordinator(
             packageName = state.packageName,
             notification = InstallNotifications.installFailed(context, name, state.errorMessage, icon),
             islandTitle = name,
-            islandContent = state.errorMessage.ifBlank { context.getString(R.string.notif_install_failed) },
+            islandContent = state.errorMessage.ifBlank { context.appString(R.string.notif_install_failed) },
             icon = icon,
         )
     }
@@ -323,12 +324,12 @@ internal class InstallNotificationCoordinator(
                         listOf(
                             MiIslandExtras.Action(
                                 key = "miui_action_pause",
-                                title = context.getString(R.string.notif_action_pause),
+                                title = context.appString(R.string.notif_action_pause),
                                 pendingIntent = InstallNotifications.pauseIntent(context, packageName),
                             ),
                             MiIslandExtras.Action(
                                 key = "miui_action_cancel",
-                                title = context.getString(R.string.notif_action_cancel),
+                                title = context.appString(R.string.notif_action_cancel),
                                 pendingIntent = InstallNotifications.cancelIntent(context, packageName),
                             ),
                         )

@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Магазин приложений</string>
+    <string name="install_channel_name">Ход загрузки и установки</string>
+    <string name="install_alert_channel_name">Установить результаты</string>
+    <string name="install_notification_text">Подготовка загрузки</string>
+    <string name="notif_phase_queued">Ожидающий</string>
+    <string name="notif_phase_downloading">Загрузка</string>
+    <string name="notif_phase_preparing">Подготовка</string>
+    <string name="notif_phase_installing">Установка</string>
+    <string name="notif_phase_short_queued">Ожидающий</string>
+    <string name="notif_phase_short_downloading">Загрузка</string>
+    <string name="notif_phase_short_preparing">Подготовка</string>
+    <string name="notif_phase_short_installing">Установка</string>
+    <string name="notif_multi_progress">%1$d/%2$d выполнено</string>
+    <string name="notif_awaiting_confirm">Ожидание подтверждения установки</string>
+    <string name="notif_tap_to_confirm">Нажмите, чтобы продолжить установку</string>
+    <string name="notif_install_success">Установлено</string>
+    <string name="notif_download_complete">Загрузка завершена</string>
+    <string name="notif_install_failed">Установка не удалась</string>
+    <string name="notif_action_open">Открыть</string>
+    <string name="notif_action_cancel">Отмена</string>
+    <string name="notif_action_pause">Пауза</string>
+</resources>

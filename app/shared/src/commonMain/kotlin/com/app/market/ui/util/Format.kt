@@ -1,5 +1,6 @@
 package com.app.market.ui.util
 
+import com.app.market.i18n.appStringOrNull
 import com.app.market.domain.model.market.MarketAppInfo
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -29,17 +30,25 @@ private const val YI = 100_000_000L
  * 人类可读的计数：低于一万显示原值，一万及以上用「万」，一亿及以上用「亿」，
  * 例如 50000 -> "5万"、123456 -> "12.3万"、250000000 -> "2.5亿"。非正数返回空串。
  */
-fun formatCount(count: Long): String = when {
-    count <= 0 -> ""
-    count < WAN -> count.toString()
-    count < YI -> oneDecimal(count, WAN) + "万"
-    else -> oneDecimal(count, YI) + "亿"
+fun formatCount(count: Long): String {
+    if (count <= 0) return ""
+    val smallUnit = appStringOrNull("count_small_divisor")?.toLongOrNull()?.takeIf { it > 0 } ?: WAN
+    val bigUnit = appStringOrNull("count_big_divisor")?.toLongOrNull()?.takeIf { it > smallUnit } ?: YI
+    val smallSuffix = appStringOrNull("count_unit_small") ?: "万"
+    val bigSuffix = appStringOrNull("count_unit_big") ?: "亿"
+    return when {
+        count < smallUnit -> count.toString()
+        count < bigUnit -> oneDecimal(count, smallUnit) + smallSuffix
+        else -> oneDecimal(count, bigUnit) + bigSuffix
+    }
 }
 
 /** 「今日」应用卡片副标题，优先展示商店分类和安装次数。 */
 fun MarketAppInfo.todayAppSummary(): String = buildList {
     category.trim().takeIf(String::isNotBlank)?.let(::add)
-    formatCount(downloadCount).takeIf(String::isNotBlank)?.let { add("${it}次安装") }
+    formatCount(downloadCount).takeIf(String::isNotBlank)?.let { count ->
+        add(appStringOrNull("today_install_count", count) ?: "${count}次安装")
+    }
 }.joinToString(" | ").ifBlank { publisherName.ifBlank { packageName } }
 
 /** 今日奖项标签：标题已经是应用名时不重复显示应用名。 */
@@ -72,7 +81,14 @@ fun formatDateTimeFull(epochMillis: Long): String {
         .toLocalDateTime(TimeZone.currentSystemDefault())
     val hour = dateTime.hour.toString().padStart(2, '0')
     val minute = dateTime.minute.toString().padStart(2, '0')
-    return "${dateTime.year}年${dateTime.month.number}月${dateTime.day}日 $hour:$minute"
+    return appStringOrNull(
+        "date_time_full",
+        dateTime.year,
+        dateTime.month.number,
+        dateTime.day,
+        hour,
+        minute,
+    ) ?: "${dateTime.year}年${dateTime.month.number}月${dateTime.day}日 $hour:$minute"
 }
 
 /** "HH:mm" 时刻标签（系统时区）。 */

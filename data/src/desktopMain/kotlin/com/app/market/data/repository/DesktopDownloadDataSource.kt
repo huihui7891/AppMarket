@@ -57,6 +57,7 @@ internal class DesktopDownloadDataSource(
             versionName = meta.versionName,
             versionCode = meta.versionCode,
             source = meta.source,
+            installAfterDownload = false,
         )
         val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val currentJob = coroutineContext.job

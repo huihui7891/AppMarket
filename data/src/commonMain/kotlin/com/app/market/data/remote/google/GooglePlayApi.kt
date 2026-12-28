@@ -236,10 +236,13 @@ internal class GooglePlayApi(
      * 位号 = proto 字段号，标准 Base64 无 padding（不可用 urlsafe）。
      * slim=true 只请求版本/体积（搜索卡补数据用）：实测单条 23KB→389B、整响应 30 倍差距，
      * 版本/体积一字不差（已拿真实响应核对），搜索提速靠这个。
+     * Full mode mirrors Aurora GPlayAPI 4.0.1's known field sets; generic field 121 must stay unset
+     * because Play returns an empty item list when that unknown field is requested.
      */
     private fun itemFieldMask(slim: Boolean = false): String {
-        val shared = ByteArray(17)
-        val specific = ByteArray(17)
+        // Match Aurora GPlayAPI's minimal BitSet byte lengths (full: 6 + 15 bytes; slim: 1 + 6).
+        val shared = ByteArray(if (slim) 1 else 6)
+        val specific = ByteArray(if (slim) 6 else 15)
         fun set(arr: ByteArray, bit: Int) {
             arr[bit / 8] = (arr[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
         }
@@ -249,10 +252,16 @@ internal class GooglePlayApi(
             // GenericMetadata：2=versionInfo、27/47=ApkMetadataWrapper（total_size/package_size）
             set(specific, 2); set(specific, 27); set(specific, 47)
         } else {
-            for (bit in 1..128) {
-                set(shared, bit)
-                set(specific, bit)
-            }
+            for (bit in intArrayOf(
+                1, 2, 6, 7, 8, 9, 10, 11, 12, 14, 15, 17, 18, 19, 21, 25, 26, 27, 28, 29,
+                30, 31, 32, 33, 34, 38, 40, 41,
+            )) set(shared, bit)
+            for (bit in intArrayOf(
+                1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 22, 23, 24, 25, 26, 27,
+                28, 29, 30, 31, 32, 34, 36, 37, 40, 41, 42, 43, 44, 45, 47, 48, 55, 56,
+                58, 59, 60, 61, 62, 63, 64, 66, 67, 68, 70, 72, 73, 75, 76, 77, 79, 81,
+                82, 83, 84, 86, 88, 90, 91, 92, 95, 97, 100, 103, 105, 111, 112, 116,
+            )) set(specific, bit)
         }
         return B64.encode(PbW.msg(3, shared) + PbW.msg(4, specific), urlSafe = false, pad = false)
     }
@@ -917,6 +926,7 @@ internal data class GoogleAppRecord(
     val ratingText: String,
     val downloadCountText: String,
     val screenshots: List<String>,
+    val privacyPolicyUrl: String = "",
 )
 
 private const val DispenserUrl = "https://auroraoss.com/api/auth"

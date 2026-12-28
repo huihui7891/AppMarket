@@ -83,6 +83,19 @@ import com.app.market.resources.category_tools
 import com.app.market.resources.nav_apps
 import com.app.market.resources.nav_games
 import com.app.market.resources.no_results
+import com.app.market.resources.github_chart_trending
+import com.app.market.resources.github_chart_releases
+import com.app.market.resources.github_chart_popular
+import com.app.market.resources.github_topic_all
+import com.app.market.resources.github_topic_ai
+import com.app.market.resources.github_topic_privacy
+import com.app.market.resources.github_topic_networking
+import com.app.market.resources.github_topic_media
+import com.app.market.resources.github_topic_social
+import com.app.market.resources.github_topic_reading
+import com.app.market.resources.github_topic_tools
+import com.app.market.resources.github_ranking
+import com.app.market.resources.github_discover
 import com.app.market.resources.open
 import com.app.market.resources.reserve
 import com.app.market.resources.ranking_free
@@ -106,7 +119,7 @@ import com.app.market.viewmodel.CategoryViewModel
 import com.app.market.viewmodel.of
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
+import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -309,11 +322,18 @@ fun CategoryTab(
                 // 各来源仍使用相同的胶囊选择控件。
                 if (pageSource == AppSource.GITHUB) {
                     val choices = if (category == AppCategory.APPS) listOf(
-                        "trending" to "热门", "releases" to "新发布", "popular" to "最受欢迎",
+                        "trending" to stringResource(Res.string.github_chart_trending),
+                        "releases" to stringResource(Res.string.github_chart_releases),
+                        "popular" to stringResource(Res.string.github_chart_popular),
                     ) else listOf(
-                        "all" to "全部", "ai" to "人工智能", "privacy" to "隐私",
-                        "networking" to "网络", "media" to "媒体", "social" to "社交",
-                        "reading" to "阅读", "tools" to "工具",
+                        "all" to stringResource(Res.string.github_topic_all),
+                        "ai" to stringResource(Res.string.github_topic_ai),
+                        "privacy" to stringResource(Res.string.github_topic_privacy),
+                        "networking" to stringResource(Res.string.github_topic_networking),
+                        "media" to stringResource(Res.string.github_topic_media),
+                        "social" to stringResource(Res.string.github_topic_social),
+                        "reading" to stringResource(Res.string.github_topic_reading),
+                        "tools" to stringResource(Res.string.github_topic_tools),
                     )
                     val selectedId = (if (category == AppCategory.APPS) selection.appOption else selection.gameOption)
                         ?: choices.first().first
@@ -511,7 +531,8 @@ private fun RankingCategoryToggle(
                 ) {
                     Text(
                         text = if (isGithub) {
-                            if (category == AppCategory.APPS) "排行榜" else "发现"
+                            if (category == AppCategory.APPS) stringResource(Res.string.github_ranking)
+                            else stringResource(Res.string.github_discover)
                         } else stringResource(
                             if (category == AppCategory.GAMES) Res.string.nav_games_bang else Res.string.nav_apps_bang,
                         ),
