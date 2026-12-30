@@ -28,6 +28,7 @@ interface UpdatePreferencesRepository {
     suspend fun setSearchShowMultipleSources(value: Boolean) = Unit
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val logEnabled: StateFlow<Boolean>
+    val performanceStats: StateFlow<Boolean>
     /** 日志文件体积上限（字节）；0 = 不限制。超限时截断旧内容，只保留最新日志。 */
     val logMaxSize: StateFlow<Int>
         get() = MutableStateFlow(DEFAULT_LOG_MAX_BYTES)
@@ -87,6 +88,7 @@ interface UpdatePreferencesRepository {
     val includePrereleaseUpdates: StateFlow<Boolean>
     suspend fun setIncludePrereleaseUpdates(value: Boolean)
     suspend fun setLogEnabled(value: Boolean)
+    suspend fun setPerformanceStats(value: Boolean)
     /** 设置日志文件体积上限（字节）；0 = 不限制。 */
     suspend fun setLogMaxSize(value: Int) = Unit
     suspend fun setAutoDeletePackage(value: Boolean)

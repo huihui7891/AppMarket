@@ -24,9 +24,11 @@ import com.app.market.domain.model.update.ManualUpdateStatus
 import com.app.market.domain.repository.InstalledPackagesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flatMapMerge
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,11 +41,13 @@ internal class ReleaseSourceRepository(
     private val installed: InstalledPackagesRepository,
     private val cpuArchitecture: String = "arm64-v8a,armeabi-v7a",
 ) {
-    private data class Resolved(val detail: AppDetail, val asset: ReleaseAsset, val fetchedAt: Long)
+    private data class Resolved(
+        val detail: AppDetail, val asset: ReleaseAsset, val fetchedAt: Long, val preview: ReleaseSearchHit?,
+    )
     private val mutex = Mutex()
     private val cache = mutableMapOf<String, Resolved>()
     private val refsById = mutableMapOf<Pair<AppSource, Long>, ReleaseRepositoryRef>()
-    // Komi 已经返回仓库摘要，点击下载时复用，避免再串行请求一次 GitHub 仓库信息。
+    // 列表直接使用 Komi 摘要，可见项和详情复用，避免再请求仓库信息。
     private val rankingHits = mutableMapOf<String, ReleaseSearchHit>()
     private val resolveLocks = mutableMapOf<String, Mutex>()
 
@@ -51,12 +55,8 @@ internal class ReleaseSourceRepository(
         val (hits, hasMore) = kotlinx.coroutines.withTimeoutOrNull(30_000) { api.komiPage(option, page) }
             ?: throw MarketException("Komi 列表加载超时，请检查网络后重试")
         mutex.withLock { hits.forEach { rankingHits[it.ref.link] = it } }
-        // Preserve ranking order and fallback cards when a repository cannot be resolved.
-        val results = parallel(hits) { hit ->
-            kotlinx.coroutines.withTimeoutOrNull(15_000) { resolve(hit.ref, hit = hit) }
-        }
-        val items = hits.mapIndexed { index, hit ->
-            results[index].getOrNull()?.detail?.app ?: MarketAppInfo(
+        val items = hits.map { hit ->
+            MarketAppInfo(
                 appId = fdroidStableId(hit.ref.link),
                 packageName = "github-repo:${hit.ref.path}",
                 displayName = hit.ref.path.substringAfterLast('/'),
@@ -70,61 +70,65 @@ internal class ReleaseSourceRepository(
         return SearchPage(items, hasMore)
     }
 
+    suspend fun githubPreview(app: MarketAppInfo): MarketAppInfo? {
+        val hit = mutex.withLock { rankingHits[app.openLink] } ?: return null
+        return resolve(hit.ref, hit = hit)?.detail?.app
+    }
+
     suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage {
         if (keyword.isBlank()) return SearchPage(emptyList(), false)
         val direct = parseReleaseRepository(source, keyword)
         if (keyword.trim().contains("://") && direct == null) throw MarketException("请填写该来源的公开仓库链接")
         val (refs, hasMore) = if (direct != null) {
             if (page > 0) return SearchPage(emptyList(), false)
-            listOf(ReleaseSearchHit(direct)) to false
+            val hit = if (source == AppSource.GITHUB) {
+                api.githubRepository(direct) ?: throw MarketException("仓库 ${direct.path} 不存在，请检查 owner/仓库名拼写")
+            } else ReleaseSearchHit(direct)
+            listOf(hit) to false
         } else api.search(source, keyword, page)
         val results = parallel(refs) { hit -> resolve(hit.ref, hit = hit) }
         val resolved = results.mapNotNull { it.getOrNull() }
         if (resolved.isEmpty()) results.firstOrNull { it.isFailure }?.getOrThrow()
         if (direct != null && resolved.isEmpty()) {
-            if (!api.repoExists(direct)) throw MarketException("仓库 ${direct.path} 不存在，请检查 owner/仓库名拼写")
+            if (source == AppSource.GITLAB && !api.gitlabExists(direct)) throw MarketException("仓库 ${direct.path} 不存在，请检查 owner/仓库名拼写")
             throw MarketException("该仓库没有可用的正式版 APK Release")
         }
-        if (refs.isNotEmpty() && resolved.isEmpty()) {
+        if (refs.isNotEmpty() && resolved.isEmpty() && !(source == AppSource.GITHUB && hasMore)) {
             throw MarketException("搜到的 ${refs.size} 个仓库都没有正式版 APK Release，换个关键词试试")
         }
         return SearchPage(resolved.map { it.detail.app }, hasMore)
     }
 
-    /**
-     * 增量搜索：先拿仓库列表（一次请求），再逐个解析 APK 信息，**每解析出一个就产出一次**，
-     * 不用等所有仓库都解析完才上屏（GitHub 上每个仓库都要读一次 releases，慢的会拖很久）。
-     */
-    fun searchIncremental(source: AppSource, keyword: String, page: Int): Flow<SearchPage> = channelFlow {
-        if (keyword.isBlank()) {
-            send(SearchPage(emptyList(), false))
-            return@channelFlow
+    // 并发槽空出后立即处理下一项；按完成顺序上屏，展示顺序仍按搜索相关性排列。
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun searchIncremental(source: AppSource, keyword: String, page: Int): Flow<SearchPage> = flow {
+        if (keyword.isBlank() || keyword.contains("://") || parseReleaseRepository(source, keyword) != null) {
+            emit(search(source, keyword, page))
+            return@flow
         }
         val (hits, hasMore) = api.search(source, keyword, page)
-        if (hits.isEmpty()) {
-            send(SearchPage(emptyList(), false))
-            return@channelFlow
-        }
-        val accumulated = mutableListOf<MarketAppInfo>()
-        val lock = Mutex()
-        hits.chunked(4).forEach { batch ->
-            coroutineScope {
-                val jobs = batch.map { hit ->
-                    async {
-                        runCatching { resolve(hit.ref, hit = hit) }.getOrNull()?.detail?.app
-                    }
+        val apps = arrayOfNulls<MarketAppInfo>(hits.size)
+        var firstFailure: Throwable? = null
+        hits.withIndex().asFlow().flatMapMerge(concurrency = 4) { (index, hit) ->
+            flow {
+                val result = try {
+                    Result.success(resolve(hit.ref, hit = hit)?.detail?.app)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Result.failure(error)
                 }
-                jobs.forEach { job ->
-                    val app = job.await() ?: return@forEach
-                    val snapshot = lock.withLock {
-                        accumulated.add(app)
-                        accumulated.toList()
-                    }
-                    send(SearchPage(snapshot, hasMore))
-                }
+                emit(index to result)
             }
+        }.collect { (index, result) ->
+            if (firstFailure == null) firstFailure = result.exceptionOrNull()
+            apps[index] = result.getOrNull() ?: return@collect
+            emit(SearchPage(apps.filterNotNull(), hasMore))
         }
-        if (lock.withLock { accumulated.isEmpty() }) send(SearchPage(emptyList(), false))
+        if (apps.all { it == null }) {
+            firstFailure?.let { throw it }
+            emit(SearchPage(emptyList(), hasMore))
+        }
     }
 
     suspend fun appDetail(source: AppSource, appId: Long, packageName: String): AppDetail {
@@ -132,12 +136,20 @@ internal class ReleaseSourceRepository(
         val ref = repositoryPath?.let { parseReleaseRepository(source, it) }
             ?: mutex.withLock { refsById[source to appId] } ?: storedRef(source, packageName)
             ?: throw MarketException("请先搜索应用或仓库链接以建立来源关联")
-        val detail = resolve(ref, expectedPackage = if (repositoryPath != null) null else packageName)?.detail
-            ?: throw MarketException("该仓库没有对应应用的 APK")
-        preferences.put(associationKey(source, detail.app.packageName), ref.link)
-        // 详情页按仓库展示：项目简介 + README 原文（渲染后的 HTML）+ 仓库主页
-        val readme = runCatching { api.readmeHtml(ref) }.getOrDefault("")
-        return detail.copy(introductionHtml = readme, homepageUrl = ref.link)
+        return coroutineScope {
+            val readme = async {
+                try { api.readmeHtml(ref) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { "" }
+            }
+            val detail = resolve(
+                ref, expectedPackage = if (repositoryPath != null) null else packageName,
+                refresh = source == AppSource.GITHUB,
+            )?.detail
+                ?: throw MarketException("该仓库没有对应应用的 APK")
+            preferences.put(associationKey(source, detail.app.packageName), ref.link)
+            detail.copy(introductionHtml = readme.await(), homepageUrl = ref.link)
+        }
     }
 
     suspend fun currentAsset(source: AppSource, app: MarketAppInfo): List<ModuleAsset> {
@@ -152,8 +164,10 @@ internal class ReleaseSourceRepository(
         val ref = parseReleaseRepository(source, app.openLink) ?: storedRef(source, app.packageName)
             ?: throw MarketException("应用仓库关联已失效，请重新搜索")
         val repositoryPlaceholder = app.packageName.startsWith("github-repo:")
-        val resolved = resolve(ref, expectedPackage = if (repositoryPlaceholder) null else app.packageName)
-            ?: throw MarketException("该仓库没有对应应用的 APK")
+        val resolved = resolve(
+            ref, expectedPackage = if (repositoryPlaceholder) null else app.packageName,
+            refresh = source == AppSource.GITHUB,
+        ) ?: throw MarketException("该仓库没有对应应用的 APK")
         if (!repositoryPlaceholder && resolved.detail.app.versionCode != app.versionCode) throw MarketException("Release 版本已变化，请刷新应用详情")
         val resolvedApp = resolved.detail.app
         preferences.put(associationKey(source, resolvedApp.packageName), ref.link)
@@ -206,10 +220,14 @@ internal class ReleaseSourceRepository(
         val resolveLock = mutex.withLock { resolveLocks.getOrPut(cacheKey) { Mutex() } }
         return resolveLock.withLock {
         val cached = mutex.withLock { cache[cacheKey] }
-        if (!refresh && cached != null && now - cached.fetchedAt < 5 * 60_000 &&
+        // Komi 列表预览不能替代原站的发布资产和 SHA；详情、下载和更新必须重新向原站确认。
+        val preview = hit?.takeIf { it.fromKomi }
+        // 列表和详情都重新请求最新发布；附件读取可复用本次详情刚确认的结果。
+        if (!refresh && hit?.ref?.source != AppSource.GITHUB && cached != null &&
+            cached.preview == null && now - cached.fetchedAt < 5 * 60_000 &&
             (expectedPackage == null || expectedPackage == cached.detail.app.packageName)) return cached
-        val summary = hit ?: mutex.withLock { rankingHits[ref.link] }
-        val release = api.latest(ref, includePrereleases, summary) ?: return null
+        val summary = hit ?: mutex.withLock { rankingHits[ref.link] } ?: cached?.preview
+        val release = api.latest(ref, includePrereleases, summary, preview = preview != null) ?: return null
         var firstFailure: Exception? = null
         for (asset in preferredReleaseAssets(release.assets, cpuArchitecture)) {
             val identity = try { inspector.inspect(asset.url, asset.size) }
@@ -232,9 +250,10 @@ internal class ReleaseSourceRepository(
                 changeLog = release.notes, category = "", ageClassification = "", downloadCount = 0L,
                 registrationNum = "", privacyUrl = "", screenshots = emptyList(), comments = emptyList(), sameDeveloperApps = emptyList(),
             )
-            val resolved = Resolved(detail, asset, now)
+            val resolved = Resolved(detail, asset, now, preview)
             mutex.withLock {
-                cache[cacheKey] = resolved
+                // 后返回的列表预览不能覆盖详情已确认的下载地址与摘要。
+                if (preview == null || cached == null || cached.preview != null) cache[cacheKey] = resolved
                 refsById[ref.source to app.appId] = ref
             }
             return resolved

@@ -3,6 +3,7 @@ package com.app.market.data.install
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.app.market.data.platform.DownloadCpu
 import com.app.market.data.install.network.ArtifactSourceReader
 import com.app.market.data.install.storage.ApkCopySaver
 import com.app.market.data.install.storage.ArtifactStagingStore
@@ -113,7 +114,7 @@ internal class PackageStagingDownloader(
         if (finalCompleted > 0L) {
             emitProgress(force = true)
         }
-        verifyBaseApk(request, staged)
+        DownloadCpu.APK_PARSE.measure { verifyBaseApk(request, staged) }
         return staged
     }
 

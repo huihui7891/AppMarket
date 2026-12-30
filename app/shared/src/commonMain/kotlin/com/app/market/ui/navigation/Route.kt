@@ -32,6 +32,9 @@ sealed interface Route : NavKey {
     data object DeviceProfile : Route
 
     @Serializable
+    data object Favorites : Route
+
+    @Serializable
     data object IgnoredApps : Route
     @Serializable
     data object Search : Route

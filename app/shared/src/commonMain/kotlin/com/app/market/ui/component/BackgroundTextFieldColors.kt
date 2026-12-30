@@ -17,7 +17,7 @@ internal val TextFieldCapsuleRadius = 18.dp
  * 有背景走液态玻璃；输入框比普通胶囊用更强模糊/更实染色，压住背景纹理避免过透。
  * 无背景原样返回标准 Miuix 输入框。
  *
- * 页面内联材质只能用 image-only 的 [LocalPageGlassBackdrop]；
+ * 页面内联材质只能用当前作用域的 [LocalPageGlassBackdrop]；
  * 绝不能采样包含页面自身的 [LocalPopupGlassBackdrop]，否则反馈采样会在组合期闪退。
  */
 @Composable

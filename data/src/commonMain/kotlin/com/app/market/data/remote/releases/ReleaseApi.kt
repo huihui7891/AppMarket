@@ -22,8 +22,13 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import io.ktor.utils.io.readBuffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.readString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -53,6 +58,7 @@ internal data class ReleaseSearchHit(
     val stars: Long = 0L,
     /** ISO8601 最后推送时间（列表卡显示用）。 */
     val updatedAt: String = "",
+    val fromKomi: Boolean = false,
 )
 
 internal class ReleaseApi(
@@ -95,10 +101,49 @@ internal class ReleaseApi(
         return core.fdjLong("remaining").toInt() to core.fdjLong("limit").toInt()
     }
 
+    private suspend fun <T> komiOrNull(request: suspend () -> T?): T? = try {
+        withTimeoutOrNull(5_000) { request() }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun komiHit(entry: JsonElement): ReleaseSearchHit? {
+        val path = entry.fdjString("htmlUrl").ifBlank { entry.fdjString("fullName") }
+        val ref = parseReleaseRepository(AppSource.GITHUB, path) ?: return null
+        return ReleaseSearchHit(ref, entry.fdjString("description"), entry.fdjObject("owner").fdjString("avatarUrl"),
+            entry.fdjLong("stargazersCount"), entry.fdjString("pushedAt"), fromKomi = true)
+    }
+
+    private fun projectHit(ref: ReleaseRepositoryRef, entry: JsonElement) = ReleaseSearchHit(
+        ref = ref,
+        description = entry.fdjString("description"),
+        icon = if (ref.source == AppSource.GITHUB) entry.fdjObject("owner").fdjString("avatar_url")
+            else entry.fdjString("avatar_url"),
+        stars = entry.fdjLong("stargazers_count"),
+        updatedAt = entry.fdjString("pushed_at"),
+    )
+
     suspend fun search(source: AppSource, keyword: String, page: Int): Pair<List<ReleaseSearchHit>, Boolean> {
+        if (source == AppSource.GITHUB) {
+            komiOrNull {
+                val offset = page * PAGE_SIZE
+                val root = get("$KOMI_API/search") {
+                    parameter("q", keyword); parameter("platform", "android"); parameter("sort", "relevance")
+                    parameter("limit", PAGE_SIZE); parameter("offset", offset)
+                }
+                val entries = root.fdjArray("items") ?: return@komiOrNull null
+                val hits = entries.filterNot { it.fdjString("hasInstallersAndroid") == "false" }.mapNotNull(::komiHit)
+                val total = root.fdjLong("totalHits", -1)
+                val hasMore = if (total >= 0) offset + entries.size < total else entries.size == PAGE_SIZE
+                hits to (entries.isNotEmpty() && hasMore)
+            }?.let { return it }
+        }
         val root = if (source == AppSource.GITHUB) {
-            get("https://api.github.com/search/repositories") {
-                parameter("q", "$keyword android"); parameter("per_page", PAGE_SIZE); parameter("page", page + 1)
+            get("$GITHUB_API/search/repositories") {
+                parameter("q", keyword)
+                parameter("per_page", PAGE_SIZE); parameter("page", page + 1)
             }
         } else {
             get("https://gitlab.com/api/v4/projects") {
@@ -108,24 +153,9 @@ internal class ReleaseApi(
             }
         }
         val entries = if (source == AppSource.GITHUB) root.fdjArray("items").orEmpty() else (root as? JsonArray).orEmpty()
-        // 搜索接口本身就带 description 与 owner 头像：一并带回，后续解析仓库时就不必再请求 /repos/{path}
-        // （匿名额度只有 60 次/小时，每仓库省一次请求等于把可搜索仓库数翻倍）
         val refs = entries.mapNotNull { entry ->
-            val ref = parseReleaseRepository(
-                source,
-                if (source == AppSource.GITHUB) entry.fdjString("html_url") else entry.fdjString("web_url"),
-            ) ?: return@mapNotNull null
-            ReleaseSearchHit(
-                ref = ref,
-                description = entry.fdjString("description"),
-                icon = if (source == AppSource.GITHUB) {
-                    entry.fdjObject("owner").fdjString("avatar_url")
-                } else {
-                    entry.fdjString("avatar_url")
-                },
-                stars = entry.fdjLong("stargazers_count"),
-                updatedAt = entry.fdjString("pushed_at"),
-            )
+            val link = entry.fdjString(if (source == AppSource.GITHUB) "html_url" else "web_url")
+            parseReleaseRepository(source, link)?.let { projectHit(it, entry) }
         }
         val hasMore = if (source == AppSource.GITHUB) (page + 1) * PAGE_SIZE < root.fdjLong("total_count")
             else entries.size >= PAGE_SIZE
@@ -137,9 +167,9 @@ internal class ReleaseApi(
         val charts = mapOf("trending" to "trending", "releases" to "new-releases", "popular" to "most-popular")
         val category = charts[option]
         val root = if (category != null) {
-            get("https://api.github-store.org/v1/categories/$category/android")
+            get("$KOMI_API/categories/$category/android")
         } else {
-            get("https://api.github-store.org/v1/feed") {
+            get("$KOMI_API/feed") {
                 parameter("platform", "android"); parameter("page", page + 1); parameter("limit", 20)
             }
         } ?: throw MarketException("Komi 榜单请求没有返回数据")
@@ -159,64 +189,58 @@ internal class ReleaseApi(
         }
         val hits = entries.filter { entry ->
             topicCodes.isEmpty() || entry.fdjArray("topicCodes").orEmpty().any { it.toString().trim('"').lowercase() in topicCodes }
-        }.mapNotNull { entry ->
-            val ref = parseReleaseRepository(AppSource.GITHUB, entry.fdjString("htmlUrl")) ?: return@mapNotNull null
-            ReleaseSearchHit(ref, entry.fdjString("description"), entry.fdjObject("owner").fdjString("avatarUrl"),
-                entry.fdjLong("stargazersCount"), entry.fdjString("pushedAt"))
-        }
+        }.mapNotNull(::komiHit)
         val hasMore = if (category != null) (page + 1) * 20 < (root as JsonArray).size
             else root.fdjString("hasMore") == "true"
         return hits to hasMore
     }
 
-    /** 仅用于判断 owner/repo 是否真实存在：仓库不存在时返回 null，限流等错误照常抛出。 */
-    suspend fun repoExists(ref: ReleaseRepositoryRef): Boolean = repoMetadata(ref) != null
-    private suspend fun repoMetadata(ref: ReleaseRepositoryRef): JsonElement? =
-        if (ref.source == AppSource.GITHUB) get("$GITHUB_API/repos/${ref.path}")
-        else get("https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}")
-    /**
-     * 取仓库最新可用发布。
-     *
-     * GitHub 单页默认只返回 30 条，很多仓库最近几个版本都是 prerelease 或只挂 zip，
-     * 只读第一页会误判成「没有 APK」。按小页向后找，直到找到第一个可用的正式版
-     * （[includePrereleases] 为 true 时不再排除 prerelease）。
-     */
+    suspend fun githubRepository(ref: ReleaseRepositoryRef): ReleaseSearchHit? =
+        komiOrNull {
+            get("$KOMI_API/repo/${ref.path}")?.let(::komiHit)?.takeIf { it.ref.path.equals(ref.path, true) }
+        } ?: get("$GITHUB_API/repos/${ref.path}")?.let { projectHit(ref, it) }
+
+    suspend fun gitlabExists(ref: ReleaseRepositoryRef): Boolean =
+        get("https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}") != null
+
+    /** GitHub 只取最新正式版，允许预览版时取发布列表首条。历史分页由 releases 单独处理。 */
     suspend fun latest(
         ref: ReleaseRepositoryRef,
         includePrereleases: Boolean = false,
         hit: ReleaseSearchHit? = null,
+        preview: Boolean = false,
     ): RepositoryRelease? {
-        val project = if (ref.source == AppSource.GITHUB) "https://api.github.com/repos/${ref.path}"
+        val project = if (ref.source == AppSource.GITHUB) "$GITHUB_API/repos/${ref.path}"
             else "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}"
-        val summary = hit ?: get(project)?.let { metadata ->
-            ReleaseSearchHit(
-                ref = ref,
-                description = metadata.fdjString("description"),
-                icon = if (ref.source == AppSource.GITHUB) metadata.fdjObject("owner").fdjString("avatar_url")
-                else metadata.fdjString("avatar_url"),
-                stars = metadata.fdjLong("stargazers_count"),
-                updatedAt = metadata.fdjString("pushed_at"),
-            )
-        } ?: return null
-        var page = 1
-        var release: JsonElement? = null
-        while (release == null) {
-            val releases = releasePage(project, page) ?: return null
-            release = releases.firstOrNull {
-                if (ref.source == AppSource.GITHUB) {
-                    it.fdjString("draft") != "true" &&
-                        (includePrereleases || it.fdjString("prerelease") != "true") &&
-                        githubAssets(it).isNotEmpty()
-                } else {
-                    it.fdjString("upcoming_release") != "true" && gitlabAssets(it).isNotEmpty() &&
-                        (includePrereleases ||
-                            !Regex("(?i)(alpha|beta|rc|nightly|snapshot)([._-]?\\d*)?(?:\\+[0-9a-z.-]+)?$")
-                                .containsMatchIn(it.fdjString("tag_name")))
+        val summary = hit ?: get(project)?.let { projectHit(ref, it) } ?: return null
+        fun githubRelease(entry: JsonElement) = entry.fdjString("draft") != "true" &&
+            (includePrereleases || entry.fdjString("prerelease") != "true") && githubAssets(entry).isNotEmpty()
+
+        val release = if (ref.source == AppSource.GITHUB) {
+            suspend fun firstRelease(url: String) = (get(url) {
+                parameter("per_page", 1)
+                parameter("page", 1)
+            } as? JsonArray)?.firstOrNull()
+
+            // Komi 仅用于列表预览；详情和下载以 GitHub 返回的附件为准。
+            val cachedRelease = if (preview) komiOrNull {
+                firstRelease("$KOMI_API/releases/${ref.path}")?.takeIf(::githubRelease)?.takeIf { entry ->
+                    val tag = entry.fdjString("tag_name")
+                    tag.isNotBlank() && tag != "." && tag != ".." && githubAssets(entry).all { asset ->
+                        asset.url == "${ref.link}/releases/download/${tag.encodeURLParameter()}/${asset.name.encodeURLParameter()}"
+                    }
                 }
+            } else null
+            cachedRelease ?: (if (includePrereleases) firstRelease("$project/releases")
+                else get("$project/releases/latest"))?.takeIf(::githubRelease)
+        } else {
+            releaseEntries("$project/releases").firstOrNull {
+                it.fdjString("upcoming_release") != "true" && gitlabAssets(it).isNotEmpty() &&
+                    (includePrereleases ||
+                        !Regex("(?i)(alpha|beta|rc|nightly|snapshot)([._-]?\\d*)?(?:\\+[0-9a-z.-]+)?$")
+                            .containsMatchIn(it.fdjString("tag_name")))
             }
-            if (release == null && releases.size < RELEASE_PAGE_SIZE) return null
-            page++
-        }
+        } ?: return null
         return RepositoryRelease(
             ref = ref, description = summary.description,
             notes = release.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
@@ -234,7 +258,7 @@ internal class ReleaseApi(
 
     suspend fun readmeHtml(ref: ReleaseRepositoryRef): String {
         val cacheKey = ref.source.token + ":" + ref.path
-        readmeCache[cacheKey]?.takeIf { it.isNotBlank() }?.let { return it }
+        if (ref.source != AppSource.GITHUB) readmeCache[cacheKey]?.let { return it }
         val url = if (ref.source == AppSource.GITHUB) {
             "$GITHUB_API/repos/${ref.path}/readme"
         } else {
@@ -262,42 +286,54 @@ internal class ReleaseApi(
             }
             if (attempt == 0) kotlinx.coroutines.delay(600)
         }
-        return ""
+        return readmeCache[cacheKey].orEmpty()
     }
 
-    private suspend fun releasePage(project: String, page: Int): JsonArray? =
-        get("$project/releases") {
-            parameter("per_page", RELEASE_PAGE_SIZE)
-            parameter("page", page)
-        } as? JsonArray
+    private fun releaseEntries(url: String, retryFirst: Boolean = false) = flow {
+        var offset = 0
+        var pageSize = RELEASE_PAGE_SIZE
+        var retry = retryFirst
+        while (true) {
+            val entries = try {
+                get(url) {
+                    parameter("per_page", pageSize)
+                    parameter("page", offset / pageSize + 1)
+                } as? JsonArray
+            } catch (error: MarketException) {
+                if (error.cause !is OversizedJson || pageSize == 1 || url.startsWith("https://gitlab.com/")) throw error
+                // GitHub 每个附件都带上传者等元数据。10 → 5 → 1 均整除已读偏移，重试不跳页、不重复。
+                pageSize = if (pageSize == RELEASE_PAGE_SIZE) 5 else 1
+                continue
+            }
+            if (entries == null && offset == 0 && retry) {
+                retry = false
+                kotlinx.coroutines.delay(600)
+                continue
+            }
+            entries ?: break
+            for (entry in entries) emit(entry)
+            if (entries.size < pageSize) break
+            offset += entries.size
+        }
+    }
 
-    /** 版本列表仍取前 100 条。逐页只保留需要展示的字段，避免同时持有全部发布的 JSON 树。 */
+    /** 限制按原始发布条数计算，不因缩小分页而少取历史版本。 */
     suspend fun releases(ref: ReleaseRepositoryRef): List<RepositoryRelease> {
         val project = if (ref.source == AppSource.GITHUB) "$GITHUB_API/repos/${ref.path}"
         else "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}"
         val parsed = mutableListOf<RepositoryRelease>()
-        for (page in 1..MAX_RELEASE_PAGES) {
-            var entries = releasePage(project, page)
-            // 保留详情版本列表原有的一次空响应重试。
-            if (entries == null && page == 1) {
-                kotlinx.coroutines.delay(600)
-                entries = releasePage(project, page)
-            }
-            entries ?: break
-            entries.mapNotNullTo(parsed) { entry ->
-                val assets = if (ref.source == AppSource.GITHUB) githubAssets(entry) else gitlabAssets(entry)
-                if (assets.isEmpty()) return@mapNotNullTo null
-                RepositoryRelease(
-                    ref = ref,
-                    description = "",
-                    notes = entry.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
-                    icon = "",
-                    assets = assets,
-                    updatedAt = entry.fdjString("published_at"),
-                    tagName = entry.fdjString("tag_name"),
-                )
-            }
-            if (entries.size < RELEASE_PAGE_SIZE) break
+        releaseEntries("$project/releases", retryFirst = true).take(100).collect { entry ->
+            val assets = if (ref.source == AppSource.GITHUB) githubAssets(entry) else gitlabAssets(entry)
+            if (assets.isEmpty()) return@collect
+            parsed += RepositoryRelease(
+                ref = ref,
+                description = "",
+                notes = entry.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
+                icon = "",
+                assets = assets,
+                updatedAt = entry.fdjString("published_at"),
+                tagName = entry.fdjString("tag_name"),
+            )
         }
         return parsed
     }
@@ -315,10 +351,14 @@ internal class ReleaseApi(
         }
     }
 
+    private class OversizedJson : Exception()
+
     // prepareGet 不预缓存响应。按解压后的实际字节限流，兼顾无 Content-Length 的响应。
     private suspend fun HttpResponse.readJsonText(): String {
         val buffer = bodyAsChannel().readBuffer(MAX_JSON_BYTES + 1L)
-        if (buffer.size > MAX_JSON_BYTES) throw MarketException("发布来源返回的数据过大")
+        if (buffer.size > MAX_JSON_BYTES) {
+            throw MarketException("发布来源返回的数据过大", if (status.value in 200..299) OversizedJson() else null)
+        }
         return buffer.readString()
     }
 
@@ -368,11 +408,9 @@ internal class ReleaseApi(
     }
 
     private companion object {
-        // 每仓库在解析阶段要花 1 次 core 额度（releases 列表）；匿名额度 60 次/小时，
-        // 一页取 12 个既够填满屏幕，又不会一次搜索就把整小时额度打光。
+        const val KOMI_API = "https://api.github-store.org/v1"
         const val PAGE_SIZE = 12
         const val RELEASE_PAGE_SIZE = 10
-        const val MAX_RELEASE_PAGES = 10
         const val MAX_JSON_BYTES = 2L * 1024 * 1024
         const val GITHUB_API = "https://api.github.com"
     }

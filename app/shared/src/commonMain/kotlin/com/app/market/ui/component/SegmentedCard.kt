@@ -55,7 +55,9 @@ fun CardSegmentContainer(
     val useGlass = LocalAppBackgroundImage.current != null
     val surfaceModifier = when {
         useGlass -> Modifier.backgroundCardMaterial(topCorner, bottomCorner, segmented = !(isFirst && isLast))
-        else -> Modifier.plainSegmentMaterial(topCorner, bottomCorner, baseColor, containerBrush)
+        else -> Modifier
+            .cardGlass(CardDefaults.CornerRadius, isFirst, isLast)
+            .plainSegmentMaterial(topCorner, bottomCorner, baseColor, containerBrush)
     }
     val segmentModifier = if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }

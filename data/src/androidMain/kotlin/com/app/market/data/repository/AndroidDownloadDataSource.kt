@@ -1,6 +1,7 @@
 package com.app.market.data.repository
 
 import android.content.pm.PackageInstaller
+import com.app.market.data.platform.DownloadCpu
 import com.app.market.data.download.PlatformDownloadDataSource
 import com.app.market.data.install.DeltaFallbackBus
 import com.app.market.data.install.RemotePackageDownloader
@@ -791,9 +792,9 @@ internal class AndroidDownloadDataSource(
     }
 
     private fun publishTransientState(state: DownloadState) {
-        mutableTaskStates.update { states -> states + (state.taskKey to state) }
-        mutableStates.update { states ->
-            states + (state.packageName to state)
+        DownloadCpu.PUBLISH.measure {
+            mutableTaskStates.update { states -> states + (state.taskKey to state) }
+            mutableStates.update { states -> states + (state.packageName to state) }
         }
     }
 

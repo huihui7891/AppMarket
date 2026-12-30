@@ -1,5 +1,6 @@
 package com.app.market.data.install.network
 
+import com.app.market.data.platform.DownloadCpu
 import com.app.market.data.download.splitToRanges
 import com.app.market.data.install.InstallPipelineException
 import com.app.market.domain.diagnostic.AppLog
@@ -36,6 +37,7 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -55,6 +57,7 @@ internal class SegmentedDownloader(
 ) {
     // 所有内置分片任务共享连接预算，避免批量下载时连接数按任务数量相乘。
     private val transferSlots = Semaphore(MAX_ACTIVE_TRANSFERS)
+    private val transfers = AtomicInteger()
 
     private class Part(val from: Long, to: Long, current: Long) {
         @Volatile
@@ -67,7 +70,7 @@ internal class SegmentedDownloader(
         @Volatile
         var claimed: Boolean = false
 
-        /** 当前是否在处理中，只用于进度展示。 */
+        /** 仅获得连接名额后标记活动，排队和重试等待不算传输。 */
         @Volatile
         var active: Boolean = false
 
@@ -234,7 +237,6 @@ internal class SegmentedDownloader(
     ) {
         private val statePath = stateFile(target)
         private val partsLock = Any()
-        private val splitLock = Any()
         private val saveLock = Any()
         private val progressLock = Mutex()
         private val parts = ArrayList<Part>(initial.size)
@@ -269,7 +271,7 @@ internal class SegmentedDownloader(
         }
 
         fun snapshot(): List<DownloadPartState> = synchronized(partsLock) {
-            parts.sortedBy { it.from }.map { part ->
+            parts.map { part ->
                 DownloadPartState(
                     from = part.from,
                     to = part.to,
@@ -284,7 +286,7 @@ internal class SegmentedDownloader(
 
         /** 串行发布同一份快照及其累计字节，避免并发分片回调交错。 */
         private suspend fun emitProgress() = progressLock.withLock {
-            val currentParts = snapshot()
+            val currentParts = DownloadCpu.PART_SNAPSHOT.measure { snapshot() }
             onParts(currentParts)
             onBytes(currentParts.sumOf { it.downloaded })
         }
@@ -302,9 +304,7 @@ internal class SegmentedDownloader(
                 lastSavedAt = now
                 runCatching {
                     val snapshot = synchronized(partsLock) {
-                        synchronized(splitLock) {
-                            parts.sortedBy { it.from }.map { Triple(it.from, it.to, it.current) }
-                        }
+                        parts.map { Triple(it.from, it.to, it.current) }
                     }
                     val text = buildString {
                         append(STATE_MAGIC).append('\n')
@@ -316,7 +316,7 @@ internal class SegmentedDownloader(
                         }
                     }
                     val tmp = File(statePath.parentFile, "${statePath.name}.tmp")
-                    tmp.writeText(text)
+                    DownloadCpu.RESUME_SAVE.measure { tmp.writeText(text) }
                     if (!tmp.renameTo(statePath)) {
                         throw IOException("Unable to save download state: ${statePath.name}")
                     }
@@ -468,7 +468,7 @@ internal class SegmentedDownloader(
                 return@synchronized it
             }
             if (!dynamicParts) return@synchronized null
-            val victim = parts.filter { !it.isCompleted && !it.injured && canSplit(it) }
+            val victim = parts.filter { !it.isCompleted && !it.injured && canSplitLocked(it) }
                 .maxByOrNull { it.remainingLength } ?: return@synchronized null
             val stolen = splitPart(victim) ?: return@synchronized null
             stolen.claimed = true
@@ -477,18 +477,16 @@ internal class SegmentedDownloader(
             stolen
         }
 
-        private fun canSplit(part: Part): Boolean = synchronized(splitLock) { canSplitLocked(part) }
-
         /** 与 AB 的 canSplit 一致：切出来的新分片至少要够 [minPartSize]。 */
         private fun canSplitLocked(part: Part): Boolean {
             if (part.isCompleted) return false
             val delta = part.remainingLength
             if (delta <= 0L) return false
-            return divideDelta(delta) >= minPartSize
+            return delta / 2 >= minPartSize
         }
 
         /** 从已写位置之后对半分，奇数时前半段多一个字节；只切未写尾部，不碰已落盘数据。 */
-        private fun splitPart(victim: Part): Part? = synchronized(splitLock) {
+        private fun splitPart(victim: Part): Part? = synchronized(victim) {
             if (!canSplitLocked(victim)) return null
             val end = victim.to
             val splitEnd = victim.current - 1 + divideDelta(victim.remainingLength)
@@ -498,7 +496,6 @@ internal class SegmentedDownloader(
         }
 
         private suspend fun downloadPart(part: Part) {
-            part.active = true
             var attempts = 0
             var lastError: Exception? = null
             try {
@@ -513,12 +510,20 @@ internal class SegmentedDownloader(
                     val before = part.current
                     if (attempts > 0) delay(RETRY_DELAY_MS)
                     attempts++
+                    transfers.incrementAndGet()
                     try {
                         transferSlots.withPermit {
-                            if (!part.isCompleted) fetchRange(part)
+                            part.active = true
+                            try {
+                                fetchRange(part)
+                            } finally {
+                                part.active = false
+                            }
                         }
                     } catch (error: CancellationException) {
-                        throw error
+                        // 响应流自身被取消也会抛此异常；只有任务取消才应退出 worker。
+                        coroutineContext.ensureActive()
+                        lastError = error
                     } catch (error: StaleStagingException) {
                         throw error
                     } catch (error: InstallPipelineException) {
@@ -526,12 +531,13 @@ internal class SegmentedDownloader(
                         lastError = error
                     } catch (error: Exception) {
                         lastError = error
+                    } finally {
+                        transfers.decrementAndGet()
                     }
                     // 本轮有进展则清零重试计数（AB：有进展的下载不算失败）
                     if (part.current > before) attempts = 0
                 }
             } finally {
-                part.active = false
                 synchronized(partsLock) { part.claimed = false }
                 runCatching { saveState(force = false) }
             }
@@ -539,9 +545,13 @@ internal class SegmentedDownloader(
 
         private suspend fun fetchRange(part: Part) {
             val sourceHeaders = headers
+            // 连接有排队时按小段轮转，避免一个大文件长时间占满全局名额。
+            val end = if (transfers.get() > MAX_ACTIVE_TRANSFERS) {
+                minOf(part.to, part.current + FAIR_RANGE_BYTES - 1)
+            } else part.to
             http.client.prepareGet(url) {
                 applySourceHeaders(sourceHeaders)
-                header(HttpHeaders.Range, "bytes=${part.current}-${part.to}")
+                header(HttpHeaders.Range, "bytes=${part.current}-$end")
                 retry { noRetry() }
                 timeout { socketTimeoutMillis = PART_READ_IDLE_TIMEOUT_MS }
             }.execute { response ->
@@ -568,41 +578,47 @@ internal class SegmentedDownloader(
                 }
                 val channel = response.bodyAsChannel()
                 val buffer = ByteArray(IO_BUFFER_SIZE)
-                var lastDataAtNanos = System.nanoTime()
+                val started = System.nanoTime()
                 RandomAccessFile(target, "rw").use { file ->
                     file.seek(part.current)
                     while (part.current <= part.to) {
                         coroutineContext.ensureActive()
-                        val allowed = (minOf(part.to, range.to) - part.current + 1)
+                        val allowed = (minOf(part.to, range.to, end) - part.current + 1)
                             .coerceAtMost(buffer.size.toLong()).toInt()
                         if (allowed <= 0) break
-                        val idleMillis = (System.nanoTime() - lastDataAtNanos) / 1_000_000L
-                        val remainingTimeout = (PART_READ_IDLE_TIMEOUT_MS - idleMillis).coerceAtLeast(1L)
-                        val read = withTimeoutOrNull(remainingTimeout) {
-                            channel.readAvailable(buffer, 0, allowed)
-                        } ?: throw IOException("分片读取超时：${part.current}-${part.to}")
-                        if (read < 0) {
-                            throw IOException("分片响应提前结束：${part.current}-${part.to}")
+                        // 合并网络小块写入；慢连接定时交付进度，断流时先提交已读字节。
+                        val batchStart = System.nanoTime()
+                        var read = 0
+                        try {
+                            withTimeoutOrNull(PART_READ_IDLE_TIMEOUT_MS) {
+                                do {
+                                    val n = channel.readAvailable(buffer, read, allowed - read)
+                                    if (n < 0) throw IOException("分片响应提前结束：${part.current}-${part.to}")
+                                    if (n == 0) delay(READ_WAIT_MS)
+                                    read += n
+                                } while (read < allowed && System.nanoTime() - batchStart < WRITE_BATCH_NANOS)
+                            } ?: throw IOException("分片读取超时：${part.current}-${part.to}")
+                        } finally {
+                            if (read > 0) writePart(part, file, buffer, read)
                         }
-                        if (read == 0) {
-                            delay(READ_WAIT_MS)
-                            continue
-                        }
-                        lastDataAtNanos = System.nanoTime()
-                        synchronized(splitLock) {
-                            // 网络读取期间可能已劈分；只提交仍属于本分片的数据。
-                            val writable = minOf(read.toLong(), part.remainingLength).toInt()
-                            if (writable > 0) {
-                                try {
-                                    file.write(buffer, 0, writable)
-                                } catch (error: IOException) {
-                                    throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
-                                }
-                                part.current += writable
-                            }
-                        }
+                        // 其他任务可能在本请求开始后才入队；慢连接不能无限占用名额。
+                        if (transfers.get() > MAX_ACTIVE_TRANSFERS && System.nanoTime() - started >= FAIR_SLICE_NANOS) break
                     }
                 }
+            }
+        }
+
+        // 只与同一分片的动态劈分互斥，不让一次慢写阻塞该文件其他分片。
+        private fun writePart(part: Part, file: RandomAccessFile, buffer: ByteArray, read: Int) {
+            synchronized(part) {
+                val writable = minOf(read.toLong(), part.remainingLength).toInt()
+                if (writable <= 0) return
+                try {
+                    DownloadCpu.RANGE_WRITE.measure { file.write(buffer, 0, writable) }
+                } catch (error: IOException) {
+                    throw InstallPipelineException(InstallFailureCode.STORAGE, "写入下载文件失败", error)
+                }
+                part.current += writable
             }
         }
 
@@ -698,7 +714,10 @@ internal class SegmentedDownloader(
         /** worker 认领不到分片、或分片都被占着时的等待间隔。 */
         const val PART_WAIT_MS = 500L
 
-        const val PART_READ_IDLE_TIMEOUT_MS = 15_000L
+        const val FAIR_RANGE_BYTES = 4L * 1024 * 1024
+        const val FAIR_SLICE_NANOS = 3_000_000_000L
+        const val WRITE_BATCH_NANOS = 100_000_000L
+        const val PART_READ_IDLE_TIMEOUT_MS = 8_000L
         /** 通道暂时无可读字节时的等待间隔，避免自旋。 */
         const val READ_WAIT_MS = 100L
 

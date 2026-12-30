@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** App-level entry point for the Miuix OS4 text field surface. */
@@ -28,6 +29,25 @@ fun AppTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: (@Composable (() -> Unit))? = null,
 ) {
+    if (LocalOs4Overlay.current) {
+        GlassTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            label = label.orEmpty(),
+            enabled = enabled,
+            readOnly = readOnly,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            useLabelAsPlaceholder = useLabelAsPlaceholder,
+            textStyle = textStyle,
+            cursorBrush = cursorBrush,
+            keyboardOptions = keyboardOptions,
+            visualTransformation = visualTransformation,
+            trailingIcon = trailingIcon,
+        )
+        return
+    }
     TextField(
         value = value,
         onValueChange = onValueChange,

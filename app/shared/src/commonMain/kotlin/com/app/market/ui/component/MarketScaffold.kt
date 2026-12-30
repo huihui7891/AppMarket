@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -36,12 +41,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastRoundToInt
 import com.app.market.resources.Res
 import com.app.market.resources.back
@@ -57,6 +64,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.RectangleShape
@@ -169,10 +177,12 @@ internal fun MarketGlassTopAppBar(
                     ),
             )
         }
-        expandedContent()
+        // 顶栏和页面录制层是兄弟节点，搜索框、页签和展开区按钮可以安全采样页面。
         CompositionLocalProvider(
-            LocalTopBarCapsuleBackdrop provides if (glassMode && wallpaperBackdrop != null) backdrop else null,
+            LocalPageGlassBackdrop provides if (glassMode && wallpaperBackdrop != null) backdrop else LocalPageGlassBackdrop.current,
+            LocalTopBarCapsuleBackdrop provides if (!glassMode || wallpaperBackdrop != null) backdrop else null,
         ) {
+            expandedContent()
             GlassTopAppBar(
                 title = title,
                 modifier = toolbarModifier,
@@ -249,7 +259,7 @@ fun CollapsibleContentTopAppBar(
     wallpaperBackdrop: Backdrop? = null,
     blurEnabled: Boolean = false,
     glassMode: Boolean = false,
-    expandedContent: @Composable () -> Unit,
+    expandedContent: (@Composable () -> Unit)?,
 ) {
     val density = LocalDensity.current
     val toolbarHeightPx = with(density) { TopAppBarDefaults.CollapsedHeight.roundToPx() }
@@ -259,15 +269,15 @@ fun CollapsibleContentTopAppBar(
     val compactContentVisible by remember(scrollBehavior) {
         derivedStateOf { scrollBehavior.state.collapsedFraction * 3f >= 1f }
     }
-    val compactTitleAlpha = topBarVisibilityAlpha(compactContentVisible)
+    val compactTitleAlpha = if (expandedContent == null) 1f else topBarVisibilityAlpha(compactContentVisible)
 
     // Include the expanded header in the same blur band as the compact toolbar.
     MarketGlassTopAppBar(
         title = title,
         // The fixed Miuix toolbar would reset the custom header's collapse range.
         scrollBehavior = null,
-        blurProgress = { scrollBehavior.state.collapsedFraction },
-        isContentScrolled = compactContentVisible,
+        blurProgress = { if (expandedContent == null) 1f else scrollBehavior.state.collapsedFraction },
+        isContentScrolled = expandedContent == null || compactContentVisible,
         backdrop = backdrop,
         wallpaperBackdrop = wallpaperBackdrop,
         blurEnabled = blurEnabled,
@@ -281,7 +291,6 @@ fun CollapsibleContentTopAppBar(
                     )
                 } else Modifier,
             )
-            .clipToBounds()
             .pointerInput(Unit) { detectTapGestures { } },
         expandable = false,
         defaultWindowInsetsPadding = false,
@@ -295,6 +304,7 @@ fun CollapsibleContentTopAppBar(
         expandedContent = {
             Box(
                 Modifier.fillMaxWidth()
+                    .clipToBounds()
                     .layout { measurable, constraints ->
                         val header = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                         val range = (header.height - collapsedHeightPx).coerceAtLeast(0)
@@ -315,11 +325,50 @@ fun CollapsibleContentTopAppBar(
                         val radius = GlassTopAppBarDefaults.TitleBlurRadius.toPx() * fade
                         renderEffect = if (radius > 0.1f) BlurEffect(radius, radius, TileMode.Decal) else null
                     },
-            ) { expandedContent() }
+            ) { expandedContent?.invoke() }
         },
         navigationIcon = { navigationIcon(compactTitleAlpha) },
         actions = { actions(compactTitleAlpha) },
     )
+}
+
+@Composable
+private fun TopBarActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    GlassIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        size = GlassTopAppBarDefaults.ButtonSize,
+        surfaceAlpha = 0f,
+        fill = Color.Transparent,
+        stroke = null,
+        shadow = null,
+        content = content,
+    )
+}
+
+/** 状态文字不参与圆形玻璃或点击区域的测量。 */
+@Composable
+internal fun TopBarActionWithStatus(status: String?, content: @Composable () -> Unit) {
+    val size = GlassTopAppBarDefaults.ButtonSize
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        content()
+        if (status != null) {
+            Text(
+                text = status,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = size + 1.dp)
+                    .requiredWidth(size + GlassTopAppBarDefaults.HorizontalPadding * 2),
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                softWrap = false,
+            )
+        }
+    }
 }
 
 @Composable
@@ -338,24 +387,10 @@ internal fun GlassTopAppBarIconButton(
             size = GlassTopAppBarDefaults.ButtonSize,
         ) { content() }
     } else {
-        val button: @Composable () -> Unit = {
-            GlassIconButton(
-                onClick = onClick,
-                modifier = modifier,
-                size = GlassTopAppBarDefaults.ButtonSize,
-                surfaceAlpha = 0f,
-                fill = Color.Transparent,
-                stroke = null,
-                shadow = null,
-            ) {
-                content()
-            }
-        }
         WallpaperTopBarCapsule(
             backdrop = if (useWallpaperCapsule) LocalTopBarCapsuleBackdrop.current else null,
             capsuleAlpha = capsuleAlpha,
-            content = button,
-        )
+        ) { TopBarActionButton(onClick, modifier, content) }
     }
 }
 
@@ -370,7 +405,7 @@ fun CollapsibleMarketScaffold(
     navigationIconModifier: Modifier = Modifier,
     applyWindowInsets: Boolean = true,
     containerColor: Color = backgroundAwareContainerColor(),
-    expandedContent: @Composable () -> Unit,
+    expandedContent: (@Composable () -> Unit)?,
     content: @Composable (
         innerPadding: PaddingValues,
         backdropModifier: Modifier,
@@ -510,7 +545,7 @@ fun MarketScaffold(
 
 /** 主界面每页最多一个右上角操作，下载页用自己的批量操作菜单。 */
 internal val LocalMainTabActions = compositionLocalOf<(@Composable RowScope.() -> Unit)?> { null }
-internal val LocalMainTabActionCapsuleSuppressed = compositionLocalOf { false }
+internal val LocalMainTabDownloadStatusVisible = compositionLocalOf { false }
 
 @Composable
 internal fun MainTabScaffold(
@@ -544,6 +579,12 @@ internal fun MainTabScaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             MarketGlassTopAppBar(
+                modifier = if (LocalMainTabDownloadStatusVisible.current) {
+                    // 顶栏折叠后为按钮下方的单行下载速度留出空间。
+                    val top = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+                    val labelHeight = with(LocalDensity.current) { 11.sp.toDp() }
+                    Modifier.heightIn(min = top + TopAppBarDefaults.CollapsedHeight + labelHeight)
+                } else Modifier,
                 title = title,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = if (hasHeaderAction) smallTitleVisible else isContentScrolled,
@@ -553,7 +594,7 @@ internal fun MainTabScaffold(
                 glassMode = glassMode,
                 surfaceColor = surfaceColor,
                 actions = {
-                    if (glassMode && wallpaper != null && hasHeaderAction && !LocalMainTabActionCapsuleSuppressed.current) {
+                    if (glassMode && wallpaper != null && hasHeaderAction) {
                         WallpaperTopBarCapsule(
                             backdrop = backdrop,
                             capsuleAlpha = topBarVisibilityAlpha(smallTitleVisible),

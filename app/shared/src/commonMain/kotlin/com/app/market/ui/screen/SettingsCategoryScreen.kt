@@ -35,6 +35,12 @@ import com.app.market.domain.repository.ReleaseTokenRepository
 import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.Res
+import com.app.market.resources.favorites
+import com.app.market.resources.general_language
+import com.app.market.resources.general_network
+import com.app.market.resources.general_data
+import com.app.market.resources.general_app
+import com.app.market.ui.component.SectionTitle
 import com.app.market.resources.google_play_source
 import com.app.market.resources.google_play_source_summary
 import com.app.market.resources.google_account
@@ -199,6 +205,7 @@ fun SettingsCategoryScreen(
     onNavigateGithubMirror: () -> Unit,
     onNavigateMisc: () -> Unit,
     onNavigateTranslation: () -> Unit,
+    onNavigateFavorites: () -> Unit,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val releaseToken = koinInject<ReleaseTokenRepository>()
@@ -239,12 +246,100 @@ fun SettingsCategoryScreen(
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
                 top = innerPadding.calculateTopPadding() + PageVerticalPadding,
                 bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
             ),
         ) {
+            if (category == SettingsCategories.GENERAL) {
+                item {
+                    SectionTitle(text = stringResource(Res.string.general_language), topPadding = 0.dp)
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        val languageCodes = listOf("", "zh", "en", "ja", "ko", "de", "fr", "es", "ru")
+                        val languageNames = listOf(
+                            stringResource(Res.string.language_system),
+                            "简体中文", "English", "日本語", "한국어", "Deutsch", "Français", "Español", "Русский",
+                        )
+                        val appLanguage by themePreferences.appLanguage.collectAsStateWithLifecycle()
+                        val languageScope = rememberCoroutineScope()
+                        AppSpinnerPreference(
+                            title = stringResource(Res.string.language),
+                            summary = stringResource(Res.string.language_summary),
+                            items = languageNames,
+                            selectedIndex = languageCodes.indexOf(appLanguage).coerceAtLeast(0),
+                            onSelectedIndexChange = { index ->
+                                languageScope.launch { themePreferences.setAppLanguage(languageCodes[index]) }
+                            },
+                        )
+                        ArrowPreference(
+                            title = stringResource(Res.string.translation),
+                            summary = stringResource(Res.string.translation_summary),
+                            onClick = onNavigateTranslation,
+                        )
+                    }
+                }
+                item {
+                    SectionTitle(text = stringResource(Res.string.general_network))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
+                        ArrowPreference(
+                            title = stringResource(Res.string.github_login),
+                            summary = if (releaseTokenState.loggedIn) {
+                                stringResource(Res.string.github_login_signed_in, releaseTokenState.login.ifBlank { "-" })
+                            } else {
+                                stringResource(Res.string.github_token_hint)
+                            },
+                            onClick = {
+                                com.app.market.domain.diagnostic.AppLog.log("GitHub entry clicked")
+                                githubLogin = true
+                            },
+                        )
+                        // 代理：为需要走代理的来源（如 Google Play）配置出口
+                        ArrowPreference(
+                            title = stringResource(Res.string.proxy_setting),
+                            summary = stringResource(Res.string.proxy_setting_summary),
+                            onClick = onNavigateProxy,
+                        )
+                        // GitHub 镜像：GitHub 来源的 APK 下载走镜像
+                        ArrowPreference(
+                            title = stringResource(Res.string.proxy_github_mirror),
+                            summary = stringResource(Res.string.proxy_github_mirror_summary),
+                            onClick = onNavigateGithubMirror,
+                        )
+                    }
+                }
+                item {
+                    SectionTitle(text = stringResource(Res.string.general_data))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        ArrowPreference(title = stringResource(Res.string.favorites), onClick = onNavigateFavorites)
+                        ConfigBackupPreferences()
+                    }
+                }
+                item {
+                    SectionTitle(text = stringResource(Res.string.general_app))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(Res.string.misc),
+                            summary = stringResource(Res.string.misc_summary),
+                            onClick = onNavigateMisc,
+                        )
+                        ArrowPreference(
+                            title = stringResource(Res.string.device_profile),
+                            summary = stringResource(Res.string.device_profile_summary),
+                            onClick = onNavigateDeviceProfile,
+                        )
+                        ArrowPreference(
+                            title = stringResource(Res.string.about),
+                            summary = stringResource(Res.string.about_summary),
+                            onClick = onNavigateAbout,
+                        )
+                    }
+                }
+                return@LazyColumn
+            }
             item {
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     when (category) {
                         SettingsCategories.SOURCES -> {
                             // 更新来源：含 GitHub / GitLab（Release 仓库源，能参与更新比对）
@@ -640,72 +735,6 @@ fun SettingsCategoryScreen(
                                 title = stringResource(Res.string.install_history),
                                 summary = stringResource(Res.string.install_history_summary),
                                 onClick = onNavigateInstallHistory,
-                            )
-                        }
-                        else -> {
-                            // 通用：名称精简/剪贴板识别/设备信息/主题/关于
-                            val languageCodes = listOf("", "zh", "en", "ja", "ko", "de", "fr", "es", "ru")
-                            val languageNames = listOf(
-                                stringResource(Res.string.language_system),
-                                "简体中文", "English", "日本語", "한국어", "Deutsch", "Français", "Español", "Русский",
-                            )
-                            val appLanguage by themePreferences.appLanguage.collectAsStateWithLifecycle()
-                            val languageScope = rememberCoroutineScope()
-                            AppSpinnerPreference(
-                                title = stringResource(Res.string.language),
-                                summary = stringResource(Res.string.language_summary),
-                                items = languageNames,
-                                selectedIndex = languageCodes.indexOf(appLanguage).coerceAtLeast(0),
-                                onSelectedIndexChange = { index ->
-                                    languageScope.launch { themePreferences.setAppLanguage(languageCodes[index]) }
-                                },
-                            )
-                            // 首页 = 启动第一个页面；已被挪到「主题」页里（启动页）
-                            // GitHub 账号：令牌只用于 GitHub/GitLab API 读写，不参与 APK 下载
-                            ArrowPreference(
-                                title = stringResource(Res.string.github_login),
-                                summary = if (releaseTokenState.loggedIn) {
-                                    stringResource(Res.string.github_login_signed_in, releaseTokenState.login.ifBlank { "-" })
-                                } else {
-                                    stringResource(Res.string.github_token_hint)
-                                },
-                                onClick = {
-                                    com.app.market.domain.diagnostic.AppLog.log("GitHub entry clicked")
-                                    githubLogin = true
-                                },
-                            )
-                            // 代理：为需要走代理的来源（如 Google Play）配置出口
-                            ArrowPreference(
-                                title = stringResource(Res.string.proxy_setting),
-                                summary = stringResource(Res.string.proxy_setting_summary),
-                                onClick = onNavigateProxy,
-                            )
-                            // GitHub 镜像：GitHub 来源的 APK 下载走镜像
-                            ArrowPreference(
-                                title = stringResource(Res.string.proxy_github_mirror),
-                                summary = stringResource(Res.string.proxy_github_mirror_summary),
-                                onClick = onNavigateGithubMirror,
-                            )
-                            ArrowPreference(
-                                title = stringResource(Res.string.misc),
-                                summary = stringResource(Res.string.misc_summary),
-                                onClick = onNavigateMisc,
-                            )
-                            ArrowPreference(
-                                title = stringResource(Res.string.translation),
-                                summary = stringResource(Res.string.translation_summary),
-                                onClick = onNavigateTranslation,
-                            )
-                            ArrowPreference(
-                                title = stringResource(Res.string.device_profile),
-                                summary = stringResource(Res.string.device_profile_summary),
-                                onClick = onNavigateDeviceProfile,
-                            )
-                            // 「主题」入口已在设置主页，这里不再重复
-                            ArrowPreference(
-                                title = stringResource(Res.string.about),
-                                summary = stringResource(Res.string.about_summary),
-                                onClick = onNavigateAbout,
                             )
                         }
                     }

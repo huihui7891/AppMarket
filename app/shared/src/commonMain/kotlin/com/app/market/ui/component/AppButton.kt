@@ -11,8 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,13 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -54,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -125,6 +119,16 @@ fun AppButton(
     glassShowShadow: Boolean = true,
     glassBackdrop: Backdrop? = null,
 ) {
+    if (LocalOs4Overlay.current) {
+        DialogActionButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            primary = colors == ButtonDefaults.buttonColorsPrimary(),
+        )
+        return
+    }
     AppButton(
         onClick = onClick,
         modifier = modifier,
@@ -154,11 +158,7 @@ private fun Modifier.buttonCapsule(
     cornerRadius: Dp,
     showShadow: Boolean,
 ): Modifier {
-    // 行内按钮只采样背景图，弹窗按钮可采样弹窗下的页面。
-    val source = backdrop
-        ?: (if (LocalDialogGlassScope.current) LocalPopupGlassBackdrop.current else null)
-        ?: LocalPageGlassBackdrop.current
-    return backgroundCapsuleMaterial(source, cornerRadius, showShadow)
+    return backgroundCapsuleMaterial(backdrop ?: LocalPageGlassBackdrop.current, cornerRadius, showShadow)
 }
 
 @Composable
@@ -210,6 +210,16 @@ fun AppTextButton(
     glassShowShadow: Boolean = true,
     glassBackdrop: Backdrop? = null,
 ) {
+    if (LocalOs4Overlay.current) {
+        DialogActionButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            primary = colors == ButtonDefaults.textButtonColorsPrimary(),
+        )
+        return
+    }
     val useGlass = (glassCapsule || LocalDialogGlassScope.current) && isGlassMode()
     TextButton(
         text = text,
@@ -292,18 +302,10 @@ private data class DescendingSpAutoSize(
 // Compact action-button metrics, matching the payload_extract_gui look.
 private val ActionButtonMinHeight = 32.dp
 private val ActionButtonInsideMargin = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-private val ActiveDownloadPhases = setOf(
+internal val CancelableDownloadPhases = setOf(
     DownloadPhase.QUEUED,
     DownloadPhase.DOWNLOADING,
     DownloadPhase.PAUSED,
-    DownloadPhase.INSTALLING,
-    DownloadPhase.AWAITING_USER_ACTION,
-)
-private val CancelableDownloadPhases = setOf(
-    DownloadPhase.QUEUED,
-    DownloadPhase.DOWNLOADING,
-    DownloadPhase.PAUSED,
-    DownloadPhase.AWAITING_USER_ACTION,
 )
 
 @Composable
@@ -354,14 +356,42 @@ private fun appTintedButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
 )
 
 @Composable
+internal fun InlineIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(size),
+        backgroundColor = Color.Transparent,
+        content = content,
+    )
+}
+
+@Composable
 internal fun DownloadRemoveButton(contentDescription: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(ActionCancelTouchSize)) {
+    InlineIconButton(onClick = onClick, size = ActionCancelTouchSize) {
         Icon(
             imageVector = AppIcons.Close,
             contentDescription = contentDescription,
-            tint = AppCancelGray,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             modifier = Modifier.size(ActionCancelIconSize),
         )
+    }
+}
+
+@Composable
+internal fun TransferCancelButton(
+    state: DownloadState?,
+    preparing: Boolean = false,
+    onCancelPreparing: () -> Unit = {},
+) {
+    val downloads = koinInject<DownloadRepository>()
+    DownloadRemoveButton(stringResource(Res.string.cancel_download_title)) {
+        onCancelPreparing()
+        if (!preparing && state != null) downloads.clear(state.taskKey)
     }
 }
 
@@ -382,6 +412,7 @@ fun AppActionButton(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
     showCapsuleShadow: Boolean = true,
+    showTransferCancel: Boolean = true,
 ) {
     // 稳定外层跨越普通按钮与下载按钮的分支，尺寸变化时父布局可连续重新居中。
     Box(
@@ -396,6 +427,7 @@ fun AppActionButton(
             onAction = onAction, onResumeDownload = onResumeDownload,
             onInstallDownloaded = onInstallDownloaded, onCancel = onCancel,
             showCapsuleShadow = showCapsuleShadow,
+            showTransferCancel = showTransferCancel,
         )
     }
 }
@@ -417,6 +449,7 @@ private fun AppActionButtonContent(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
     showCapsuleShadow: Boolean,
+    showTransferCancel: Boolean,
 ) {
     // 无账号体系可执行预约,按钮仅作状态展示。
     if (actionKind == AppActionKind.RESERVE) {
@@ -435,85 +468,48 @@ private fun AppActionButtonContent(
         appId = 0L, packageName = packageName, displayName = "", progress = null,
         phase = DownloadPhase.QUEUED,
     ) else downloadState
-    val activePhase = visibleDownloadState?.phase in ActiveDownloadPhases
     // 安装中 / 等待安装：没有进度可展示，不走进度按钮，落回下面的纯文字按钮——
     // 与「下载」「安装」完全同框，点完只把字换成「安装中」，框大小位置都不跳
     val installing = visibleDownloadState != null && (
             visibleDownloadState.phase == DownloadPhase.INSTALLING ||
                     visibleDownloadState.phase == DownloadPhase.AWAITING_USER_ACTION)
     // Active transfer: the button itself becomes the progress indicator.
-    if (visibleDownloadState != null && activePhase && !installing) {
-        val downloads = koinInject<DownloadRepository>()
-        val percent = visibleDownloadState.progress
+    if (visibleDownloadState != null && visibleDownloadState.phase in CancelableDownloadPhases) {
         Column(
             modifier = modifier,
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            var progressButtonWidthPx by remember { mutableIntStateOf(0) }
-            var buttonHeightPx by remember { mutableIntStateOf(0) }
-            // 取消（✕）与进度按钮并排占位：✕ 出现时宽度从 0 平滑展开，把按钮往右顶（与速度行把按钮往上顶同款）。
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val showCancel = !installing && visibleDownloadState.phase in CancelableDownloadPhases
-                    // 用宽度 + 透明度显式动画：✕ 一定会渲染，隐藏时宽度归零且不留点击区。
-                    // 之前 AnimatedVisibility 在更新卡片/详情页里会出现「看不见但点得到」和展开无动画。
-                    val cancelSlotWidth by animateDpAsState(
-                        targetValue = if (showCancel) ActionCancelSlotWidth else 0.dp,
-                        animationSpec = tween(240),
-                        label = "cancelSlotWidth",
-                    )
-                    val cancelAlpha by animateFloatAsState(
-                        targetValue = if (showCancel) 1f else 0f,
-                        animationSpec = tween(200),
-                        label = "cancelAlpha",
-                    )
-                    Row(
-                        modifier = Modifier.width(cancelSlotWidth).alpha(cancelAlpha),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showCancel) {
-                            DownloadRemoveButton(stringResource(Res.string.cancel_download_title)) {
-                                onCancelPreparing()
-                                if (!preparingDownload) downloads.clear(visibleDownloadState.taskKey)
-                            }
-                        }
-                    }
-                    DownloadProgressButton(
-                        label = when (visibleDownloadState.phase) {
-                            DownloadPhase.PAUSED -> stringResource(Res.string.download_resume)
-                            DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-                            DownloadPhase.AWAITING_USER_ACTION -> stringResource(Res.string.installing_short)
-                            DownloadPhase.DOWNLOADING -> if ((visibleDownloadState.progress ?: 0f) >= 100f) {
-                                stringResource(Res.string.installing_short)
-                            } else {
-                                stringResource(Res.string.downloading_short)
-                            }
-                            else -> stringResource(Res.string.downloading_short)
-                        },
-                        percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING &&
-                            visibleDownloadState.progress?.let { it < 100f } == true,
-                        fraction = animatedDownloadProgress(visibleDownloadState),
-                        onClick = {
-                            if (installing) {
-                                // 安装中无操作：进度条不可点击
-                            } else if (visibleDownloadState.isPaused) {
-                                onResumeDownload()
-                            } else if (visibleDownloadState.phase in CancelableDownloadPhases) {
-                                if (preparingDownload) onCancelPreparing() else onCancel(packageName)
-                            }
-                        },
-                        progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
-                        showCapsuleShadow = showCapsuleShadow,
-                        modifier = Modifier.onSizeChanged {
-                            progressButtonWidthPx = it.width
-                            buttonHeightPx = it.height
-                        },
-                        minHeight = minHeight,
-                        insideMargin = insideMargin,
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (showTransferCancel) {
+                    TransferCancelButton(visibleDownloadState, preparingDownload, onCancelPreparing)
                 }
+                DownloadProgressButton(
+                    label = when (visibleDownloadState.phase) {
+                        DownloadPhase.PAUSED -> stringResource(Res.string.download_resume)
+                        DownloadPhase.DOWNLOADING -> if ((visibleDownloadState.progress ?: 0f) >= 100f) {
+                            stringResource(Res.string.installing_short)
+                        } else {
+                            stringResource(Res.string.downloading_short)
+                        }
+                        else -> stringResource(Res.string.downloading_short)
+                    },
+                    percentMode = visibleDownloadState.phase == DownloadPhase.DOWNLOADING &&
+                        visibleDownloadState.progress?.let { it < 100f } == true,
+                    fraction = animatedDownloadProgress(visibleDownloadState),
+                    onClick = {
+                        when {
+                            visibleDownloadState.isPaused -> onResumeDownload()
+                            preparingDownload -> onCancelPreparing()
+                            else -> onCancel(packageName)
+                        }
+                    },
+                    progressColor = if (actionKind == AppActionKind.INSTALL) AppInstallGreen else MiuixTheme.colorScheme.primary,
+                    showCapsuleShadow = showCapsuleShadow,
+                    minHeight = minHeight,
+                    insideMargin = insideMargin,
+                )
+            }
             // 速度只画一处：按钮正下方，跟着按钮宽度居中，不再用 Popup（Popup 锚点算错时会飘到屏幕中间）
             AnimatedVisibility(
                 visible = visibleDownloadState.phase == DownloadPhase.DOWNLOADING &&
@@ -693,10 +689,8 @@ private fun DownloadProgressButton(
 /** 进度按钮固定宽度：放得下「100%」，且不会随数字变化抖动。 */
 internal val ProgressButtonWidth = 68.dp
 /** 取消（✕）入口：视觉尺寸与颜色收紧，触控范围保持不变。 */
-private val ActionCancelIconSize = 14.dp
-private val ActionCancelTouchSize = 28.dp
-private val ActionCancelSlotWidth = ActionCancelTouchSize + 2.dp
-private val AppCancelGray = Color(0xFF9E9E9E)
+private val ActionCancelIconSize = 18.dp
+private val ActionCancelTouchSize = 36.dp
 /** 「安装」按钮的实心绿（更新等其余操作保持主色蓝）。 */
 private val AppInstallGreen = Color(0xFF22C55E)
 

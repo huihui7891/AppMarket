@@ -30,6 +30,8 @@ internal class ThemePreferencesRepositoryImpl(
     override val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
     private val _enableBlur = MutableStateFlow(ThemePreferenceKeys.EnableBlur.default)
     override val enableBlur: StateFlow<Boolean> = _enableBlur.asStateFlow()
+    private val _cardGlass = MutableStateFlow(ThemePreferenceKeys.CardGlass.default)
+    override val cardGlass: StateFlow<Boolean> = _cardGlass.asStateFlow()
     private val _liquidBottomBarStyle = MutableStateFlow("os4")
     override val liquidBottomBarStyle: StateFlow<String> = _liquidBottomBarStyle.asStateFlow()
     private val _topRightFunctions = MutableStateFlow(DEFAULT_TOP_RIGHT_FUNCTIONS)
@@ -81,6 +83,7 @@ internal class ThemePreferencesRepositoryImpl(
                 _appLanguage.value = it.orEmpty().takeIf { code -> code in setOf("en", "zh", "ja", "ko", "de", "fr", "es", "ru") }.orEmpty()
             },
             observe("enableBlur", preferences.observe(ThemePreferenceKeys.EnableBlur)) { _enableBlur.value = it },
+            observe("cardGlass", preferences.observe(ThemePreferenceKeys.CardGlass)) { _cardGlass.value = it },
             observe("liquidBottomBarStyle", preferences.observe(ThemePreferenceKeys.LiquidBottomBarStyle)) { raw ->
                 _liquidBottomBarStyle.value = if (raw == "classic") "classic" else "os4"
             },
@@ -200,6 +203,7 @@ internal class ThemePreferencesRepositoryImpl(
         preferences.put(ThemePreferenceKeys.TopRightFunctions, serializeTopRightFunctions(next))
     }
 
+    override suspend fun setCardGlass(value: Boolean) = preferences.put(ThemePreferenceKeys.CardGlass, value)
     override suspend fun setEnableNavigationBadge(value: Boolean) = preferences.put(ThemePreferenceKeys.EnableNavigationBadge, value)
     override suspend fun setNavRailExpanded(value: Boolean) = preferences.put(ThemePreferenceKeys.NavRailExpanded, value)
     override suspend fun setEnablePredictiveBack(value: Boolean) {

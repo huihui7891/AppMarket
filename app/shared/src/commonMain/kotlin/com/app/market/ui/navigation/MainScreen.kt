@@ -1,5 +1,11 @@
 package com.app.market.ui.navigation
 
+import com.app.market.domain.diagnostic.AppLog
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import com.app.market.ui.component.LocalMainTabActions
-import com.app.market.ui.component.LocalMainTabActionCapsuleSuppressed
+import com.app.market.ui.component.LocalMainTabDownloadStatusVisible
 import androidx.compose.foundation.layout.size
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
@@ -55,10 +61,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.app.market.ui.theme.LocalAppBackgroundImage
@@ -138,6 +142,9 @@ import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.NavigationRailValue
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationRail
+import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
+import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.Text
@@ -150,9 +157,21 @@ import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import top.yukonga.miuix.kmp.material.GlassStyles
 import com.app.market.resources.ignore_once
 import com.app.market.resources.ignore_permanent
-import com.app.market.ui.component.AppButton
+import com.app.market.ui.component.AppButtonText
+import com.app.market.ui.component.imageBackgroundCapsule
+import com.app.market.ui.component.rememberOverlayBackdrop
+import com.app.market.ui.theme.glassAccentFill
+import com.app.market.ui.theme.glassNeutralSolid
+import com.app.market.ui.theme.isGlassMode
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.AppIcons
+
+private val IgnoreButtonHeight = 50.dp
 
 // 主页签集合按平台能力裁剪：桌面端（无法扫描已装应用 / 安装）不含「更新」。
 private enum class MainTab { Today, Ranking, Updates, Search, Downloads, Settings }
@@ -333,6 +352,10 @@ fun MainPage(
         mainPagerState.syncPage()
     }
 
+    val onMain = navigator.current() is Route.Main
+    LaunchedEffect(onMain, selectedPage, tabs) {
+        if (onMain) AppLog.screen = tabs.getOrNull(selectedPage)?.name ?: "Main"
+    }
     LaunchedEffect(selectedPage, tabs) {
         todayViewModel.setPageVisible(tabs.getOrNull(selectedPage) == MainTab.Today)
     }
@@ -394,10 +417,10 @@ fun MainPage(
                 }
             }
             val showAction = tab != MainTab.Downloads && (selectUpdates || topRight == "search" || topRight == "download")
-            val suppressActionCapsule = showAction && !selectUpdates && topRight == "download" && hasDownloadSpeed
+            val showDownloadStatus = showAction && !selectUpdates && topRight == "download" && hasDownloadSpeed
             CompositionLocalProvider(
                 LocalMainTabActions provides if (showAction) actions else null,
-                LocalMainTabActionCapsuleSuppressed provides suppressActionCapsule,
+                LocalMainTabDownloadStatusVisible provides showDownloadStatus,
             ) {
                 when (tab) {
                     MainTab.Today -> TodayTab(
@@ -422,11 +445,60 @@ fun MainPage(
                         isCurrentPage = selectedPage == tabs.indexOf(MainTab.Ranking),
                     )
 
-                    MainTab.Updates -> UpdatesTab(
-                        viewModel = updatesViewModel,
-                        bottomPadding = bottomPadding,
-                        onOpenDetail = openDetail,
-                    )
+                    MainTab.Updates -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        val backdrop = if (multiSelectMode) rememberLayerBackdrop() else null
+                        val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        UpdatesTab(
+                            viewModel = updatesViewModel,
+                            bottomPadding = if (multiSelectMode) navInset + IgnoreButtonHeight + 20.dp else bottomPadding,
+                            onOpenDetail = openDetail,
+                            modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier,
+                        )
+                        if (backdrop != null) {
+                            Row(
+                                modifier = Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+                                    .widthIn(max = 380.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                val shape = GlassShape(IgnoreButtonHeight / 2)
+                                val glass = isGlassMode()
+                                val button = if (glass) Modifier.weight(1f).imageBackgroundCapsule(
+                                    backdrop = rememberOverlayBackdrop(backdrop),
+                                    cornerRadius = IgnoreButtonHeight / 2,
+                                    showShadow = true,
+                                    blurRadius = 14.dp,
+                                ) else Modifier.weight(1f).glassPanel(
+                                    backdrop = backdrop,
+                                    shape = shape,
+                                    style = GlassStyles.BionicMediumRegular,
+                                    material = GlassSearchOverlayDefaults.material(),
+                                    stroke = GlassSearchOverlayDefaults.stroke(),
+                                    shadow = GlassSearchOverlayDefaults.shadow(),
+                                    shading = false,
+                                    fallback = Modifier.clip(shape).background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                                )
+                                GlassDialogButton(
+                                    onClick = updatesViewModel::ignoreSelectedOnce,
+                                    modifier = button,
+                                    cornerRadius = IgnoreButtonHeight / 2,
+                                    minHeight = IgnoreButtonHeight,
+                                    colors = ButtonDefaults.buttonColorsPrimary().copy(color = if (glass) glassAccentFill() else MiuixTheme.colorScheme.primary.copy(alpha = 0.78f)),
+                                ) {
+                                    AppButtonText(stringResource(Res.string.ignore_once), textStyle = MiuixTheme.textStyles.button)
+                                }
+                                GlassDialogButton(
+                                    onClick = updatesViewModel::ignoreSelectedPermanent,
+                                    modifier = button,
+                                    cornerRadius = IgnoreButtonHeight / 2,
+                                    minHeight = IgnoreButtonHeight,
+                                    colors = if (glass) ButtonDefaults.buttonColors(color = glassNeutralSolid())
+                                        else GlassDialogButtonDefaults.buttonColors(),
+                                ) {
+                                    AppButtonText(stringResource(Res.string.ignore_permanent), textStyle = MiuixTheme.textStyles.button)
+                                }
+                            }
+                        }
+                    }
 
                     MainTab.Search -> SearchTab(
                         viewModel = searchViewModel,
@@ -466,7 +538,38 @@ fun MainPage(
         }
     }
 
-    if (isWideScreen) {
+    if (isWideScreen && LocalAppBackgroundImage.current == null && isRuntimeShaderSupported()) {
+        val rail = key(preferencesInitialized) {
+            rememberGlassNavigationRailState(initialExpanded = themePreferences.navRailExpanded.value)
+        }
+        LaunchedEffect(rail.expanded, preferencesInitialized) {
+            if (preferencesInitialized) themePreferences.setNavRailExpanded(rail.expanded)
+        }
+        val railWidth = GlassNavigationRailDefaults.ExpandedWidth + GlassNavigationRailDefaults.Margin * 2
+        val barHeight = GlassNavigationRailDefaults.CollapsedTop + GlassNavigationRailDefaults.CollapsedHeight
+        val backdrop = rememberLayerBackdrop(backgroundColor = LocalOpaqueSurface.current)
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                pagerContent(
+                    Modifier.fillMaxSize().padding(start = railWidth * rail.progress, top = barHeight * (1f - rail.progress)),
+                    0.dp,
+                )
+            }
+            if (preferencesInitialized) {
+                GlassNavigationRail(
+                    items = tabs.map { tab ->
+                        val label = stringResource(tab.labelRes)
+                        GlassNavigationItem(icon = tab.icon, label = label, contentDescription = label)
+                    },
+                    selectedIndex = selectedPage,
+                    onSelect = { index -> onTabClick(index, tabs[index]) },
+                    state = rail,
+                    backdrop = backdrop,
+                    defaultWindowInsetsPadding = false,
+                )
+            }
+        }
+    } else if (isWideScreen) {
         Scaffold(modifier = Modifier.fillMaxSize().backgroundAwarePage(), containerColor = backgroundAwareContainerColor()) { _ ->
             Row(Modifier.fillMaxSize()) {
                 if (preferencesInitialized) {
@@ -535,7 +638,9 @@ fun MainPage(
         Scaffold(
             modifier = Modifier.fillMaxSize().backgroundAwarePage(),
             containerColor = backgroundAwareContainerColor(),
-            bottomBar = {
+            bottomBar = bar@{
+                if (multiSelectMode && tabs.getOrNull(selectedPage) == MainTab.Updates) return@bar
+                val barVisible = navigator.current() is Route.Main
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     val classicBar: @Composable () -> Unit = {
                         BlurredBar(backdrop = blurBackdrop, blurActive = blurActive) {
@@ -553,48 +658,7 @@ fun MainPage(
                             }
                         }
                     }
-                    // 多选模式：底栏变成「忽略本次 / 永久忽略」操作栏
-                    if (multiSelectMode) {
-                        val glassMode = LocalAppBackgroundImage.current != null
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (glassMode) Color.Transparent else MiuixTheme.colorScheme.surface)
-                                .navigationBarsPadding()
-                                // 与悬浮底栏同高：底部再抬 12dp
-                                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            AppButton(
-                                text = stringResource(Res.string.ignore_once),
-                                onClick = { updatesViewModel.ignoreSelectedOnce() },
-                                modifier = Modifier.weight(1f),
-                                glassCapsule = true,
-                                glassPreserveContainer = true,
-                                glassCornerRadius = 50.dp,
-                                glassBackdrop = glassBackdrop,
-                                cornerRadius = if (glassMode) 100.dp else ButtonDefaults.CornerRadius,
-                                colors = if (glassMode) ButtonDefaults.buttonColors(
-                                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.65f),
-                                    contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                                ) else ButtonDefaults.buttonColorsPrimary(),
-                            )
-                            AppButton(
-                                text = stringResource(Res.string.ignore_permanent),
-                                onClick = { updatesViewModel.ignoreSelectedPermanent() },
-                                modifier = Modifier.weight(1f),
-                                glassCapsule = true,
-                                glassPreserveContainer = true,
-                                glassCornerRadius = 50.dp,
-                                glassBackdrop = glassBackdrop,
-                                cornerRadius = if (glassMode) 100.dp else ButtonDefaults.CornerRadius,
-                                colors = if (glassMode) ButtonDefaults.buttonColors(
-                                    color = Color.Transparent,
-                                    contentColor = MiuixTheme.colorScheme.onSurface,
-                                ) else ButtonDefaults.buttonColors(),
-                            )
-                        }
-                    } else if (!isRuntimeShaderSupported()) {
+                    if (!isRuntimeShaderSupported()) {
                         classicBar()
                     } else if (liquidBottomBarStyle == "classic") {
                         // iOS = 液态玻璃底栏（自绘玻璃条：折射高光 + 液滴形变）
@@ -612,7 +676,7 @@ fun MainPage(
                                 // 底栏高度 = 距屏幕底部的距离
                                 bottom = bottomBarHeight.dp + WindowInsets.navigationBars.asPaddingValues()
                                     .calculateBottomPadding(),
-                            ),
+                            ).bottomBarVisibility(barVisible),
                         ) {
                         CompositionLocalProvider(LocalDensity provides barDensity) {
                         FloatingBottomBar(
@@ -681,10 +745,13 @@ fun MainPage(
                                 .padding(bottom = (bottomBarHeight - 24f).coerceAtLeast(0f).dp),
                         ) {
                         CompositionLocalProvider(LocalDensity provides barDensity) {
-                        var badgeAnchor by remember { mutableStateOf<Rect?>(null) }
-                        var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+                        val showBadge = LocalEnableNavigationBadge.current && MainTab.Updates in tabs && updatesState.updates.isNotEmpty()
+                        var overlay by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        var badgeOffset by remember(showBadge) { mutableStateOf<Offset?>(null) }
+                        // 底栏和置顶角标共用动画层，锚点在层内定位，避免重复缩放。
                         Box(
-                            modifier = Modifier.width(os4LayoutWidth),
+                            modifier = Modifier.width(os4LayoutWidth).bottomBarVisibility(barVisible)
+                                .onGloballyPositioned { overlay = it },
                         ) {
                             GlassNavigationBar(
                             items = tabs.map { tab ->
@@ -692,7 +759,9 @@ fun MainPage(
                                     icon = tab.icon,
                                     label = stringResource(tab.labelRes),
                                     contentDescription = stringResource(tab.labelRes),
-                                    badge = navigationBadge(tab, updatesState.updates.size) { badgeAnchor = it },
+                                    badge = navigationBadge(tab, updatesState.updates.size) { anchor ->
+                                        badgeOffset = overlay?.localPositionOf(anchor, Offset.Zero)
+                                    },
                                 )
                             },
                             selectedIndex = mainPagerState.selectedPage,
@@ -702,24 +771,9 @@ fun MainPage(
                             )
                             // 角标置顶层：长按时灰色按压胶囊会盖在库内角标上（缺一角），
                             // 占位角标只定尺寸，真角标画在整条底栏之上
-                            badgeAnchor?.let { anchor ->
-                                Box(
-                                    Modifier
-                                        .matchParentSize()
-                                        .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
-                                ) {
-                                    Box(
-                                        Modifier.offset {
-                                            IntOffset(
-                                                (anchor.left - overlayOrigin.x).roundToInt(),
-                                                (anchor.top - overlayOrigin.y).roundToInt(),
-                                            )
-                                        },
-                                    ) {
-                                        Badge {
-                                            Text(updatesState.updates.size.toString())
-                                        }
-                                    }
+                            badgeOffset?.let { offset ->
+                                Box(Modifier.offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }) {
+                                    Badge { Text(updatesState.updates.size.toString()) }
                                 }
                             }
                         }
@@ -739,7 +793,7 @@ fun MainPage(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (isRuntimeShaderSupported() || (multiSelectMode && backgroundImage != null)) {
+                            if (isRuntimeShaderSupported()) {
                                 Modifier.layerBackdrop(glassBackdrop)
                             } else {
                                 Modifier
@@ -784,10 +838,27 @@ private val MainTab.labelRes
     }
 
 @Composable
+private fun Modifier.bottomBarVisibility(visible: Boolean): Modifier {
+    // 与 GlassNavigationBar 的显隐弹簧和回场延迟一致。
+    val scale = remember { Animatable(if (visible) 1f else 0.6f) }
+    LaunchedEffect(visible) {
+        if (visible) delay(100)
+        scale.animateTo(if (visible) 1f else 0.6f, folmeSpring(1f, 0.3f))
+    }
+    return this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+        alpha = ((scale.value - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        val blur = ((1f - alpha) * 18f).dp.toPx()
+        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+    }
+}
+
+@Composable
 private fun navigationBadge(
     tab: MainTab,
     updateCount: Int,
-    onAnchor: ((Rect) -> Unit)? = null,
+    onAnchor: ((LayoutCoordinates) -> Unit)? = null,
 ): (@Composable () -> Unit)? {
     if (!LocalEnableNavigationBadge.current || tab != MainTab.Updates || updateCount <= 0) return null
     return {
@@ -800,7 +871,7 @@ private fun navigationBadge(
             // 避免长按时被灰色按压胶囊盖住一角
             Box(
                 Modifier
-                    .onGloballyPositioned { onAnchor(it.boundsInWindow()) }
+                    .onGloballyPositioned(onAnchor)
                     .alpha(0f),
             ) {
                 Badge {

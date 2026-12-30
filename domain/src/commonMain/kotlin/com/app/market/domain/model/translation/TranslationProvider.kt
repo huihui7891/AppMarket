@@ -7,8 +7,6 @@ enum class TranslationProvider {
     AI;
 
     companion object {
-        val displayNames = listOf("Google翻译", "微软翻译", "AI翻译")
-
         fun parse(raw: String?): TranslationProvider =
             entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: GOOGLE
     }

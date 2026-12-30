@@ -276,7 +276,9 @@ class SearchViewModel(
         }
         searchJob = viewModelScope.launch {
             val targetSources = sourceOverride ?: _uiState.value.sources
-            fun cacheKey(src: AppSource) = "search_v1:${src.token}:${updatePrefs.exactSearch.value}:${updatePrefs.googlePlayEngine.value}:$keyword"
+            fun cacheKey(src: AppSource) = if (src == AppSource.GITHUB) {
+                "search_komi_v1:${updatePrefs.exactSearch.value}:$keyword"
+            } else "search_v1:${src.token}:${updatePrefs.exactSearch.value}:${updatePrefs.googlePlayEngine.value}:$keyword"
             val fetched = LinkedHashMap<AppSource, Result<SearchPage>>()
             targetSources.forEach { src ->
                 val cached = runCatchingCancellable { updatePrefs.readPageCache(cacheKey(src)) }.getOrNull()
@@ -297,28 +299,30 @@ class SearchViewModel(
                         if (incremental != null) {
                             var incrementalLast: SearchPage? = null
                             try {
-                            incremental.collect { page ->
-                                incrementalLast = page
-                                val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
-                                    fetched[src] = Result.success(page)
-                                    fetched.toMap()
+                                AppLog.measure("search.stream.${src.token}") {
+                                    incremental.collect { page ->
+                                        incrementalLast = page
+                                        val snapshot: Map<AppSource, Result<SearchPage>> = gate.withLock {
+                                            fetched[src] = Result.success(page)
+                                            fetched.toMap()
+                                        }
+                                        val streamed = toItems(
+                                            mergeApps(emptyList(), orderedApps(snapshot, keyword)),
+                                            _uiState.value.results,
+                                        )
+                                        // 某来源先返回空不代表全局无结果：空流不提交，继续显示加载态，
+                                        // 等所有来源跑完统一判定，避免 Google 还在飞就误报「没有结果」。
+                                        if (streamed.isNotEmpty()) _uiState.update {
+                                            it.copy(
+                                                loading = false,
+                                                results = withLatestInstalled(streamed),
+                                                activeKeyword = keyword,
+                                                paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
+                                                showNoResults = false,
+                                            )
+                                        }
+                                    }
                                 }
-                                val streamed = toItems(
-                                    mergeApps(emptyList(), orderedApps(snapshot, keyword)),
-                                    emptyList(),
-                                )
-                                // 某来源先返回空不代表全局无结果：空流不提交，继续显示加载态，
-                                // 等所有来源跑完统一判定，避免 Google 还在飞就误报「没有结果」。
-                                if (streamed.isNotEmpty()) _uiState.update {
-                                    it.copy(
-                                        loading = false,
-                                        results = withLatestInstalled(streamed),
-                                        activeKeyword = keyword,
-                                        paging = pagingOf(snapshot, pages = targetSources.associateWith { 0 }),
-                                        showNoResults = false,
-                                    )
-                                }
-                            }
                             incrementalLast?.let { page ->
                                 runCatchingCancellable { updatePrefs.writePageCache(cacheKey(src), PageCacheCodec.encodeCategory(page.items, page.hasMore, 1)) }
                             }
@@ -466,22 +470,17 @@ class SearchViewModel(
         coroutineScope {
             pages.map { (source, page) ->
                 source to async {
-                    val started = System.currentTimeMillis()
                     val timeoutMs = timeoutFor(source)
-                    val result = runCatchingCancellable {
-                        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-                            searchSource(source, keyword, page)
-                        } ?: throw IllegalStateException(
+                    runCatchingCancellable {
+                        AppLog.measure("search.${source.token}") {
+                            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                                searchSource(source, keyword, page)
+                            } ?: throw IllegalStateException(
                                 appStringOrNull("search_request_timeout", timeoutMs)
                                     ?: "搜索请求超时（${timeoutMs}ms）",
                             )
+                        }
                     }
-                    result.onSuccess {
-                        AppLog.log("Search: $source kw=$keyword -> ${it.items.size} items in ${System.currentTimeMillis() - started}ms")
-                    }.onFailure {
-                        AppLog.log("Search: $source kw=$keyword -> FAILED in ${System.currentTimeMillis() - started}ms: ${it.message}")
-                    }
-                    result
                 }
             }.associate { (source, deferred) -> source to deferred.await() }
         }

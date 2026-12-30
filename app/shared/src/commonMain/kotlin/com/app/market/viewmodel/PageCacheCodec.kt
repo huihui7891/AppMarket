@@ -79,6 +79,9 @@ internal object PageCacheCodec {
         }
         TodayFeedPage(items, o.b("hasMore")) to o.l("nextPage").toInt()
     }.getOrNull()
+    fun detailKey(source: AppSource, appId: Long, packageName: String, externalQuery: String? = null) =
+        "detail_v1:${source.token}:$appId:$packageName:${externalQuery.orEmpty()}"
+
     fun encodeDetail(d: AppDetail): String = buildJsonObject {
         put("app", app(d.app)); put("brief", d.brief); put("intro", d.introduction); put("html", d.introductionHtml)
         put("change", d.changeLog); put("category", d.category); put("age", d.ageClassification); put("count", d.downloadCount)

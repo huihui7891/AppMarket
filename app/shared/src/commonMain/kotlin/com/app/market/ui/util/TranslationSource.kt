@@ -1,4 +1,18 @@
 package com.app.market.ui.util
+
+import androidx.compose.runtime.Composable
+import com.app.market.domain.repository.TranslationException
+import com.app.market.domain.repository.TranslationTarget
+import com.app.market.i18n.AppStringsStore
+import com.app.market.i18n.appGetString
+import com.app.market.i18n.appStringResource
+import com.app.market.resources.Res
+import com.app.market.resources.translation_bad_response
+import com.app.market.resources.translation_default_prompt
+import com.app.market.resources.translation_empty_response
+import com.app.market.resources.translation_endpoint_required
+import com.app.market.resources.translation_session_failed
+import org.jetbrains.compose.resources.StringResource
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.ModuleRelease
@@ -7,6 +21,24 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+
+@Composable
+internal fun translationTarget() = TranslationTarget(
+    AppStringsStore.effectiveLanguage,
+    appStringResource(Res.string.translation_default_prompt),
+)
+
+internal suspend fun Throwable.translationMessage(fallback: StringResource): String {
+    if (this is kotlinx.coroutines.CancellationException) throw this
+    if (this !is TranslationException) return appGetString(fallback)
+    return when (reason) {
+        TranslationException.Reason.ENDPOINT_REQUIRED -> appGetString(Res.string.translation_endpoint_required)
+        TranslationException.Reason.BAD_RESPONSE -> appGetString(Res.string.translation_bad_response)
+        TranslationException.Reason.EMPTY_RESPONSE -> appGetString(Res.string.translation_empty_response)
+        TranslationException.Reason.SESSION_FAILED -> appGetString(Res.string.translation_session_failed)
+        TranslationException.Reason.HTTP -> "${appGetString(fallback)} (HTTP $status)"
+    }
+}
 
 /** HTML → 纯文本：翻译接口只吃文本，标签/脚本先清掉。 */
 fun htmlToPlainText(html: String): String {
@@ -41,8 +73,7 @@ fun htmlToPlainText(html: String): String {
 /** 原地翻译的一段：keep=true 原样保留（标签/代码/链接地址），否则翻 [text]。 */
 private class TransSeg(val keep: Boolean, var text: String)
 /** 值得翻：至少一个字母/汉字；纯符号、数字、空白不动。 */
-private fun hasTranslatableText(text: String): Boolean =
-    Regex("[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF]").containsMatchIn(text)
+private fun hasTranslatableText(text: String): Boolean = text.any { it.isLetter() }
 /** 并发翻译可翻段；单段失败保留原文，不放大成整体失败。 */
 private suspend fun translateSegs(segs: List<TransSeg>, translate: suspend (String) -> String) {
     coroutineScope {

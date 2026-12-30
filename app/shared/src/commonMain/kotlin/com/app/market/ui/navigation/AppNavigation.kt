@@ -1,22 +1,27 @@
 package com.app.market.ui.navigation
+import com.app.market.domain.diagnostic.AppLog
+import com.app.market.ui.screen.FavoritesScreen
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.LayoutDirection
@@ -32,6 +37,8 @@ import com.app.market.resources.update_available_title
 import com.app.market.resources.update_downloading
 import com.app.market.resources.update_now
 import com.app.market.ui.component.AppTextButton
+import com.app.market.ui.component.blur.rememberBlurEnabled
+import com.app.market.ui.component.rememberOverlayBackdrop
 import com.app.market.ui.screen.AboutIconSettingsScreen
 import com.app.market.ui.screen.AboutScreen
 import com.app.market.ui.screen.AppDetailScreen
@@ -71,6 +78,11 @@ import org.koin.compose.viewmodel.koinViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
@@ -98,6 +110,10 @@ fun AppNavigation(
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val navigator = remember { Navigator(backStack) }
+    val route = navigator.current()
+    LaunchedEffect(route) {
+        if (route != null && route !is Route.Main) AppLog.screen = route::class.simpleName ?: "Other"
+    }
     var pendingSearchKeyword by remember { mutableStateOf<String?>(null) }
 
     val updatesViewModel = koinViewModel<UpdatesViewModel>()
@@ -141,7 +157,7 @@ fun AppNavigation(
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
         MarketNavDisplay(navigator) { swipeBackDirection ->
-            entry<Route.Main> {
+            marketEntry<Route.Main> {
                 MainPage(
                     navigator = navigator,
                     updatesViewModel = updatesViewModel,
@@ -154,7 +170,7 @@ fun AppNavigation(
                     onPendingSearchConsumed = { pendingSearchKeyword = null },
                 )
             }
-            entry<Route.AppDetail>(swipeDismiss = swipeBackDirection) { route ->
+            marketEntry<Route.AppDetail>(swipeDismiss = swipeBackDirection) { route ->
                 val vm = koinViewModel<AppDetailViewModel>()
                 LaunchedEffect(vm, route.packageName) {
                     vm.uiState.collect { state ->
@@ -165,6 +181,7 @@ fun AppNavigation(
                     viewModel = vm,
                     appId = route.appId,
                     packageName = route.packageName,
+                    initialDisplayName = route.displayName,
                     externalQuery = route.externalQuery,
                     source = route.source,
                     onOpenDetail = {
@@ -189,7 +206,7 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.HistoricalVersions>(swipeDismiss = swipeBackDirection) { route ->
+            marketEntry<Route.HistoricalVersions>(swipeDismiss = swipeBackDirection) { route ->
                 val vm = koinViewModel<HistoricalVersionsViewModel>()
                 HistoricalVersionsScreen(
                     viewModel = vm,
@@ -199,7 +216,7 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.TodayArticle>(swipeDismiss = swipeBackDirection) { route ->
+            marketEntry<Route.TodayArticle>(swipeDismiss = swipeBackDirection) { route ->
                 TodayArticleScreen(
                     rId = route.rId,
                     viewModel = todayViewModel,
@@ -216,11 +233,16 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.DeviceProfile>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.DeviceProfile>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<DeviceProfileViewModel>()
                 DeviceProfileScreen(vm, onBack = { navigator.pop() })
             }
-            entry<Route.IgnoredApps>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.Favorites>(swipeDismiss = swipeBackDirection) {
+                FavoritesScreen(onBack = { navigator.pop() }) { app ->
+                    navigator.push(Route.AppDetail(app.appId, app.packageName, app.displayName, source = app.source))
+                }
+            }
+            marketEntry<Route.IgnoredApps>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<IgnoredAppsViewModel>()
                 IgnoredAppsScreen(
                     viewModel = vm,
@@ -232,7 +254,7 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.InstallHistory>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.InstallHistory>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<InstallHistoryViewModel>()
                 InstallHistoryScreen(
                     viewModel = vm,
@@ -251,7 +273,7 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.UpdateHistory>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.UpdateHistory>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<UpdateHistoryViewModel>()
                 UpdateHistoryScreen(
                     viewModel = vm,
@@ -270,14 +292,14 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.SavedPackages>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.SavedPackages>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<SavedPackagesViewModel>()
                 SavedPackagesScreen(
                     viewModel = vm,
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.DownloadingApps>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.DownloadingApps>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<DownloadingAppsViewModel>()
                 DownloadingAppsScreen(
                     viewModel = vm,
@@ -297,7 +319,7 @@ fun AppNavigation(
                     onBack = { navigator.pop() },
                 )
             }
-            entry<Route.Search>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.Search>(swipeDismiss = swipeBackDirection) {
                 SearchTab(
                     viewModel = searchViewModel,
                     updatesViewModel = updatesViewModel,
@@ -315,13 +337,13 @@ fun AppNavigation(
                     isCurrentPage = true,
                 )
             }
-            entry<Route.InstallerSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.InstallerSettings>(swipeDismiss = swipeBackDirection) {
                 InstallerSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
             }
-            entry<Route.MultiThreadSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.MultiThreadSettings>(swipeDismiss = swipeBackDirection) {
                 MultiThreadSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
             }
-            entry<Route.About>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.About>(swipeDismiss = swipeBackDirection) {
                 val uriHandler = LocalUriHandler.current
                 AboutScreen(
                     onBack = { navigator.pop() },
@@ -329,26 +351,26 @@ fun AppNavigation(
                     onCustomizeIcon = { navigator.push(Route.AboutIconSettings) },
                 )
             }
-            entry<Route.AboutIconSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.AboutIconSettings>(swipeDismiss = swipeBackDirection) {
                 AboutIconSettingsScreen(onBack = { navigator.pop() })
             }
-            entry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<ThemeSettingsViewModel>()
                 ThemeSettingsScreen(vm, onBack = { navigator.pop() })
             }
-            entry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
                 ProxySettingsScreen(onBack = { navigator.pop() })
             }
-            entry<Route.GithubMirrorSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.GithubMirrorSettings>(swipeDismiss = swipeBackDirection) {
                 GithubMirrorSettingsScreen(onBack = { navigator.pop() })
             }
-            entry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.MiscSettings>(swipeDismiss = swipeBackDirection) {
                 MiscSettingsScreen(onBack = { navigator.pop() }, updatesViewModel = updatesViewModel, onOpenOobe = onOpenOobe)
             }
-            entry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
+            marketEntry<Route.TranslationSettings>(swipeDismiss = swipeBackDirection) {
                 TranslationSettingsScreen(onBack = { navigator.pop() })
             }
-            entry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
+            marketEntry<Route.SettingsCategory>(swipeDismiss = swipeBackDirection) { route ->
                 SettingsCategoryScreen(
                     category = route.category,
                     updatesViewModel = updatesViewModel,
@@ -368,8 +390,45 @@ fun AppNavigation(
                     onNavigateGithubMirror = { navigator.push(Route.GithubMirrorSettings) },
                     onNavigateMisc = { navigator.push(Route.MiscSettings) },
                     onNavigateTranslation = { navigator.push(Route.TranslationSettings) },
+                    onNavigateFavorites = { navigator.push(Route.Favorites) },
                 )
             }
+        }
+    }
+}
+
+private inline fun <reified T : Route> NavEntryBuilder.marketEntry(
+    swipeDismiss: NavSwipeDirection? = null,
+    noinline content: @Composable (T) -> Unit,
+) {
+    entry<T>(swipeDismiss = swipeDismiss) { route ->
+        TransitionPage { content(route) }
+    }
+}
+
+@Composable
+private fun TransitionPage(content: @Composable () -> Unit) {
+    val scope = LocalNavTransitionScope.current
+    val covered by remember(scope) {
+        derivedStateOf { scope.relativeDepth > 0f && scope.relativeDepth < 1f }
+    }
+    val page = if (rememberBlurEnabled().value && covered) rememberLayerBackdrop() else null
+    Box(Modifier.fillMaxSize()) {
+        Box(if (page == null) Modifier else Modifier.layerBackdrop(page)) { content() }
+        if (page != null) {
+            val rtl = scope.layoutDirection == LayoutDirection.Rtl
+            val gradient = if (rtl) ProgressiveBlur.Left else ProgressiveBlur.Right
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer { alpha = (scope.relativeDepth * 5f).coerceIn(0f, 1f) }
+                    .progressiveTextureBlur(
+                        backdrop = rememberOverlayBackdrop(page) ?: page,
+                        shape = RectangleShape,
+                        // 将渐变的清晰端放在屏外，让底层页面远端也保留模糊。
+                        gradient = gradient.copy(endFraction = 1.5f, curve = 1.2f),
+                        blurRadius = 44f,
+                    ),
+            )
         }
     }
 }

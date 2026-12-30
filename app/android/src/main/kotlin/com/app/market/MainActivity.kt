@@ -23,6 +23,7 @@ import com.app.market.domain.model.theme.ThemeColorMode
 import com.app.market.domain.repository.ThemePreferencesRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.platform.AndroidPermissionCoordinator
+import com.app.market.platform.FrameStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -85,6 +86,18 @@ class MainActivity : ComponentActivity(), KoinComponent {
             val themePreferencesReady by themePreferences.initialized.collectAsState()
             val appLanguage by themePreferences.appLanguage.collectAsState()
             val appReady = preferencesReady && themePreferencesReady
+            val logs by updatePreferences.logEnabled.collectAsState()
+            val stats by updatePreferences.performanceStats.collectAsState()
+            if (preferencesReady && logs && stats) {
+                DisposableEffect(window) {
+                    val frames = FrameStats()
+                    window.addOnFrameMetricsAvailableListener(frames, android.os.Handler(mainLooper))
+                    onDispose {
+                        window.removeOnFrameMetricsAvailableListener(frames)
+                        frames.flush()
+                    }
+                }
+            }
             LaunchedEffect(appReady, appLanguage) {
                 if (appReady) {
                     com.app.market.i18n.AppStringsStore.load(appLanguage)

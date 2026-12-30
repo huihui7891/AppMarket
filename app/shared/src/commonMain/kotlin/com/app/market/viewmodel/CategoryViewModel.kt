@@ -1,5 +1,6 @@
 package com.app.market.viewmodel
 
+import com.app.market.domain.diagnostic.AppLog
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,11 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.update
@@ -166,64 +164,47 @@ class CategoryViewModel(
 
     private fun repositoryCacheKey(app: MarketAppInfo) = "github_identity_v1:${app.openLink.ifBlank { app.packageName }}"
 
-    private suspend fun rememberRepositoryApp(app: MarketAppInfo, meta: com.app.market.domain.model.download.DownloadMeta) {
-        val code = packages.freshInstalledVersionCode(meta.packageName) ?: 0L
-        val name = if (code > 0L) packages.installedVersionName(meta.packageName).orEmpty() else ""
-        val resolved = app.copy(appId = meta.appId, packageName = meta.packageName, versionCode = meta.versionCode,
-            versionName = meta.versionName, apkSize = meta.size, installedVersionCode = code, installedVersionName = name)
-        _repositoryApps.update { it + (app.packageName to resolved) }
-        _repositoryDownloadPackages.update { it + (app.packageName to meta.packageName) }
+    private val previewSlots = Semaphore(2)
+
+    private suspend fun MarketAppInfo.withLocalVersion(): MarketAppInfo {
+        val code = packages.freshInstalledVersionCode(packageName) ?: 0L
+        val name = if (code > 0L) packages.installedVersionName(packageName).orEmpty() else ""
+        return copy(installedVersionCode = code, installedVersionName = name)
+    }
+
+    private suspend fun rememberRepositoryApp(app: MarketAppInfo, resolved: MarketAppInfo) {
+        val local = resolved.withLocalVersion()
+        if (_repositoryApps.value[app.packageName] == local) return
+        syncRepositoryDetail(app.packageName, local)
         runCatchingCancellable {
             prefs.writePageCache(repositoryCacheKey(app), PageCacheCodec.encodeCategory(listOf(resolved), false, 0))
         }
     }
 
-    init {
-        // 榜单先上屏；GitHub 元信息在独立后台协程限并发预取，失败不影响列表。
-        viewModelScope.launch {
-            sections.map { all ->
-                all.values.flatMap { state -> state.items.map { it.app } }
-                    .filter { it.source == AppSource.GITHUB && it.packageName.startsWith("github-repo:") }
-                    .distinctBy { it.packageName }
-            }.distinctUntilChanged().collectLatest { apps ->
-                delay(300)
-                // 先恢复真实包名与版本，安装状态必须重新查询本机，不能沿用缓存。
-                apps.forEach { app ->
-                    if (app.packageName !in _repositoryApps.value) {
-                        val cached = runCatchingCancellable { prefs.readPageCache(repositoryCacheKey(app)) }
-                            .getOrNull()?.let(PageCacheCodec::decodeCategory)?.first?.firstOrNull()
-                        if (cached != null && cached.source == AppSource.GITHUB &&
-                            cached.packageName.isNotBlank() && !cached.packageName.startsWith("github-repo:")) {
-                            val result = runCatchingCancellable { packages.freshInstalledVersionCode(cached.packageName) }
-                            if (result.isSuccess) {
-                                val code = result.getOrNull() ?: 0L
-                                val name = if (code > 0L) runCatchingCancellable { packages.installedVersionName(cached.packageName) }.getOrNull().orEmpty() else ""
-                                _repositoryApps.update { current ->
-                                    if (app.packageName in current) current else current + (app.packageName to cached.copy(installedVersionCode = code, installedVersionName = name))
-                                }
-                                _repositoryDownloadPackages.update { current ->
-                                    if (app.packageName in current) current else current + (app.packageName to cached.packageName)
-                                }
-                            }
-                        }
-                    }
-                }
-                apps.chunked(4).forEach { batch ->
-                    coroutineScope {
-                        batch.map { app -> async {
-                            withTimeoutOrNull(20_000) {
-                                try {
-                                    val meta = sources.downloadMeta(AppSource.GITHUB, app)
-                                    rememberRepositoryApp(app, meta)
-                                }
-                                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (_: Exception) { }
-                            }
-                        } }.awaitAll()
-                    }
+    // 本地身份只用于先显示安装状态，刷新榜单时仍按仓库缓存有效期更新版本。
+    suspend fun previewRepository(app: MarketAppInfo) {
+        if (app.packageName !in _repositoryApps.value) {
+            runCatchingCancellable {
+                val cached = prefs.readPageCache(repositoryCacheKey(app))?.let(PageCacheCodec::decodeCategory)
+                    ?.first?.firstOrNull() ?: return@runCatchingCancellable
+                if (cached.source == AppSource.GITHUB && cached.openLink == app.openLink && cached.packageName.isNotBlank()) {
+                    val local = cached.withLocalVersion()
+                    if (app.packageName !in _repositoryApps.value) syncRepositoryDetail(app.packageName, local)
                 }
             }
         }
+        delay(300)
+        previewSlots.withPermit {
+            withTimeoutOrNull(15_000) {
+                runCatchingCancellable {
+                    val resolved = sources.githubPreview(app) ?: return@runCatchingCancellable
+                    rememberRepositoryApp(app, resolved)
+                }
+            }
+        }
+    }
+
+    init {
         viewModelScope.launch {
             prefs.googlePlayEngine.collectLatest { engine ->
                 if (engine != activeGoogleEngine) {
@@ -318,8 +299,12 @@ class CategoryViewModel(
             else prefs.setAppCategorySource(source)
         }
     }
+    private fun githubDefaultOption(category: AppCategory) = if (category == AppCategory.APPS) "trending" else "all"
+
     fun selectOption(category: AppCategory, id: String) = _selection.update {
-        if (category == AppCategory.APPS) it.copy(appOption = id) else it.copy(gameOption = id)
+        // GitHub 首次进入时默认项为 null，切回时沿用同一份列表、分页和磁盘缓存。
+        val option = if (sourceFor(category) == AppSource.GITHUB && id == githubDefaultOption(category)) null else id
+        if (category == AppCategory.APPS) it.copy(appOption = option) else it.copy(gameOption = option)
     }
 
     private fun keyOf(category: AppCategory) =
@@ -366,7 +351,7 @@ class CategoryViewModel(
         }
         val key = keyOf(category)
         val state = sections.value[key]
-        if (state != null && (state.items.isNotEmpty() || state.loading)) return
+        if (state != null && (state.loading || (key.source != AppSource.GITHUB && state.items.isNotEmpty()))) return
         load(key, replace = true)
     }
 
@@ -421,17 +406,18 @@ class CategoryViewModel(
             }
             if (replace) refreshedCacheKeys.add(storedKey)
             val result = runCatchingCancellable {
-                sources.categoryApps(
-                    source = source,
-                    category = key.category,
-                    subCategory = key.subCategory ?: AppSubCategory.TOOLS,
-                    ranking = key.ranking ?: GameRanking.HOT,
-                    gameSubCategory = key.gameSubCategory ?: GameSubCategory.ALL,
-                    optionId = if (source == AppSource.GITHUB) (key.option ?:
-                        if (key.category == AppCategory.APPS) "trending" else "all") else key.option,
-                    page = page,
-                    chart = key.chart,
-                )
+                AppLog.measure("ranking.${source.token}") {
+                    sources.categoryApps(
+                        source = source,
+                        category = key.category,
+                        subCategory = key.subCategory ?: AppSubCategory.TOOLS,
+                        ranking = key.ranking ?: GameRanking.HOT,
+                        gameSubCategory = key.gameSubCategory ?: GameSubCategory.ALL,
+                        optionId = if (source == AppSource.GITHUB) key.option ?: githubDefaultOption(key.category) else key.option,
+                        page = page,
+                        chart = key.chart,
+                    )
+                }
             }
             if (gen != generation(key.category)) return@launch
             val fetched = result.getOrNull()
@@ -474,7 +460,8 @@ class CategoryViewModel(
 
     private suspend fun resolveItems(apps: List<MarketAppInfo>): List<SearchResultItem> {
         if (apps.isEmpty()) return emptyList()
-        val installed = packages.installedVersionCodes(apps.map { it.packageName })
+        val names = apps.map { it.packageName }.filterNot { it.startsWith("github-repo:") }
+        val installed = if (names.isEmpty()) emptyMap() else packages.installedVersionCodes(names)
         return apps.map { app ->
             val cachedCode = installed[app.packageName] ?: 0L
             val code = if (cachedCode in 1 until app.versionCode) {
@@ -528,7 +515,10 @@ class CategoryViewModel(
                     // 下载完成即自动安装
                     .onSuccess { meta ->
                         if (repositoryPlaceholder) {
-                            rememberRepositoryApp(app, meta)
+                            rememberRepositoryApp(app, app.copy(
+                                appId = meta.appId, packageName = meta.packageName, versionCode = meta.versionCode,
+                                versionName = meta.versionName, apkSize = meta.size,
+                            ))
                         }
                         downloads.start(meta)
                     }

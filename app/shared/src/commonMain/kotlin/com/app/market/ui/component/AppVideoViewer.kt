@@ -57,7 +57,6 @@ import io.github.kdroidfilter.composemediaplayer.rememberVideoPlayerState
 import kotlinx.coroutines.launch
 import com.app.market.i18n.appStringResource as stringResource
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -182,7 +181,7 @@ private fun VideoPlaybackLayer(
             )
         }
 
-        IconButton(
+        InlineIconButton(
             onClick = onClose,
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -207,7 +206,7 @@ private fun VideoPlaybackLayer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val playing = playerState.isPlaying
-            IconButton(onClick = { if (playing) playerState.pause() else playerState.play() }) {
+            InlineIconButton(onClick = { if (playing) playerState.pause() else playerState.play() }) {
                 Icon(
                     imageVector = if (playing) AppIcons.Pause else AppIcons.Play,
                     contentDescription = stringResource(
@@ -236,7 +235,7 @@ private fun VideoPlaybackLayer(
             )
             var volumeBeforeMute by remember { mutableFloatStateOf(playerState.volume) }
             val muted = playerState.volume == 0f
-            IconButton(
+            InlineIconButton(
                 onClick = {
                     if (muted) {
                         playerState.volume = volumeBeforeMute.takeIf { it > 0f } ?: 1f

@@ -1,5 +1,6 @@
 package com.app.market.viewmodel
 
+import com.app.market.domain.diagnostic.AppLog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.market.domain.model.market.AppSource
@@ -121,7 +122,9 @@ class TodayViewModel(
 
     private suspend fun loadFeedPage(source: AppSource, generation: Long, replace: Boolean) {
         val requestedPage = if (replace) 0 else nextFeedPage
-        val result = runCatchingCancellable { sources.goldMiFeed(source, requestedPage) }
+        val result = runCatchingCancellable {
+            AppLog.measure("today.${source.token}") { sources.goldMiFeed(source, requestedPage) }
+        }
         if (source != activeSource || generation != sourceGeneration) return
         val page = result.getOrNull()
         lastFeedFailureWasRefresh = page == null && replace

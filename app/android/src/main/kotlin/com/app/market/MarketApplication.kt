@@ -11,19 +11,23 @@ import com.app.market.data.platform.ThemePlatformPreferenceContract
 import com.app.market.di.dataModules
 import com.app.market.di.uiPlatformModule
 import com.app.market.di.viewModelModule
+import com.app.market.domain.diagnostic.AppLog
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.install.InstallNotificationCoordinator
 import com.app.market.install.InstallPackageChangedReceiver
 import com.app.market.install.androidInstallPlatformModule
 import com.app.market.platform.CrashLogger
+import com.app.market.platform.monitorDownloads
 import com.app.market.platform.setupImageLoader
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,23 +60,6 @@ class MarketApplication : Application(), KoinComponent {
     override fun onCreate() {
         super.onCreate()
         CrashLogger.init(this)
-        // 日志开关（通用设置）：关闭时不写日志，也不在 Download 目录创建任何文件；
-        // 启动先按当前值设置一次，并持续观察变化（运行中切开关即时生效，不再只在启动时读一次）
-        runCatching {
-            val logEnabled = runBlocking {
-                withTimeoutOrNull(3000) {
-                    updatePrefs.initialized.first { it }
-                    updatePrefs.logEnabled.first()
-                } ?: true
-            }
-            CrashLogger.setEnabled(logEnabled)
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                updatePrefs.logEnabled.collect { CrashLogger.setEnabled(it) }
-            }
-            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-                updatePrefs.logMaxSize.collect { CrashLogger.maxBytes = it }
-            }
-        }
         // Google Play 设备信息：设置为「从设备获取」时用本机 Build 覆盖预置指纹（默认预置）
         runCatching {
             val fromDevice = runBlocking {
@@ -93,7 +80,6 @@ class MarketApplication : Application(), KoinComponent {
                 )
             }
         }
-        CrashLogger.log("Application.onCreate begin")
         DebugLogging.enabled = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             HiddenApiBypass.addHiddenApiExemptions("")
@@ -118,6 +104,17 @@ class MarketApplication : Application(), KoinComponent {
                 uiPlatformModule,
                 viewModelModule,
             )
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            updatePrefs.initialized.first { it }
+            combine(updatePrefs.logEnabled, updatePrefs.performanceStats, updatePrefs.logMaxSize) { logs, stats, limit ->
+                CrashLogger.maxBytes = limit
+                CrashLogger.setEnabled(logs)
+                logs && stats
+            }.distinctUntilChanged().collectLatest { enabled ->
+                AppLog.performanceSink = if (enabled) CrashLogger::performance else null
+                if (enabled) monitorDownloads(downloads)
+            }
         }
         setupImageLoader(httpClient)
         registerPackageChangedReceiver()

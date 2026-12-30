@@ -21,6 +21,7 @@ EXPECTED_DIRECT_SCREEN_TOP_BARS: set[str] = set()
 EXPECTED_CUSTOM_COLLAPSIBLE_SCREEN_SCAFFOLDS = {
     "screen/AppDetailScreen.kt",
     "screen/TodayArticleScreen.kt",
+    "screen/OobeScreen.kt",
 }
 
 # Composite controls are kept in this inventory while the screen migration is staged. The guard
@@ -206,8 +207,9 @@ def check_top_bar_ledger() -> tuple[set[str], set[str]]:
     if len(re.findall(r"\bGlassTopAppBar\s*\(", glass_seam)) != 1:
         fail("MarketGlassTopAppBar must contain the single Miuix GlassTopAppBar call")
     for required in (
-        "progressiveBlur = blurEnabled && !glassMode",
-        "backdrop = if (glassMode) null else backdrop",
+        "progressiveBlur = false",
+        "backdrop = null",
+        "alpha = progress().coerceIn(0f, 1f)",
         "progressiveTextureBlur(",
     ):
         if required not in glass_seam:

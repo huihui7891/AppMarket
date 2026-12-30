@@ -12,6 +12,7 @@ object ThemePreferenceKeys {
     val LiquidBottomBarStyle = StringPreferenceKey(NS, "liquid_bottom_bar_style")
     /** 每个页面的右上角功能：pageKey -> off/search/download，序列化 key:value 逗号分隔。 */
     val TopRightFunctions = StringPreferenceKey(NS, "top_right_functions")
+    val CardGlass = BooleanPreferenceKey(NS, "card_glass", true)
     val EnableNavigationBadge = BooleanPreferenceKey(NS, "enable_navigation_badge", true)
     val NavRailExpanded = BooleanPreferenceKey(NS, "nav_rail_expanded")
     val EnablePredictiveBack = BooleanPreferenceKey(NS, "enable_predictive_back")

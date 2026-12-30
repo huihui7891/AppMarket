@@ -19,6 +19,7 @@ object UpdatePreferenceKeys {
     val IncludePrereleaseUpdates = BooleanPreferenceKey(NS, "include_prerelease_updates", false)
     /** 是否写入崩溃/诊断日志；关闭后不再在 Download 目录创建日志文件。 */
     val LogEnabled = BooleanPreferenceKey(NS, "log_enabled", true)
+    val PerformanceStats = BooleanPreferenceKey(NS, "performance_stats", false)
     /** 日志文件体积上限（字节，字符串存数字）；超限截断旧内容只留最新，`0` = 不限制。 */
     val LogMaxSize = StringPreferenceKey(NS, "log_max_size")
     /** 安装成功后自动删除已保存的安装包。 */

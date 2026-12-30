@@ -3,6 +3,12 @@ package com.app.market.domain.repository
 import com.app.market.domain.model.translation.TranslationProvider
 import kotlinx.coroutines.flow.StateFlow
 
+data class TranslationTarget(val language: String, val defaultPrompt: String)
+
+class TranslationException(val reason: Reason, val status: Int? = null) : Exception(reason.name) {
+    enum class Reason { ENDPOINT_REQUIRED, BAD_RESPONSE, EMPTY_RESPONSE, SESSION_FAILED, HTTP }
+}
+
 /** 详情页翻译：三个引擎共用一套配置（引擎 + AI 端点/密钥/模型）。 */
 interface TranslationRepository {
     val provider: StateFlow<TranslationProvider>
@@ -10,9 +16,6 @@ interface TranslationRepository {
     val aiApiKey: StateFlow<String>
     val aiModel: StateFlow<String>
     val aiPrompt: StateFlow<String>
-
-    /** AI 翻译默认提示词：用户没写自定义提示词时生效，设置页展示原文供编辑。 */
-    val defaultAiPrompt: String
 
     suspend fun setProvider(provider: TranslationProvider)
     suspend fun setAiBaseUrl(value: String)
@@ -24,8 +27,8 @@ interface TranslationRepository {
     suspend fun fetchModels(): List<String>
 
     /** 用当前引擎翻一句话，验证配置是否可用。 */
-    suspend fun testConnection(): String
+    suspend fun testConnection(target: TranslationTarget): String
 
-    /** 翻译成简体中文；失败抛异常，由界面展示原因。 */
-    suspend fun translate(text: String): String
+    /** 翻译成应用当前语言；失败抛异常，由界面展示原因。 */
+    suspend fun translate(text: String, target: TranslationTarget): String
 }

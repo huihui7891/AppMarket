@@ -16,6 +16,7 @@ interface ThemePreferencesRepository {
     val liquidBottomBarStyle: StateFlow<String>
     /** 每个页面的右上角功能：pageKey -> off / search / download。 */
     val topRightFunctions: StateFlow<Map<String, String>>
+    val cardGlass: StateFlow<Boolean>
     val enableNavigationBadge: StateFlow<Boolean>
     val navRailExpanded: StateFlow<Boolean>
     val enablePredictiveBack: StateFlow<Boolean>
@@ -39,6 +40,7 @@ interface ThemePreferencesRepository {
     suspend fun setEnableBlur(value: Boolean)
     suspend fun setLiquidBottomBarStyle(value: String) {}
     suspend fun setTopRightFunction(pageKey: String, value: String)
+    suspend fun setCardGlass(value: Boolean)
     suspend fun setEnableNavigationBadge(value: Boolean)
     suspend fun setNavRailExpanded(value: Boolean)
     suspend fun setEnablePredictiveBack(value: Boolean)

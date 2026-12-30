@@ -1,5 +1,6 @@
 package com.app.market.viewmodel
 
+import com.app.market.domain.diagnostic.AppLog
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -188,7 +189,7 @@ class AppDetailViewModel(
         return text
     }
 
-    /** 重新加载当前详情（README 空白、发布列表为空时的兜底重试）。 */
+    /** 重新加载当前详情（README 空白时重试）。 */
     fun retryLoad() {
         val detail = _uiState.value.detail ?: return
         loadJob?.cancel()
@@ -229,34 +230,32 @@ class AppDetailViewModel(
         source: AppSource = AppSource.XIAOMI,
     ) {
         if (loadJob?.isActive == true) return
-        if (_uiState.value.detail != null) return
-        _uiState.update { it.copy(loading = true, errorMessage = "") }
+        val existing = _uiState.value.detail
+        if (existing != null && source != AppSource.GITHUB) return
+        _uiState.update { it.copy(loading = existing == null, errorMessage = "") }
         loadJob = viewModelScope.launch {
-            val cacheKey = "detail_v1:${source.token}:$appId:$packageName:${externalQuery.orEmpty()}"
-            // 榜单仓库标识可直接用于请求发布记录，不必等待详情、README 或 APK 解析。
-            if (source == AppSource.GITHUB && packageName.startsWith("github-repo:")) {
-                val path = packageName.removePrefix("github-repo:")
-                loadModuleAssets(MarketAppInfo(appId = appId, packageName = packageName,
-                    displayName = path.substringAfterLast('/'), publisherName = path.substringBeforeLast('/'),
-                    versionName = "", versionCode = 0L, icon = "", apkSize = 0L,
-                    ratingScore = 0.0, openLink = "https://github.com/$path", source = source))
-            }
-            val cached = withContext(Dispatchers.Default) {
-                runCatchingCancellable { prefs.readPageCache(cacheKey) }.getOrNull()
-                    ?.let(PageCacheCodec::decodeDetail)
+            val cacheKey = PageCacheCodec.detailKey(source, appId, packageName, externalQuery)
+            val cached = existing ?: withContext(Dispatchers.Default) {
+                AppLog.measure("detail.cache") {
+                    runCatchingCancellable { prefs.readPageCache(cacheKey) }.getOrNull()
+                        ?.let(PageCacheCodec::decodeDetail)
+                }
             }
             if (cached != null) {
                 val local = cached.withInstalledState()
-                _moduleReleasesLoading.value = true
                 _uiState.update { it.copy(loading = false, detail = local, actionKind = local.app.actionKind()) }
-                // 缓存只包含详情正文，附件与历史版本必须独立联网刷新。
-                loadModuleAssets(local.app)
+                // GitHub 的当前附件随本次详情刷新，不能用旧包名提前请求历史或复用旧附件。
+                if (source != AppSource.GITHUB) loadModuleAssets(local.app)
             }
             try {
-                val detail = withContext(Dispatchers.Default) {
-                    sources.appDetail(source, appId, packageName, externalQuery).withInstalledState()
+                val fetched = withContext(Dispatchers.Default) {
+                    AppLog.measure("detail.fetch.${source.token}") {
+                        sources.appDetail(source, appId, packageName, externalQuery)
+                    }.withInstalledState()
                 }
-                _moduleReleasesLoading.value = true
+                val detail = if (source == AppSource.GITHUB && fetched.introductionHtml.isBlank() && cached != null) {
+                    fetched.copy(introductionHtml = cached.introductionHtml)
+                } else fetched
                 _uiState.update {
                     it.copy(loading = false, errorMessage = "", detail = detail, actionKind = detail.app.actionKind())
                 }
@@ -268,8 +267,8 @@ class AppDetailViewModel(
                 }
                 loadOptionalSections(source, detail)
                 loadModuleAssets(detail.app)
-                // 非 Google/豌豆荚来源：探测豌豆荚是否收录此包，决定详情页是否显示历史版本入口
-                if (source != AppSource.GOOGLE && source != AppSource.WANDOUJIA) {
+                // GitHub 使用自己的历史版本入口，不预查豌豆荚。
+                if (source != AppSource.GOOGLE && source != AppSource.WANDOUJIA && source != AppSource.GITHUB) {
                     probeWandoujiaHistory(detail.app.packageName, detail.app.displayName)
                 }
             } catch (error: CancellationException) {
@@ -337,7 +336,7 @@ class AppDetailViewModel(
         }
     }
 
-    /** 仓库类来源（LSPosed / GitHub）：加载附件与发布列表（一版多份 APK 时给用户选）。 */
+    /** GitHub 只加载当前版本附件，历史列表在展开时独立刷新。 */
     private fun loadModuleAssets(app: MarketAppInfo) {
         if (app.source !in com.app.market.domain.model.market.AppSource.RepositorySources) {
             _moduleAssets.value = emptyList()
@@ -346,17 +345,16 @@ class AppDetailViewModel(
             return
         }
         val identity = "${app.source.token}:${app.openLink.ifBlank { app.packageName }}"
-        // 旧版 GitHub 发布缓存内含当时的镜像前缀，新缓存只存原始附件地址。
-        val cacheKey = if (app.source == AppSource.GITHUB) "module_releases_v2:$identity" else "module_releases_v1:$identity"
-        if (moduleCacheIdentity == identity && releasesJob?.isActive == true) return
+        if (app.source != AppSource.GITHUB && moduleCacheIdentity == identity && releasesJob?.isActive == true) return
         if (moduleCacheIdentity != identity) {
+            releasesJob?.cancel()
+            moduleReleasesGeneration++
+            _moduleReleasesLoading.value = false
             moduleCacheIdentity = identity
             _moduleReleases.value = emptyList()
             _moduleAssets.value = emptyList()
         }
         assetsJob?.cancel()
-        val releasesGeneration = ++moduleReleasesGeneration
-        releasesJob?.cancel()
         assetsJob = viewModelScope.launch {
             runCatchingCancellable {
                 withContext(Dispatchers.Default) { sources.moduleAssets(app.source, app) }
@@ -371,6 +369,16 @@ class AppDetailViewModel(
                 )
             }
         }
+        if (app.source != AppSource.GITHUB) loadModuleHistory(app)
+    }
+
+    fun loadModuleHistory(app: MarketAppInfo) {
+        val identity = "${app.source.token}:${app.openLink.ifBlank { app.packageName }}"
+        if (moduleCacheIdentity == identity && releasesJob?.isActive == true) return
+        moduleCacheIdentity = identity
+        val cacheKey = if (app.source == AppSource.GITHUB) "module_releases_v2:$identity" else "module_releases_v1:$identity"
+        val releasesGeneration = ++moduleReleasesGeneration
+        releasesJob?.cancel()
         _moduleReleasesLoading.value = true
         releasesJob = viewModelScope.launch {
             try {

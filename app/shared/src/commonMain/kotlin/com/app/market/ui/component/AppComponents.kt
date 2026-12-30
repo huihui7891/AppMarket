@@ -1,7 +1,5 @@
 package com.app.market.ui.component
 
-import com.app.market.ui.theme.isGlassMode
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.app.market.domain.model.market.AppSource
 import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.foundation.border
@@ -64,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -108,7 +107,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 import com.app.market.i18n.appStringResource as stringResource
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -320,10 +318,10 @@ fun RelatedAppsCard(
     ),
     action: @Composable (MarketAppInfo) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().backgroundCardMaterial(),
+    BackgroundAwareCard(
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        colors = if (isGlassMode()) colors.copy(color = Color.Transparent) else colors,
+        colors = colors,
         insideMargin = PaddingValues(0.dp),
     ) {
         Column {
@@ -418,9 +416,8 @@ private fun LsposedModuleRow(
     onOpenDetail: () -> Unit,
 ) {
     // 仓库列表对齐 LSPosed Manager：去掉图标，只要 标题 / 包名 / 简介 / 星标数 / 需更新 / 更新时间
-    Card(
-        modifier = modifier.fillMaxWidth().backgroundCardMaterial(),
-        colors = if (isGlassMode()) CardDefaults.defaultColors(color = Color.Transparent) else CardDefaults.defaultColors(),
+    BackgroundAwareCard(
+        modifier = modifier.fillMaxWidth(),
         onClick = onOpenDetail,
         onLongPress = null,
         showIndication = true,
@@ -716,9 +713,8 @@ fun AppRow(
             content()
         }
     } else {
-        Card(
-            modifier = modifier.fillMaxWidth().backgroundCardMaterial(),
-            colors = if (isGlassMode()) CardDefaults.defaultColors(color = Color.Transparent) else CardDefaults.defaultColors(),
+        BackgroundAwareCard(
+            modifier = modifier.fillMaxWidth(),
             onClick = onOpenDetail,
             onLongPress = onRowLongPress,
             showIndication = true,
@@ -987,6 +983,8 @@ internal fun AppIconDropdownMenu(
     items: List<Pair<String, () -> Unit>>,
     modifier: Modifier = Modifier,
     inline: Boolean = false,
+    useTopBarButton: Boolean = false,
+    icon: ImageVector = AppIcons.More,
     iconTint: Color = MiuixTheme.colorScheme.onSurfaceVariantActions,
 ) {
     var show by remember { mutableStateOf(false) }
@@ -995,23 +993,29 @@ internal fun AppIconDropdownMenu(
     val buttonSize = if (inline) 32.dp else GlassTopAppBarDefaults.ButtonSize
     val menuIcon: @Composable () -> Unit = {
         Icon(
-            imageVector = AppIcons.More,
+            imageVector = icon,
             contentDescription = stringResource(Res.string.more_options),
             tint = iconTint,
             modifier = Modifier.size(24.dp),
         )
     }
-    // 锚点和动画中的图标副本共用尺寸与内容。顶栏按钮的玻璃进度由 GlassTopAppBar 提供。
-    GlassIconButton(
-        onClick = { show = true },
-        modifier = modifier.glassPopupAnchor(anchor, cornerRadius = buttonSize / 2),
-        size = buttonSize,
-        surfaceAlpha = 0f,
-        shadow = null,
-        fill = if (hideAnchorSurface) Color.Transparent else GlassTopAppBarDefaults.buttonFill(),
-        stroke = if (hideAnchorSurface) null else GlassTopAppBarDefaults.buttonStroke(),
-    ) {
+    val anchorModifier = modifier.glassPopupAnchor(anchor, cornerRadius = buttonSize / 2)
+    val anchorContent: @Composable () -> Unit = {
         Box(Modifier.glassPopupAnchorContent(anchor)) { menuIcon() }
+    }
+    if (useTopBarButton) {
+        GlassTopAppBarIconButton(onClick = { show = true }, modifier = anchorModifier, content = anchorContent)
+    } else {
+        GlassIconButton(
+            onClick = { show = true },
+            modifier = anchorModifier,
+            size = buttonSize,
+            surfaceAlpha = 0f,
+            shadow = null,
+            fill = if (hideAnchorSurface) Color.Transparent else GlassTopAppBarDefaults.buttonFill(),
+            stroke = if (hideAnchorSurface) null else GlassTopAppBarDefaults.buttonStroke(),
+            content = anchorContent,
+        )
     }
     val backdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
     val visuals = appDropdownPopupVisuals()

@@ -37,14 +37,13 @@ actual fun Modifier.kyantBackgroundMaterial(topRadius: Dp, bottomRadius: Dp, tin
     if (backdrop == null || !isRuntimeShaderSupported()) return then(fallback)
     val shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius, bottomStart = bottomRadius, bottomEnd = bottomRadius)
     val pill = topRadius >= 40.dp && bottomRadius >= 40.dp
-    val os4 = com.app.market.ui.theme.LocalLiquidBottomBarStyle.current == "os4"
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             vibrancy()
             blur(if (pill) 10.dp.toPx() else 18.dp.toPx())
-            if (!segmented) lens(if (pill) 12.dp.toPx() else 16.dp.toPx(), if (os4) 28.dp.toPx() else 24.dp.toPx(), depthEffect = false)
+            if (!segmented) lens(if (pill) 12.dp.toPx() else 16.dp.toPx(), 24.dp.toPx(), depthEffect = false)
         },
         highlight = if (segmented) null else ({ com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = 0.055f) }),
         shadow = null,

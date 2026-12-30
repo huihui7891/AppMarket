@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
+import com.app.market.data.platform.DownloadCpu
 import com.app.market.R
 import com.app.market.i18n.appString
 import com.app.market.data.install.HyperOsFocusCapability
@@ -307,6 +308,7 @@ internal class InstallNotificationCoordinator(
         val appIcon = content.iconUrl.takeIf { it.isNotBlank() }?.let { icons.remoteIcon(it) }
         val focus = if (style == "island") resolveFocus() else null
         // 只有「实时通知」档才申请 Live Update 晋升；挂岛载荷时二者互斥
+        val started = DownloadCpu.NOTIFICATION_BUILD.start()
         val builder = InstallNotifications.ongoing(context, content, appIcon, promoteLiveUpdate = style == "live")
         if (focus != null) {
             builder.addExtras(
@@ -337,7 +339,9 @@ internal class InstallNotificationCoordinator(
                 )
             )
         }
-        notify(InstallNotifications.ONGOING_ID, builder.build(), focus?.needsBypass == true)
+        val notification = builder.build()
+        DownloadCpu.NOTIFICATION_BUILD.finish(started)
+        notify(InstallNotifications.ONGOING_ID, notification, focus?.needsBypass == true)
     }
 
     private suspend fun postAlert(
@@ -368,11 +372,12 @@ internal class InstallNotificationCoordinator(
 
     private suspend fun notify(id: Int, notification: Notification, needsBypass: Boolean) {
         if (!notificationManager.areNotificationsEnabled()) return
-        if (needsBypass && firewall.available()) {
-            firewall.blockDuring { notificationManager.notify(id, notification) }
-        } else {
+        fun post() {
+            val started = DownloadCpu.NOTIFICATION_POST.start()
             notificationManager.notify(id, notification)
+            DownloadCpu.NOTIFICATION_POST.finish(started)
         }
+        if (needsBypass && firewall.available()) firewall.blockDuring { post() } else post()
     }
 
     // 协议支持即挂载荷（xmsf 不接受会自动忽略、降级普通通知，故 Xposed 解限也能渲染）；

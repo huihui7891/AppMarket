@@ -1,24 +1,41 @@
 package com.app.market.ui.component
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -30,6 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -166,7 +189,7 @@ internal fun ModuleReadmeText(
                         .background(codeSurface),
                 )
 
-                ReadmeBlockKind.IMAGE -> block.image?.let { ReadmePicture(it, onOpenLink) }
+                ReadmeBlockKind.IMAGE -> block.image?.let { ReadmePicture(it) }
 
                 // 表格：真网格（等宽列 + 表头底色 + 行分隔线），和 GitHub 一致
                 ReadmeBlockKind.TABLE -> {
@@ -189,7 +212,7 @@ internal fun ModuleReadmeText(
                                     Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
                                         cell.forEach { part ->
                                             if (part.image != null) {
-                                                ReadmePicture(part.image, onOpenLink)
+                                                ReadmePicture(part.image)
                                             } else {
                                                 Text(
                                                     text = remember(part, linkColor, onOpenLink) { part.toAnnotated(linkColor, onOpenLink) },
@@ -228,7 +251,6 @@ internal enum class ReadmeBlockKind {
 internal data class ReadmeImage(
     val url: String,
     val alt: String?,
-    val link: String?,
     val width: Float?,
     val widthFraction: Float?,
     val height: Float?,
@@ -236,7 +258,15 @@ internal data class ReadmeImage(
 )
 
 @Composable
-private fun ReadmePicture(image: ReadmeImage, onOpenLink: (String) -> Unit) {
+private fun ReadmePicture(image: ReadmeImage) {
+    val preview = remember(image.url) { mutableStateOf(false) }
+    val progress = if (preview.value) remember(image.url) { Animatable(0f) } else null
+    var source by remember(image.url) { mutableStateOf(Rect.Zero) }
+    var imageSize by remember(image.url) { mutableStateOf(Size.Zero) }
+    val contentScale = if (image.width == null && image.widthFraction == null && image.height == null) {
+        ContentScale.Inside
+    } else ContentScale.Fit
+    val fileName = "readme_${image.url.hashCode().toUInt()}"
     val alignment = when (image.align) {
         "center" -> Alignment.Center
         "right" -> Alignment.CenterEnd
@@ -253,16 +283,63 @@ private fun ReadmePicture(image: ReadmeImage, onOpenLink: (String) -> Unit) {
         } else if (image.height != null) {
             bounds = bounds.height(image.height.dp)
         }
-        if (image.link != null) bounds = bounds.clickable { onOpenLink(image.link) }
         // 保留原图的透明通道。未指定尺寸的小图标和徽章只缩小，不放大。
-        AppAsyncImage(
-            url = image.url,
-            contentDescription = image.alt,
-            modifier = bounds,
-            contentScale = if (image.width == null && image.widthFraction == null && image.height == null) {
-                ContentScale.Inside
-            } else ContentScale.Fit,
+        SaveableImageBox(image.url, fileName, onClick = { preview.value = true }) {
+            AppAsyncImage(
+                url = image.url,
+                contentDescription = image.alt,
+                modifier = bounds
+                    .onGloballyPositioned { source = Rect(it.positionInRoot(), it.size.toSize()) }
+                    .drawWithContent { if (progress == null || progress.value == 0f) drawContent() },
+                contentScale = contentScale,
+                onLoaded = { imageSize = Size(it.width.toFloat(), it.height.toFloat()) },
+            )
+        }
+    }
+    if (progress == null) return
+    // 与长按菜单共用根宿主，点击和系统返回都等图片收回后再移除弹层。
+    MiuixPopupUtils.PopupLayout(
+        visible = preview,
+        enableWindowDim = false,
+        enableBackHandler = false,
+        enterTransition = EnterTransition.None,
+        exitTransition = ExitTransition.None,
+    ) {
+        var closing by remember { mutableStateOf(false) }
+        LaunchedEffect(closing) {
+            progress.animateTo(if (closing) 0f else 1f, tween(400))
+            if (closing) preview.value = false
+        }
+        NavigationBackHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            onBackCompleted = { closing = true },
         )
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        SaveableImageBox(image.url, fileName, onClick = { closing = true }) {
+            AppAsyncImage(
+                url = image.url,
+                contentDescription = image.alt,
+                contentScale = ContentScale.Fit,
+                placeholderMemoryCacheUrl = image.url,
+                modifier = Modifier.fillMaxSize()
+                    .onGloballyPositioned { origin = it.positionInRoot() }
+                    .drawBehind { drawRect(Color.Black, alpha = progress.value) }
+                    // 始终按全屏尺寸解码，缩放绘制层而不逐帧重新测量图片。
+                    .graphicsLayer {
+                        val fraction = progress.value
+                        val intrinsic = if (imageSize.isEmpty()) source.size else imageSize
+                        if (intrinsic.isEmpty() || size.isEmpty()) return@graphicsLayer
+                        val start = contentScale.computeScaleFactor(intrinsic, source.size).scaleX
+                        val end = ContentScale.Fit.computeScaleFactor(intrinsic, size).scaleX
+                        scaleX = lerp(start / end, 1f, fraction)
+                        scaleY = scaleX
+                        val offset = (source.center - origin - size.center) * (1f - fraction)
+                        translationX = offset.x
+                        translationY = offset.y
+                        alpha = if (fraction == 0f) 0f else 1f
+                    },
+            )
+        }
     }
 }
 
@@ -495,7 +572,6 @@ private fun parseReadmeContent(
                 val image = ReadmeImage(
                     url = url,
                     alt = tag.attribute("alt")?.let(::unescapeEntities),
-                    link = link,
                     width = width.imageLength(),
                     widthFraction = fraction,
                     height = tag.attribute("height").imageLength(),

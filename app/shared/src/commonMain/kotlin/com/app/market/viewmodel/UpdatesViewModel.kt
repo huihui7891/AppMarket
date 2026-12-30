@@ -144,6 +144,7 @@ class UpdatesViewModel(
     val pageCacheEnabled: StateFlow<Boolean> = prefs.pageCacheEnabled
     fun setPageCacheEnabled(value: Boolean) = persist { prefs.setPageCacheEnabled(value) }
     val logEnabled: StateFlow<Boolean> = prefs.logEnabled
+    val performanceStats = prefs.performanceStats
     val logMaxSize: StateFlow<Int> = prefs.logMaxSize
     /** 安装成功后自动删除已保存的安装包。 */
     val autoDeletePackage: StateFlow<Boolean> = prefs.autoDeletePackage
@@ -299,6 +300,7 @@ class UpdatesViewModel(
     fun setIncludePrereleaseUpdates(value: Boolean) =
         persist { prefs.setIncludePrereleaseUpdates(value) }
     fun setLogEnabled(value: Boolean) = persist { prefs.setLogEnabled(value) }
+    fun setPerformanceStats(value: Boolean) = persist { prefs.setPerformanceStats(value) }
     fun setLogMaxSize(value: Int) = persist { prefs.setLogMaxSize(value) }
     fun shareLogFile() {
         viewModelScope.launch {
@@ -440,7 +442,7 @@ class UpdatesViewModel(
             // 立刻铺列表 —— 第一眼看到的是缓存，不是进度圈。
             // 之前为了压制「更新完幽灵行」改成先全量对账再铺，但全量扫描要 1~2 秒，
             // 那段时间 loading=true，页面只能先显示进度条，就是用户抱怨的那个现象。
-            val raw = runCatchingCancellable { sources.loadRawCachedUpdates() }
+            val raw = runCatchingCancellable { AppLog.measure("updates.cache") { sources.loadRawCachedUpdates() } }
                 .getOrDefault(emptyList())
             val installed = if (raw.isEmpty()) emptyMap()
             else runCatchingCancellable {
@@ -464,7 +466,7 @@ class UpdatesViewModel(
             // 不能拿 settled 去覆盖 current.all：检查已经在跑，列表里可能已有本轮新发现
             // （或合并中）的条目，覆盖会把它们抹掉，等检查完合并又「回来」——那正是用户
             // 报的「更新检查过程被移除，检查完又回来」。
-            runCatchingCancellable { sources.loadReconciledCachedUpdates() }
+            runCatchingCancellable { AppLog.measure("updates.reconcile") { sources.loadReconciledCachedUpdates() } }
         }
     }
 
@@ -512,7 +514,9 @@ class UpdatesViewModel(
                 var completed = false
                 flow<List<MarketAppInfo>> {
                     withTimeoutOrNull(checkTimeoutFor(source)) {
-                        emitAll(sources.checkUpdatesFlow(source))
+                        AppLog.measure("updates.check.${source.token}") {
+                            emitAll(sources.checkUpdatesFlow(source))
+                        }
                         completed = true
                     }
                 }.flowOn(Dispatchers.Default).collect { updates ->

@@ -38,6 +38,9 @@ internal class PreferencesDataSourceImpl : PreferencesDataSource {
         }
     }
 
+    override suspend fun readNullable(key: BooleanPreferenceKey): Boolean? =
+        values.getProperty(key(key.namespace, key.name))?.toBooleanStrictOrNull()
+
     override suspend fun clearNamespace(namespace: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val next = Properties().also { it.putAll(values) }

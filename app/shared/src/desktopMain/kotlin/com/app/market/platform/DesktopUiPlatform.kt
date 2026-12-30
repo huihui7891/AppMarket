@@ -1,6 +1,7 @@
 package com.app.market.platform
 
 import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 
 class DesktopUiPlatform : UiPlatform {
@@ -10,6 +11,9 @@ class DesktopUiPlatform : UiPlatform {
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
         ShareResult.Copied
     }.getOrDefault(ShareResult.Failed)
+
+    override fun clipboardText(): String? =
+        Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
 
     override fun copyText(text: String): Boolean = runCatching {
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)

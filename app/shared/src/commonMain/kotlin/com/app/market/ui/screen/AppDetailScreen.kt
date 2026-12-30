@@ -1,15 +1,26 @@
 package com.app.market.ui.screen
 
+import com.app.market.domain.repository.FavoriteApp
+import com.app.market.domain.repository.FavoritesRepository
+import com.app.market.resources.favorite_add
+import com.app.market.resources.favorite_remove
+import com.app.market.resources.save_error
 import com.app.market.ui.util.toPlainStoreText
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,13 +43,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -79,20 +91,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import com.app.market.ui.component.AppGlassDropdownMenu
+import com.app.market.ui.component.SaveableImageBox
 import com.app.market.ui.component.AppIconDropdownMenu
 import com.app.market.ui.component.backgroundCapsuleMaterial
 import com.app.market.ui.component.CardSegmentContainer
 import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.ui.theme.LocalAppBackgroundImage
-import com.app.market.ui.theme.glassAccentFill
-import com.app.market.ui.theme.glassNeutralSolid
+import com.app.market.ui.component.DialogActions
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -137,12 +146,13 @@ import com.app.market.domain.model.market.MarketLink
 import com.app.market.domain.model.market.ScreenshotOrientation
 import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.domain.model.market.isReservation
-import com.app.market.platform.ImageSaveResult
 import com.app.market.platform.ShareResult
 import com.app.market.platform.UiPlatform
 import com.app.market.resources.download
 import com.app.market.resources.save_as
 import com.app.market.domain.repository.TranslationRepository
+import com.app.market.ui.util.translationMessage
+import com.app.market.ui.util.translationTarget
 import com.app.market.ui.component.translateIconVector
 import com.app.market.ui.util.detailTranslationSource
 import com.app.market.ui.util.htmlToPlainText
@@ -194,9 +204,6 @@ import com.app.market.resources.historical_versions
 import com.app.market.resources.historical_versions_summary
 import com.app.market.resources.ic_star
 import com.app.market.resources.ic_star_fill
-import com.app.market.resources.image_save_failed
-import com.app.market.resources.image_save_unsupported
-import com.app.market.resources.image_saved
 import com.app.market.resources.introduction
 import com.app.market.resources.more_options
 import com.app.market.resources.no_other_app_store
@@ -210,7 +217,6 @@ import com.app.market.resources.privacy_policy
 import com.app.market.resources.registration_num
 import com.app.market.resources.reinstall
 import com.app.market.resources.reserve
-import com.app.market.resources.save_image
 import com.app.market.resources.share
 import com.app.market.resources.share_failed
 import com.app.market.resources.share_link_copied
@@ -223,7 +229,9 @@ import com.app.market.ui.component.ModuleReadmeText
 import com.app.market.ui.component.ReadmeBlock
 import com.app.market.ui.component.parseReadmeBlocks
 import com.app.market.ui.component.AppActionButton
+import com.app.market.ui.component.CancelableDownloadPhases
 import com.app.market.ui.component.ProgressButtonWidth
+import com.app.market.ui.component.TransferCancelButton
 import com.app.market.ui.component.AppAsyncImage
 import com.app.market.ui.component.AppButton
 import com.app.market.ui.component.AppTextButton
@@ -232,8 +240,13 @@ import com.app.market.ui.component.AppIcon
 import com.app.market.ui.component.AppVideoViewer
 import com.app.market.ui.component.backgroundAwareSectionTitleColor
 import com.app.market.ui.component.AppSearchField
+import com.app.market.ui.component.DialogSelectionRow
+import com.app.market.ui.component.SearchGlassRow
 import com.app.market.ui.component.CollapsibleMarketScaffold
 import com.app.market.ui.component.GlassTopAppBarIconButton
+import com.app.market.ui.component.TopBarActionWithStatus
+import com.app.market.ui.component.backgroundAwareContainerColor
+import com.app.market.ui.component.cardGlass
 import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.PageVerticalPadding
 import com.app.market.ui.model.AppActionKind
@@ -265,17 +278,17 @@ import com.app.market.ui.theme.PopupTheme
 import com.app.market.ui.component.GlassAwareDialog
 import com.app.market.ui.component.HistorySheetDialog
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.CheckboxDefaults
-import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.ui.component.BackgroundAwareCard as Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.app.market.ui.component.CommentsSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -308,6 +321,7 @@ fun AppDetailScreen(
     viewModel: AppDetailViewModel,
     appId: Long,
     packageName: String,
+    initialDisplayName: String,
     externalQuery: String? = null,
     source: AppSource = AppSource.XIAOMI,
     onOpenDetail: (MarketAppInfo) -> Unit,
@@ -342,15 +356,17 @@ fun AppDetailScreen(
         AppActionKind.RESERVE -> reserveText
         null -> ""
     }
-    val collapsedTitle = current?.app
-        ?.let { appDisplayName(it) }
-        ?: stringResource(Res.string.app_detail)
+    val collapsedTitle = when {
+        current != null -> appDisplayName(current.app)
+        source in AppSource.RepositorySources -> appDisplayName(initialDisplayName.ifBlank { packageName }, source)
+        else -> stringResource(Res.string.app_detail)
+    }
 
-    val imageSaveScope = rememberCoroutineScope()
     // ---- 详情翻译：右上角按钮 → 弹层展示译文（不破坏原有渲染结构） ----
     val translations = koinInject<TranslationRepository>()
-    val translationScope = rememberCoroutineScope()
-    var translation by remember { mutableStateOf(DetailTranslationState()) }
+    val target = translationTarget()
+    val translationScope = key(target) { rememberCoroutineScope() }
+    var translation by remember(target) { mutableStateOf(DetailTranslationState()) }
     val detailTabs = when (current?.app?.source) {
         AppSource.GITHUB -> listOf("README", "Releases")
         AppSource.LSPOSED -> listOf(
@@ -389,26 +405,26 @@ fun AppDetailScreen(
                         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                             if (translationTab == 1) {
                                 val latest = if (detail.changeLog.isNotBlank())
-                                    translateMarkdownInPlace(detail.changeLog) { translations.translate(it) } else ""
+                                    translateMarkdownInPlace(detail.changeLog) { translations.translate(it, target) } else ""
                                 val logs = linkedMapOf<String, String>()
                                 releaseSnapshot.forEach { release ->
                                     if (release.changeLog.isNotBlank()) logs[release.tagName.ifBlank { release.name }] =
-                                        translateMarkdownInPlace(release.changeLog) { translations.translate(it) }
+                                        translateMarkdownInPlace(release.changeLog) { translations.translate(it, target) }
                                 }
                                 DetailTranslationState(active = true, latest = latest, logs = logs)
                             } else if (detail.introductionHtml.isNotBlank() && detail.app.source in AppSource.RepositorySources) {
-                                DetailTranslationState(active = true, readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it) })
+                                DetailTranslationState(active = true, readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it, target) })
                             } else {
                                 val raw = detail.introductionHtml.ifBlank { detail.introduction.ifBlank { detail.brief } }
                                 val src = htmlToPlainText(raw)
-                                DetailTranslationState(active = true, readme = if (src.isNotBlank()) translations.translate(src) else "")
+                                DetailTranslationState(active = true, readme = if (src.isNotBlank()) translations.translate(src, target) else "")
                             }
                         }
                         translation = result
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (error: Throwable) {
-                        translation = DetailTranslationState(error = error.toString())
+                        translation = DetailTranslationState(error = error.translationMessage(Res.string.translation_failed))
                     }
                 }
             }
@@ -430,7 +446,7 @@ fun AppDetailScreen(
             }
         }
     }
-    // 翻译状态通过无障碍描述提示，按钮本身只保留图标。
+    // 翻译状态同时用于图标描述和按钮下方的文字。
     val translationLabel = when {
         translation.loading -> stringResource(Res.string.translation_in_progress)
         hasTranslationForTab -> stringResource(Res.string.translated)
@@ -439,9 +455,9 @@ fun AppDetailScreen(
     }
     val translationButton: @Composable (Float) -> Unit = { capsuleAlpha ->
         GlassTopAppBarIconButton(
-            onClick = toggleTranslation,
             useWallpaperCapsule = true,
             capsuleAlpha = capsuleAlpha,
+            onClick = toggleTranslation,
         ) {
             val darkTheme = LocalAppDarkTheme.current
             val iconWhite = if (darkTheme) Color.White else MiuixTheme.colorScheme.onSurface
@@ -453,24 +469,11 @@ fun AppDetailScreen(
             )
         }
     }
-    val savedText = stringResource(Res.string.image_saved)
-    val saveFailedText = stringResource(Res.string.image_save_failed)
-    val saveUnsupportedText = stringResource(Res.string.image_save_unsupported)
     val noOtherAppStoreText = stringResource(Res.string.no_other_app_store)
     val canOpenOtherAppStore = uiPlatform.packageInstallationSupported
     val openInOtherAppStore: (String) -> Unit = { targetPackageName ->
         if (!uiPlatform.openInOtherAppStore(targetPackageName)) {
             uiPlatform.showToast(noOtherAppStoreText)
-        }
-    }
-    val saveImage: (String, String) -> Unit = { url, fileName ->
-        imageSaveScope.launch {
-            val message = when (uiPlatform.saveImageToPictures(url, fileName)) {
-                ImageSaveResult.Saved -> savedText
-                ImageSaveResult.Failed -> saveFailedText
-                ImageSaveResult.Unsupported -> saveUnsupportedText
-            }
-            uiPlatform.showToast(message)
         }
     }
     val shareCopiedText = stringResource(Res.string.share_link_copied)
@@ -533,32 +536,36 @@ fun AppDetailScreen(
                 onBack = onBack,
                 actions = { capsuleAlpha ->
                     if (current != null) {
-                        translationButton(capsuleAlpha)
-                    }
-                    if (current != null && current.app.source in AppSource.RepositorySources) {
-                        val target = current.app.openLink.ifBlank { current.homepageUrl }
-                        if (target.isNotBlank()) {
-                            val openFailedText = stringResource(Res.string.open_link_failed)
-                            Spacer(Modifier.width(8.dp))
-                            GlassTopAppBarIconButton(
-                                useWallpaperCapsule = true,
-                                capsuleAlpha = capsuleAlpha,
-                                onClick = {
-                                    runCatching { uriHandler.openUri(target) }
-                                        .onFailure { uiPlatform.showToast(openFailedText) }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Link,
-                                    contentDescription = stringResource(Res.string.detail_open_source_link),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FavoriteButton(current.app, capsuleAlpha)
+                            TopBarActionWithStatus(translationLabel.takeIf { translation.loading || hasTranslationForTab }) {
+                                translationButton(capsuleAlpha)
+                            }
+                            if (current.app.source in AppSource.RepositorySources) {
+                                val target = current.app.openLink.ifBlank { current.homepageUrl }
+                                if (target.isNotBlank()) {
+                                    val openFailedText = stringResource(Res.string.open_link_failed)
+                                    GlassTopAppBarIconButton(
+                                        useWallpaperCapsule = true,
+                                        capsuleAlpha = capsuleAlpha,
+                                        onClick = {
+                                            runCatching { uriHandler.openUri(target) }
+                                                .onFailure { uiPlatform.showToast(openFailedText) }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Link,
+                                            contentDescription = stringResource(Res.string.detail_open_source_link),
+                                            tint = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 },
                 expandedContent = {
-                    if (current != null && current.app.source in AppSource.RepositorySources) {
+                    if ((current?.app?.source ?: source) in AppSource.RepositorySources) {
                         Text(
                             text = collapsedTitle,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -605,7 +612,6 @@ fun AppDetailScreen(
                                 },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
-                                onSaveImage = saveImage,
                                 canPickVersion = true, // 非仓库源恒显示：本 if 分支已排除 RepositorySources
                                 onPickVersion = { showVersionPicker = true },
                             )
@@ -672,7 +678,7 @@ fun AppDetailScreen(
                     targetState = phase,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(com.app.market.ui.component.backgroundAwareContainerColor())
+                        .background(backgroundAwareContainerColor())
                         .then(backdropModifier),
                     label = "detail",
                 ) { target ->
@@ -712,8 +718,6 @@ fun AppDetailScreen(
                                 contentPadding = contentPadding,
                                 scrollBehavior = scrollBehavior,
                                 viewModel = viewModel,
-                                uiPlatform = uiPlatform,
-                                saveImage = saveImage,
                                 onOpenDetail = onOpenDetail,
                                 onOpenHistory = onOpenHistory,
                                 screenshotRatios = screenshotRatios,
@@ -844,8 +848,6 @@ private fun AppDetailContent(
     contentPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
     viewModel: AppDetailViewModel,
-    uiPlatform: UiPlatform,
-    saveImage: (String, String) -> Unit,
     onOpenDetail: (MarketAppInfo) -> Unit,
     onOpenHistory: (MarketAppInfo) -> Unit,
     screenshotRatios: Map<String, Float>,
@@ -914,9 +916,21 @@ private fun AppDetailContent(
     )
 
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
-    var historyExpanded by rememberSaveable(current.app.openLink, current.app.packageName) { mutableStateOf(false) }
+    var historyExpanded by remember(current.app.openLink, current.app.packageName) { mutableStateOf(false) }
     val releaseHistory by viewModel.moduleReleases.collectAsStateWithLifecycle()
     val isRepositorySource = detailPager != null
+    val github = current.app.source == AppSource.GITHUB
+    val releasesLoading by viewModel.moduleReleasesLoading.collectAsStateWithLifecycle()
+    val latestAssets by viewModel.moduleAssets.collectAsStateWithLifecycle()
+    val older = remember(releaseHistory, latestAssets, github) {
+        if (github && latestAssets.isNotEmpty()) {
+            releaseHistory.filterNot { release -> release.assets.any { it.url == latestAssets.first().url } }
+        } else releaseHistory.drop(1)
+    }
+    val toggleHistory = {
+        historyExpanded = !historyExpanded
+        if (github && historyExpanded) viewModel.loadModuleHistory(current.app)
+    }
     // 在页签外准备两份正文，切换页签只读取已解析的块。译文、原文或链接根地址改变才重新解析。
     val readmeBlocks = if (isRepositorySource) {
         val html = LocalTranslatedReadmeHtml.current
@@ -1026,7 +1040,6 @@ private fun AppDetailContent(
                     introduction = introduction,
                     readmeBlocks = readmeBlocks?.value,
                     onOpenReadmeLink = onOpenReadmeLink,
-                    onSaveImage = saveImage,
                 )
             }
         }
@@ -1142,18 +1155,18 @@ private fun AppDetailContent(
                     onCancel = viewModel::cancelDownload,
                 )
             }
-            item(key = "lspHistory") {
-                LsposedReleaseHistory(
-                    viewModel = viewModel,
-                    showBadges = current.app.source == AppSource.GITHUB,
-                    expanded = historyExpanded,
-                    onToggle = { historyExpanded = !historyExpanded },
-                )
-            }
             if (historyExpanded) {
-                itemsIndexed(releaseHistory.drop(1), key = { index, release -> "history:$index:${release.tagName}" }) { _, release ->
+                if (github && !releasesLoading && older.isEmpty()) item(key = "historyHint") {
+                    val failed = releaseHistory.isEmpty()
+                    RetryHintCard(
+                        text = stringResource(if (failed) Res.string.detail_history_load_failed else Res.string.detail_no_older_versions),
+                        onClick = if (failed) ({ viewModel.loadModuleHistory(current.app) }) else null,
+                    )
+                }
+                itemsIndexed(older, key = { index, release -> "history:$index:${release.tagName}" }) { _, release ->
                     ReleaseHistoryCard(current.app, release, viewModel, current.app.source == AppSource.GITHUB)
                 }
+                if (github && releasesLoading) item(key = "historyLoading") { LoadingBox() }
             }
         }
 
@@ -1212,44 +1225,95 @@ private fun AppDetailContent(
     } else {
         val scope = rememberCoroutineScope()
         val direction = LocalLayoutDirection.current
-        Column(
-            Modifier.fillMaxSize().padding(
-                start = contentPadding.calculateStartPadding(direction),
-                top = contentPadding.calculateTopPadding(),
-                end = contentPadding.calculateEndPadding(direction),
-            ),
+        val fling = PagerDefaults.flingBehavior(
+            state = detailPager,
+            snapAnimationSpec = PagerNavigationSpringSpec,
+        )
+        val pageLists = List(detailTabs.size) { rememberLazyListState() }
+        val tabsHeight = GlassSegmentedTabRowDefaults.Height
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .padding(
+                    start = contentPadding.calculateStartPadding(direction),
+                    end = contentPadding.calculateEndPadding(direction),
+                )
+                .clipToBounds()
+                .detailPageGestures(detailPager, fling, direction),
         ) {
-            AppSegmentedCapsuleTabs(
-                tabs = detailTabs,
-                selectedIndex = detailPager.currentPage,
-                onSelect = { index -> scope.launch { detailPager.springAnimateToPage(index) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            )
-            val fling = PagerDefaults.flingBehavior(
-                state = detailPager,
-                snapAnimationSpec = PagerNavigationSpringSpec,
-            )
             HorizontalPager(
                 state = detailPager,
-                modifier = Modifier.fillMaxSize().detailPageGestures(detailPager, fling, direction),
+                modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = false,
                 flingBehavior = fling,
                 overscrollEffect = null,
             ) { page ->
+                val contiguousSections = page == 0 && splitReadme
                 LazyColumn(
+                    state = pageLists[page],
                     modifier = listModifier,
-                    contentPadding = PaddingValues(top = 20.dp, bottom = contentPadding.calculateBottomPadding()),
-                    verticalArrangement = Arrangement.spacedBy(if (page == 0 && splitReadme) 0.dp else 20.dp),
-                ) { detailItems(page) }
+                    contentPadding = PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (contiguousSections) 0.dp else 20.dp),
+                ) {
+                    item(key = "tabsSpace") {
+                        Spacer(Modifier.height(tabsHeight + if (contiguousSections) PageVerticalPadding else 0.dp))
+                    }
+                    detailItems(page)
+                    if (page == 1 && (github || older.isNotEmpty())) {
+                        item(key = "historyToggle") {
+                            AppButton(
+                                text = stringResource(if (historyExpanded) Res.string.detail_collapse_versions else Res.string.detail_show_versions),
+                                onClick = toggleHistory,
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .offset(y = -(ButtonDefaults.MinHeight / 4))
+                                    .cardGlass(50.dp),
+                                glassCapsule = true,
+                                cornerRadius = 50.dp,
+                            )
+                        }
+                    }
+                }
             }
+            // 共用一条页签，只跟随当前列表纵向滚动，不参与横向翻页。
+            // 松手时指示器会立即归位，点击翻页不能等到正文滑过半程才更新选中项。
+            var pendingTab by remember(detailPager) { mutableIntStateOf(-1) }
+            val selectedTab = if (pendingTab >= 0) pendingTab else detailPager.currentPage
+            AppSegmentedCapsuleTabs(
+                tabs = detailTabs,
+                selectedIndex = selectedTab,
+                onSelect = { index ->
+                    if (index != selectedTab) {
+                        pendingTab = index
+                        scope.launch {
+                            try {
+                                detailPager.springAnimateToPage(index)
+                            } finally {
+                                if (pendingTab == index) pendingTab = -1
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 12.dp).layout { measurable, constraints ->
+                    val tabs = measurable.measure(constraints)
+                    layout(tabs.width, tabs.height) {
+                        val list = pageLists[detailPager.settledPage]
+                        if (list.firstVisibleItemIndex == 0) {
+                            val y = contentPadding.calculateTopPadding().roundToPx() - list.firstVisibleItemScrollOffset
+                            tabs.placeRelative(0, y)
+                        }
+                    }
+                },
+            )
         }
     }
 
-    OverlayBottomSheet(
+    CommentsSheet(
         show = showCommentsSheet,
         title = commentsTitle,
         onDismissRequest = { showCommentsSheet = false },
-        enableNestedScroll = true,
     ) {
         LazyColumn(
             modifier = Modifier
@@ -1422,7 +1486,6 @@ private fun PreviewAndIntroductionSection(
     introduction: String,
     readmeBlocks: List<ReadmeBlock>?,
     onOpenReadmeLink: (String) -> Unit = {},
-    onSaveImage: (String, String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1462,7 +1525,6 @@ private fun PreviewAndIntroductionSection(
                             url = shot.expandedUrl,
                             fileName = "${current.app.packageName}_screenshot_${index + 1}",
                             onClick = { onExpandScreenshot(index) },
-                            onSaveImage = onSaveImage,
                         ) {
                             // 滚出视口即移除记录，收回动画据此判断目标是否在场
                             DisposableEffect(shot.url) {
@@ -1671,6 +1733,39 @@ private fun DetailSection(
 }
 
 @Composable
+private fun FavoriteButton(app: MarketAppInfo, capsuleAlpha: Float) {
+    val repository = koinInject<FavoritesRepository>()
+    val favorites by repository.favorites.collectAsStateWithLifecycle()
+    val entry = FavoriteApp(app.source, app.appId, app.packageName, app.displayName)
+    val saved = favorites?.any(entry::matches) ?: return
+    val scope = rememberCoroutineScope()
+    val platform = koinInject<UiPlatform>()
+    val saveError = stringResource(Res.string.save_error)
+    GlassTopAppBarIconButton(
+        useWallpaperCapsule = true,
+        capsuleAlpha = capsuleAlpha,
+        onClick = {
+            scope.launch {
+                try {
+                    repository.setFavorite(entry, !saved)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    platform.showToast(saveError)
+                }
+            }
+        },
+    ) {
+        Icon(
+            imageVector = if (saved) AppIcons.StarFilled else AppIcons.Star,
+            contentDescription = stringResource(if (saved) Res.string.favorite_remove else Res.string.favorite_add),
+            tint = if (saved) Color(0xFFFFC107) else MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
 private fun AppDetailHeading(
     detail: AppDetail,
     actionText: String,
@@ -1685,7 +1780,6 @@ private fun AppDetailHeading(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
     onRedownload: () -> Unit,
-    onSaveImage: (String, String) -> Unit,
     canPickVersion: Boolean = false,
     onPickVersion: () -> Unit = {},
 ) {
@@ -1700,7 +1794,6 @@ private fun AppDetailHeading(
         SaveableImageBox(
             url = detail.app.icon,
             fileName = "${detail.app.packageName}_icon",
-            onSaveImage = onSaveImage,
         ) {
             AppIcon(
                 url = detail.app.icon,
@@ -1779,6 +1872,7 @@ private fun DetailMoreMenu(
     AppIconDropdownMenu(
         modifier = modifier,
         inline = true,
+        iconTint = Color.Black,
         items = buildList {
             add(stringResource(Res.string.share) to onShare)
             if (canOpenOtherAppStore) {
@@ -1827,182 +1921,114 @@ private fun PickVersionDialog(
     // 版本名映射：用于下游下载/另存显示
     fun versionNameOf(code: Long): String =
         versions.firstOrNull { it.versionCode == code }?.versionName ?: code.toString()
+    val scrollBehavior = key(show) { MiuixScrollBehavior() }
     HistorySheetDialog(
+        scrollBehavior = scrollBehavior,
         show = show,
         title = stringResource(Res.string.manual_pick_version),
         onDismiss = {
             multiSelected = emptySet()
             onDismiss()
         },
-    ) {
-        val glass = LocalAppBackgroundImage.current != null
-        Column(
-            modifier = Modifier.navigationBarsPadding().padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        bottomContent = {
             var filterExpanded by remember(show) { mutableStateOf(false) }
             val focusManager = LocalFocusManager.current
-            AppSearchField(
-                query = filter,
-                onQueryChange = { filter = it.trim() },
-                onSearch = {
-                    filterExpanded = false
-                    focusManager.clearFocus()
-                },
-                expanded = filterExpanded,
-                onExpandedChange = { filterExpanded = it },
-                label = stringResource(Res.string.manual_update_version_code),
-                modifier = Modifier.fillMaxWidth(),
-                // 普通面板本身就是 surfaceContainerHigh，沿用原有的对比底色。
-                plainBackgroundColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                    .compositeOver(MiuixTheme.colorScheme.surfaceContainerHigh),
-            )
-            when {
-                loading -> Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    InfiniteProgressIndicator(size = 18.dp)
-                }
-                errorMessage.isNotEmpty() -> Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    com.app.market.ui.component.ErrorDetails(
-                        raw = errorMessage,
-                        color = MiuixTheme.colorScheme.onErrorContainer,
-                    )
-                    AppTextButton(
-                        glassCapsule = true,
-                        text = stringResource(Res.string.retry),
-                        onClick = onRetry,
-                        textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
-                        modifier = Modifier.padding(top = 8.dp),
+            Box(Modifier.padding(horizontal = 24.dp)) {
+                SearchGlassRow { surface ->
+                    AppSearchField(
+                        query = filter,
+                        onQueryChange = { filter = it.trim() },
+                        onSearch = {
+                            filterExpanded = false
+                            focusManager.clearFocus()
+                        },
+                        expanded = filterExpanded,
+                        onExpandedChange = { filterExpanded = it },
+                        label = stringResource(Res.string.manual_update_version_code),
+                        modifier = Modifier.fillMaxWidth(),
+                        glassSurface = surface,
                     )
                 }
-                filtered.isEmpty() && !hasMore -> Text(
-                    text = stringResource(Res.string.no_historical_versions),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body2,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    itemsIndexed(filtered) { _, entry ->
-                        val isChecked = entry.versionCode in multiSelected
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 版本信息占满剩余空间
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.versionName.ifBlank { "-" },
-                                    style = MiuixTheme.textStyles.body2,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "${entry.displayVersionCode} · ${entry.date}",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            // 默认多选：版本行右侧勾选圆（未选中空玻璃、选中玻璃+半透明蓝+对勾），紧贴右侧，整个圆可点。
-                            val checkColors = if (isChecked) {
-                                if (glass) {
-                                    ButtonDefaults.buttonColors(
-                                        color = glassAccentFill(),
-                                        contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                                    )
-                                } else {
-                                    ButtonDefaults.buttonColorsPrimary()
-                                }
-                            } else {
-                                ButtonDefaults.buttonColors(color = if (glass) Color.Transparent else glassNeutralSolid())
-                            }
-                            AppButton(
-                                onClick = {
-                                    multiSelected = if (isChecked) {
-                                        multiSelected - entry.versionCode
-                                    } else {
-                                        multiSelected + entry.versionCode
-                                    }
-                                },
-                                modifier = Modifier.padding(end = 16.dp).size(26.dp),
-                                minWidth = 26.dp,
-                                minHeight = 26.dp,
-                                cornerRadius = 100.dp,
-                                insideMargin = PaddingValues(0.dp),
-                                colors = checkColors,
-                                glassCapsule = glass,
-                                glassPreserveContainer = true,
-                                glassCornerRadius = 13.dp,
-                                glassShowShadow = false,
-                            ) {
-                                if (isChecked) {
-                                    com.app.market.ui.component.AppButtonText(
-                                        text = "✓",
-                                        textAlign = TextAlign.Center,
-                                        autoSize = false,
-                                        textStyle = MiuixTheme.textStyles.body1.copy(
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    }
             }
-            // 底部左下角「另存」、右下角「下载」批量操作（默认多选，常显）。
-            Row(modifier = Modifier.fillMaxWidth()) {
-                AppButton(
-                    text = stringResource(Res.string.save_as),
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 100.dp,
-                    minHeight = 40.dp,
-                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        color = if (glass) glassNeutralSolid() else glassNeutralSolid().copy(alpha = 1f),
-                        contentColor = MiuixTheme.colorScheme.onSurface,
-                    ),
-                    glassCapsule = glass,
-                    glassPreserveContainer = true,
-                    glassCornerRadius = 50.dp,
-                    glassShowShadow = false,
-                    onClick = {
-                        val targets = targetVersionCodes.map { it to versionNameOf(it) }
-                        if (targets.isNotEmpty()) onSaveAs(targets)
-                    },
+        },
+        bottomActions = {
+            Box(Modifier.navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+                val targets = { targetVersionCodes.map { it to versionNameOf(it) } }
+                DialogActions(
+                    secondaryText = stringResource(Res.string.save_as),
+                    onSecondary = { if (targetVersionCodes.isNotEmpty()) onSaveAs(targets()) },
+                    primaryText = stringResource(Res.string.download),
+                    onPrimary = { if (targetVersionCodes.isNotEmpty()) onDownload(targets()) },
                 )
-                Spacer(Modifier.width(12.dp))
-                AppButton(
-                    text = stringResource(Res.string.download),
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 100.dp,
-                    minHeight = 40.dp,
-                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                    colors = if (glass) ButtonDefaults.buttonColors(
-                        color = glassAccentFill(),
-                        contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                    ) else ButtonDefaults.buttonColorsPrimary(),
-                    glassCapsule = glass,
-                    glassPreserveContainer = true,
-                    glassCornerRadius = 50.dp,
-                    glassShowShadow = false,
-                    onClick = {
-                        val targets = targetVersionCodes.map { it to versionNameOf(it) }
-                        if (targets.isNotEmpty()) onDownload(targets)
-                    },
-                )
+            }
+        },
+    ) { topPadding, bottomPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = topPadding + 12.dp, bottom = bottomPadding + 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                loading -> item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        InfiniteProgressIndicator(size = 18.dp)
+                    }
+                }
+                errorMessage.isNotEmpty() -> item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        com.app.market.ui.component.ErrorDetails(
+                            raw = errorMessage,
+                            color = MiuixTheme.colorScheme.onErrorContainer,
+                        )
+                        AppTextButton(
+                            glassCapsule = true,
+                            text = stringResource(Res.string.retry),
+                            onClick = onRetry,
+                            textStyle = MiuixTheme.textStyles.body2.copy(fontSize = 17.sp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+                filtered.isEmpty() && !hasMore -> item {
+                    Text(
+                        text = stringResource(Res.string.no_historical_versions),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = MiuixTheme.textStyles.body2,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+                else -> itemsIndexed(filtered) { _, entry ->
+                    DialogSelectionRow(
+                        checked = entry.versionCode in multiSelected,
+                        onCheckedChange = { checked ->
+                            multiSelected = if (checked) multiSelected + entry.versionCode else multiSelected - entry.versionCode
+                        },
+                        modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        checkboxAtEnd = true,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = entry.versionName.ifBlank { "-" },
+                                style = MiuixTheme.textStyles.body2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${entry.displayVersionCode} · ${entry.date}",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
             }
         }
     }
@@ -2023,89 +2049,54 @@ private fun DetailActionButton(
     modifier: Modifier = Modifier,
 ) {
     val downloadState = downloadStateProvider.value
-    // 背景模式复用应用卡片的液态胶囊；无背景模式保留详情页原有按钮样式。
-    if (downloadState == null && (LocalAppBackgroundImage.current == null || actionKind == AppActionKind.RESERVE)) {
-        AppButton(
-            // 「安装」入口统一显示「下载」（与 AppActionButton 的文案一致）
-            text = if (actionKind == AppActionKind.INSTALL) stringResource(Res.string.download) else actionText,
-            onClick = onAction,
-            enabled = enabled && actionKind != AppActionKind.RESERVE,
-            colors = if (actionKind == AppActionKind.OPEN || actionKind == AppActionKind.RESERVE) {
-                ButtonDefaults.buttonColors()
-            } else {
-                ButtonDefaults.buttonColorsPrimary()
-            },
-            cornerRadius = 100.dp,
-            minHeight = minHeight,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            // 与进度按钮同宽：空闲 → 下载中 切换不跳框
-            modifier = modifier.width(ProgressButtonWidth),
-        )
-    } else {
-        AppActionButton(
-            packageName = packageName,
-            actionText = actionText,
-            actionKind = actionKind,
-            downloadState = downloadState,
-            enabled = enabled && actionKind != AppActionKind.RESERVE,
-            onAction = onAction,
-            onResumeDownload = onResumeDownload,
-            onInstallDownloaded = onInstallDownloaded,
-            onCancel = onCancel,
-            minHeight = minHeight,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            modifier = modifier,
-        )
+    val cancelable = downloadState?.takeIf {
+        actionKind != AppActionKind.RESERVE && it.phase in CancelableDownloadPhases
     }
-}
-
-private fun Modifier.saveImageOnLongPress(
-    url: String,
-    fileName: String,
-    onClick: (() -> Unit)? = null,
-    onSave: (String, String) -> Unit,
-): Modifier = if (onClick == null) {
-    pointerInput(url, fileName) {
-        detectTapGestures(onLongPress = { onSave(url, fileName) })
-    }
-} else {
-    combinedClickable(
-        interactionSource = null,
-        indication = null,
-        onClick = onClick,
-        onLongClick = { onSave(url, fileName) },
-    )
-}
-
-@Composable
-private fun SaveableImageBox(
-    url: String,
-    fileName: String,
-    onClick: (() -> Unit)? = null,
-    onSaveImage: (String, String) -> Unit,
-    content: @Composable () -> Unit,
-) {
-    var showMenu by remember(url, fileName) { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
-    Box(
-        modifier = Modifier
-            .saveImageOnLongPress(
-                url = url,
-                fileName = fileName,
-                onClick = onClick,
-                onSave = { _, _ -> showMenu = true },
+    Row(modifier = modifier, verticalAlignment = Alignment.Top) {
+        // 放在按钮状态分支外，进度刷新不重播，任务结束也能完整收起。
+        AnimatedVisibility(
+            visible = cancelable != null,
+            enter = expandHorizontally(folmeSpring(1f, 0.3f), expandFrom = Alignment.End) +
+                scaleIn(folmeSpring(0.8f, 0.3f), initialScale = 0.6f) + fadeIn(folmeSpring(1f, 0.25f)),
+            exit = shrinkHorizontally(folmeSpring(1f, 0.25f), shrinkTowards = Alignment.End) +
+                scaleOut(folmeSpring(1f, 0.25f), targetScale = 0.6f) + fadeOut(folmeSpring(1f, 0.2f)),
+        ) {
+            Box(Modifier.padding(end = 2.dp)) { TransferCancelButton(cancelable) }
+        }
+        // 背景模式复用应用卡片的液态胶囊；无背景模式保留详情页原有按钮样式。
+        if (downloadState == null && (LocalAppBackgroundImage.current == null || actionKind == AppActionKind.RESERVE)) {
+            AppButton(
+                // 「安装」入口统一显示「下载」（与 AppActionButton 的文案一致）
+                text = if (actionKind == AppActionKind.INSTALL) stringResource(Res.string.download) else actionText,
+                onClick = onAction,
+                enabled = enabled && actionKind != AppActionKind.RESERVE,
+                colors = if (actionKind == AppActionKind.OPEN || actionKind == AppActionKind.RESERVE) {
+                    ButtonDefaults.buttonColors()
+                } else {
+                    ButtonDefaults.buttonColorsPrimary()
+                },
+                cornerRadius = 100.dp,
+                minHeight = minHeight,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                // 与进度按钮同宽：空闲 → 下载中 切换不跳框
+                modifier = Modifier.width(ProgressButtonWidth),
             )
-            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
-    ) {
-        content()
-        AppGlassDropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false },
-            anchorBounds = rowBounds,
-            items = listOf(
-                stringResource(Res.string.save_image) to { onSaveImage(url, fileName) },
-            ),
-        )
+        } else {
+            AppActionButton(
+                packageName = packageName,
+                actionText = actionText,
+                actionKind = actionKind,
+                downloadState = downloadState,
+                enabled = enabled && actionKind != AppActionKind.RESERVE,
+                onAction = onAction,
+                onResumeDownload = onResumeDownload,
+                onInstallDownloaded = onInstallDownloaded,
+                onCancel = onCancel,
+                minHeight = minHeight,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                showTransferCancel = false,
+            )
+        }
     }
 }
 
@@ -2786,54 +2777,6 @@ private fun LsposedModuleVersions(
 }
 
 /** 历史版本：默认折叠，点「显示历史版本」展开成紧凑卡片。 */
-@Composable
-private fun LsposedReleaseHistory(
-    viewModel: AppDetailViewModel,
-    showBadges: Boolean = false,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val releases by viewModel.moduleReleases.collectAsStateWithLifecycle()
-    val releasesLoading by viewModel.moduleReleasesLoading.collectAsStateWithLifecycle()
-    val older = releases.drop(1)
-    if (older.isEmpty()) {
-        if (releasesLoading) return
-        if (showBadges) {
-            RetryHintCard(
-                text = if (releases.isEmpty()) stringResource(Res.string.detail_history_load_failed)
-                else stringResource(Res.string.detail_no_older_versions),
-                onClick = if (releases.isEmpty()) viewModel::retryLoad else null,
-            )
-        }
-        return
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 与上一张版本卡的 20dp 间距压一截：按钮太靠下
-                .offset(y = (-10).dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (expanded) stringResource(Res.string.detail_collapse_versions)
-                else stringResource(Res.string.detail_show_versions),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(100.dp))
-                    .clickable { onToggle() }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
 @Composable
 private fun ReleaseHistoryCard(
     app: MarketAppInfo,

@@ -83,6 +83,7 @@ import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.DialogActions
 import com.app.market.ui.navigation.AppNavigation
 import com.app.market.ui.screen.OobeScreen
+import com.app.market.ui.theme.LocalCardGlass
 import com.app.market.ui.theme.LocalEnableBlur
 import com.app.market.ui.theme.LocalOpaqueSurface
 import com.app.market.ui.theme.LocalAppBackgroundImage
@@ -155,6 +156,7 @@ fun App(
     val themePaletteStyle by themePrefs.paletteStyle.collectAsStateWithLifecycle()
     val themeColorSpec by themePrefs.colorSpec.collectAsStateWithLifecycle()
     val amoledDark by themePrefs.amoledDark.collectAsStateWithLifecycle()
+    val cardGlass by themePrefs.cardGlass.collectAsStateWithLifecycle()
     val enableBlur by themePrefs.enableBlur.collectAsStateWithLifecycle()
     val liquidBottomBarStyle by themePrefs.liquidBottomBarStyle.collectAsStateWithLifecycle()
     val enableNavigationBadge by themePrefs.enableNavigationBadge.collectAsStateWithLifecycle()
@@ -296,11 +298,12 @@ fun App(
             LocalContentColor provides MiuixTheme.colorScheme.onBackground,
             LocalStripAppNameSubtitle provides stripAppNameSubtitle,
             LocalDensity provides scaledDensity,
+            LocalCardGlass provides (cardGlass && !backgroundMode),
             LocalEnableBlur provides enableBlur,
             LocalOpaqueSurface provides themeColors.surface,
             LocalAppBackgroundImage provides backgroundImage,
             LocalAppDarkTheme provides themeIsDark,
-            LocalLiquidBottomBarStyle provides liquidBottomBarStyle,
+            LocalLiquidBottomBarStyle provides (if (backgroundMode) "classic" else liquidBottomBarStyle),
             LocalEnableNavigationBadge provides enableNavigationBadge,
         ) {
             // 页面胶囊采样独立壁纸层；弹窗只采样已经合成好的整页，不再分别重绘两个源。

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,9 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.app.market.domain.model.download.DownloadPhase
 import com.app.market.viewmodel.SELF_UPDATE_APP_ID
 import com.app.market.domain.model.download.DownloadState
@@ -30,12 +27,9 @@ import com.app.market.resources.download
 import com.app.market.resources.multi_select_all
 import com.app.market.resources.nav_search
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import com.app.market.ui.theme.isGlassMode
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.app.market.ui.component.AppIcons
 
 /**
  * 顶栏右上角的下载入口：
@@ -62,57 +56,44 @@ fun DownloadStatusButton(
     }
     // 进度环统一用主题色，不再按应用图标取色
     val ringColor = MiuixTheme.colorScheme.primary
-    // 外框保持顶栏按钮尺寸；速度作为独立一行显示在 28dp 图标下方。
-    val buttonSize = GlassTopAppBarDefaults.ButtonSize
-
-    TopRightActionShell(onClick = onClick, modifier = modifier.size(buttonSize)) {
-        if (active == null) {
-            Icon(
-                imageVector = AppIcons.Download,
-                contentDescription = stringResource(Res.string.download),
-                tint = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(28.dp),
-            )
-        } else {
-            val progress = animatedDownloadProgress(active)
-            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
-                    else iconOverrides[active.packageName] ?: active.icon
-                AppIcon(
-                    url = icon,
-                    contentDescription = active.displayName,
-                    size = 20.dp,
-                    modifier = Modifier.size(20.dp),
-                    circular = true,
+    val status = if (totalSpeed > 0L) formatSpeed(totalSpeed) else null
+    TopBarActionWithStatus(status) {
+        TopRightActionShell(onClick = onClick, modifier = modifier) {
+            if (active == null) {
+                Icon(
+                    imageVector = AppIcons.Download,
+                    contentDescription = stringResource(Res.string.download),
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
                 )
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokePx = 2.5.dp.toPx()
-                    val inset = strokePx / 2f
-                    val fraction = progress.value
-                    if (fraction > 0f) {
-                        drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f * fraction,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - strokePx, size.height - strokePx),
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                        )
+            } else {
+                val progress = animatedDownloadProgress(active)
+                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                    val icon = if (active.appId == SELF_UPDATE_APP_ID) SelfAppIconMarker
+                        else iconOverrides[active.packageName] ?: active.icon
+                    AppIcon(
+                        url = icon,
+                        contentDescription = active.displayName,
+                        size = 30.dp,
+                        circular = true,
+                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 2.5.dp.toPx()
+                        val inset = strokePx / 2f
+                        val fraction = progress.value
+                        if (fraction > 0f) {
+                            drawArc(
+                                color = ringColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * fraction,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                            )
+                        }
                     }
                 }
-            }
-            if (totalSpeed > 0L) {
-                Text(
-                    text = formatSpeed(totalSpeed),
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 9.sp,
-                    lineHeight = 10.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }

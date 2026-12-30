@@ -2,6 +2,11 @@ package com.app.market.ui.screen
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.CompositionLocalProvider
+import com.app.market.ui.component.LocalPageGlassBackdrop
+import com.app.market.ui.component.rememberOverlayBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -185,7 +190,7 @@ fun DownloadingAppsScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().then(listModifier),
-                    contentPadding = innerPadding.mainTabPadding(bottomPadding, horizontal = 0.dp, top = PageVerticalPadding),
+                    contentPadding = innerPadding.mainTabPadding(bottomPadding, top = PageVerticalPadding),
                 ) {
                     // 每个分组内的行卡片独立成一组：首尾各自带圆角，中间的方角。
                     fun LazyListScope.downloadGroup(
@@ -193,26 +198,11 @@ fun DownloadingAppsScreen(
                         title: String,
                         items: List<Pair<com.app.market.domain.model.download.DownloadTaskKey, DownloadState>>,
                         emptyPlaceholder: String? = null,
-                        clearAction: (() -> Unit)? = null,
+                        first: Boolean = false,
                     ) {
                         if (items.isEmpty() && emptyPlaceholder == null) return
                         item(key = "${groupKey}-title") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SectionTitle(
-                                    text = title,
-                                    modifier = Modifier.weight(1f),
-                                    topPadding = 8.dp,
-                                )
-                                if (clearAction != null) {
-                                    AppTextButton(
-                                        text = stringResource(Res.string.download_section_completed_clear),
-                                        onClick = clearAction,
-                                    )
-                                }
-                            }
+                            SectionTitle(text = title, topPadding = if (first) 0.dp else 20.dp)
                         }
                         if (items.isEmpty()) {
                             item(key = "${groupKey}-empty") {
@@ -236,6 +226,7 @@ fun DownloadingAppsScreen(
                             CardSegmentContainer(
                                 isFirst = true,
                                 isLast = true,
+                                horizontalPadding = 0.dp,
                                 modifier = Modifier.animateItem(placementSpec = null),
                                 containerBrush = if (sourceBranded) {
                                     run {
@@ -290,6 +281,7 @@ fun DownloadingAppsScreen(
                         title = activeTitle,
                         items = activeEntries,
                         emptyPlaceholder = activeEmpty,
+                        first = true,
                     )
                     downloadGroup(
                         groupKey = "completed",
@@ -419,6 +411,7 @@ private fun DownloadingAppRow(
         } else {
             state.source?.let { appSourceLabel(it) }.orEmpty()
         }
+        val brandLayer = if (brandText.isNotEmpty() && LocalPageGlassBackdrop.current != null) rememberLayerBackdrop() else null
         if (brandText.isNotEmpty()) {
             val textMeasurer = rememberTextMeasurer()
             val brandColor = if (sourceBadge == DownloadSourceBadge.BRAND) {
@@ -466,6 +459,7 @@ private fun DownloadingAppRow(
                             brandTextLayout.size.height.toDp() + 8.dp
                         }
                     )
+                    .then(if (brandLayer != null) Modifier.layerBackdrop(brandLayer) else Modifier)
                     .clipToBounds(),
             ) {
                 drawText(
@@ -555,22 +549,32 @@ private fun DownloadingAppRow(
                         )
                     }
                 }
-                if (state.isComplete) {
-                    DownloadRemoveButton(stringResource(Res.string.delete), onRemove)
-                    Spacer(Modifier.width(2.dp))
-                }
-                AppActionButton(
-                    packageName = state.packageName,
-                    actionText = actionText,
-                    actionKind = if (isUpdate) AppActionKind.UPDATE else AppActionKind.INSTALL,
-                    downloadState = state,
-                    onAction = onResume,
-                    onResumeDownload = onResume,
-                    onInstallDownloaded = { onInstallDownloaded() },
-                    onCancel = { onCancel() },
-                    minHeight = 34.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                // 移除键属于任务行，不能随进度按钮切换到重试或安装而消失。
+                DownloadRemoveButton(
+                    contentDescription = stringResource(
+                        when (state.phase) {
+                            DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING, DownloadPhase.PAUSED -> Res.string.cancel_download_title
+                            else -> Res.string.delete
+                        },
+                    ),
+                    onClick = onRemove,
                 )
+                Spacer(Modifier.width(2.dp))
+                CompositionLocalProvider(LocalPageGlassBackdrop provides rememberOverlayBackdrop(brandLayer)) {
+                    AppActionButton(
+                        showTransferCancel = false,
+                        packageName = state.packageName,
+                        actionText = actionText,
+                        actionKind = if (isUpdate) AppActionKind.UPDATE else AppActionKind.INSTALL,
+                        downloadState = state,
+                        onAction = onResume,
+                        onResumeDownload = onResume,
+                        onInstallDownloaded = { onInstallDownloaded() },
+                        onCancel = { onCancel() },
+                        minHeight = 34.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
             }
             if (showPartProgress && state.parts.isNotEmpty() &&
                 (state.phase == DownloadPhase.DOWNLOADING || state.phase == DownloadPhase.PAUSED)) {

@@ -73,6 +73,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val includePrereleaseUpdates: StateFlow<Boolean> = _includePrereleaseUpdates.asStateFlow()
     private val _logEnabled = MutableStateFlow(UpdatePreferenceKeys.LogEnabled.default)
     override val logEnabled: StateFlow<Boolean> = _logEnabled.asStateFlow()
+    private val _performanceStats = MutableStateFlow(UpdatePreferenceKeys.PerformanceStats.default)
+    override val performanceStats = _performanceStats.asStateFlow()
     private val _logMaxSize = MutableStateFlow(DEFAULT_LOG_MAX_BYTES)
     override val logMaxSize: StateFlow<Int> = _logMaxSize.asStateFlow()
     private val _autoDeletePackage = MutableStateFlow(UpdatePreferenceKeys.AutoDeletePackage.default)
@@ -151,6 +153,9 @@ internal class UpdatePreferencesRepositoryImpl(
             },
             observe("logEnabled", preferences.observe(UpdatePreferenceKeys.LogEnabled)) {
                 _logEnabled.value = it
+            },
+            observe("performanceStats", preferences.observe(UpdatePreferenceKeys.PerformanceStats)) {
+                _performanceStats.value = it
             },
             observe("logMaxSize", preferences.observe(UpdatePreferenceKeys.LogMaxSize)) {
                 _logMaxSize.value = it?.toIntOrNull()?.takeIf { size -> size >= 0 } ?: DEFAULT_LOG_MAX_BYTES
@@ -357,6 +362,9 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setLogEnabled(value: Boolean) =
         preferences.put(UpdatePreferenceKeys.LogEnabled, value)
+
+    override suspend fun setPerformanceStats(value: Boolean) =
+        preferences.put(UpdatePreferenceKeys.PerformanceStats, value)
 
     override suspend fun setLogMaxSize(value: Int) =
         preferences.put(UpdatePreferenceKeys.LogMaxSize, value.coerceAtLeast(0).toString())

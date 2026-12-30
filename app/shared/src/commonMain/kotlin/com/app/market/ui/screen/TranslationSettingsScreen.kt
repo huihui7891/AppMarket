@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.app.market.domain.model.translation.TranslationProvider
 import com.app.market.resources.translation
+import com.app.market.resources.translation_google
+import com.app.market.resources.translation_microsoft
+import com.app.market.resources.translation_ai
 import com.app.market.resources.translation_engine
 import com.app.market.resources.translation_engine_summary
 import com.app.market.resources.api_endpoint
@@ -45,6 +49,8 @@ import com.app.market.resources.Res
 import com.app.market.i18n.appGetString
 import com.app.market.i18n.appStringResource as stringResource
 import com.app.market.domain.repository.TranslationRepository
+import com.app.market.ui.util.translationMessage
+import com.app.market.ui.util.translationTarget
 import com.app.market.ui.component.AppSpinnerPreference
 import com.app.market.ui.component.AppTextButton
 import com.app.market.ui.component.AppTextField
@@ -63,26 +69,28 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 @Composable
 fun TranslationSettingsScreen(onBack: () -> Unit) {
     val translations = koinInject<TranslationRepository>()
+    val target = translationTarget()
     val provider by translations.provider.collectAsStateWithLifecycle()
     val aiBaseUrl by translations.aiBaseUrl.collectAsStateWithLifecycle()
     val aiApiKey by translations.aiApiKey.collectAsStateWithLifecycle()
     val aiModel by translations.aiModel.collectAsStateWithLifecycle()
     val aiPrompt by translations.aiPrompt.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val testScope = key(target) { rememberCoroutineScope() }
     var baseUrlDraft by remember(aiBaseUrl) { mutableStateOf(aiBaseUrl) }
     var apiKeyDraft by remember(aiApiKey) { mutableStateOf(aiApiKey) }
     var modelDraft by remember(aiModel) { mutableStateOf(aiModel) }
     // 翻译提示词展示生效中的提示词（默认提示词原文），用户直接在此修改；
     // 只在未编辑过时跟随 aiPrompt（异步加载的已存值），编辑后不被回写覆盖。
-    var promptDraft by remember { mutableStateOf(translations.defaultAiPrompt) }
-    var promptEdited by remember { mutableStateOf(false) }
-    LaunchedEffect(aiPrompt) {
-        if (!promptEdited) promptDraft = aiPrompt.ifBlank { translations.defaultAiPrompt }
+    var promptDraft by remember(target) { mutableStateOf(aiPrompt.ifBlank { target.defaultPrompt }) }
+    var promptEdited by remember(target) { mutableStateOf(false) }
+    LaunchedEffect(aiPrompt, target) {
+        if (!promptEdited) promptDraft = aiPrompt.ifBlank { target.defaultPrompt }
     }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
-    var testResult by remember { mutableStateOf("") }
-    var testFailed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    var testResult by remember(target) { mutableStateOf("") }
+    var testFailed by remember(target) { mutableStateOf(false) }
+    var busy by remember(target) { mutableStateOf(false) }
 
     MarketScaffold(title = stringResource(Res.string.translation), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
@@ -102,13 +110,17 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     AppSpinnerPreference(
-                        items = TranslationProvider.displayNames,
+                        items = listOf(
+                            stringResource(Res.string.translation_google),
+                            stringResource(Res.string.translation_microsoft),
+                            stringResource(Res.string.translation_ai),
+                        ),
                         selectedIndex = provider.ordinal,
                         title = stringResource(Res.string.translation_engine),
                         summary = stringResource(Res.string.translation_engine_summary),
                         onSelectedIndexChange = { index ->
-                            val target = TranslationProvider.entries.getOrNull(index) ?: return@AppSpinnerPreference
-                            scope.launch { translations.setProvider(target) }
+                            val selected = TranslationProvider.entries.getOrNull(index) ?: return@AppSpinnerPreference
+                            scope.launch { translations.setProvider(selected) }
                         },
                     )
                 }
@@ -167,12 +179,12 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     onClick = {
                                         busy = true
                                         testResult = ""
-                                        scope.launch {
+                                        testScope.launch {
                                             runCatching { translations.fetchModels() }
                                                 .onSuccess { models = it }
                                                 .onFailure {
                                                     testFailed = true
-                                                    testResult = it.message ?: appGetString(Res.string.fetch_models_failed)
+                                                    testResult = it.translationMessage(Res.string.fetch_models_failed)
                                                 }
                                             busy = false
                                         }
@@ -213,12 +225,12 @@ fun TranslationSettingsScreen(onBack: () -> Unit) {
                                     busy = true
                                     testResult = ""
                                     testFailed = false
-                                    scope.launch {
-                                        runCatching { translations.testConnection() }
+                                    testScope.launch {
+                                        runCatching { translations.testConnection(target) }
                                             .onSuccess { testResult = appGetString(Res.string.available_result, it.take(60)) }
                                             .onFailure {
                                                 testFailed = true
-                                                testResult = it.message ?: appGetString(Res.string.test_failed)
+                                                testResult = it.translationMessage(Res.string.test_failed)
                                             }
                                         busy = false
                                     }

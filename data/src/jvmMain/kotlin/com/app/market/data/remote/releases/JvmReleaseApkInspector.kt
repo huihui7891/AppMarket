@@ -45,10 +45,19 @@ internal class JvmReleaseApkInspector(private val client: HttpClient) : ReleaseA
                     val compressedSize = directory.u32(offset + 20)
                     require(compressedSize in 1..MAX_BYTES.toLong())
                     val localOffset = directory.u32(offset + 42)
-                    val header = range(url, "bytes=$localOffset-${localOffset + 29}", 30).bytes
-                    require(header.i32(0) == 0x04034b50)
-                    val start = localOffset + 30 + header.u16(26) + header.u16(28)
-                    val compressed = range(url, "bytes=$start-${start + compressedSize - 1}", compressedSize.toInt()).bytes
+                    // 合并本地文件头和 Manifest，额外字段较长时回退到精确读取。
+                    val length = minOf(30 + nameSize + 256L + compressedSize, totalSize - localOffset, MAX_BYTES.toLong())
+                    require(length >= 30)
+                    val block = range(url, "bytes=$localOffset-${localOffset + length - 1}", length.toInt()).bytes
+                    require(block.i32(0) == 0x04034b50)
+                    val start = 30 + block.u16(26) + block.u16(28)
+                    val limit = start + compressedSize.toInt()
+                    require(localOffset + limit <= totalSize)
+                    val compressed = if (limit <= block.size) {
+                        block.copyOfRange(start, limit)
+                    } else {
+                        range(url, "bytes=${localOffset + start}-${localOffset + limit - 1}", compressedSize.toInt()).bytes
+                    }
                     val manifest = when (directory.u16(offset + 10)) {
                         0 -> compressed
                         8 -> {

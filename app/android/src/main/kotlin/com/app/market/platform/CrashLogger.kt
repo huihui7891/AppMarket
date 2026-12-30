@@ -2,6 +2,7 @@ package com.app.market.platform
 
 import android.content.Context
 import android.os.Process
+import com.app.market.domain.diagnostic.AppLog
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,12 +23,9 @@ object CrashLogger {
     /** 截断/复制这类重 IO 全走后台单线程，绝不在主线程（尤其启动路径）上碰。 */
     private val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "log-io") }
 
-    /**
-     * 日志开关：默认开，保证即使 Application 初始化阶段读设置的 runCatching 被跳过，
-     * 日志也照常写（用户要的是日志可用）。setEnabled 由设置项在运行期校正。
-     */
+    // 在持久化设置就绪前不写入，避免关闭日志后重启仍产生记录。
     @Volatile
-    private var logActive: Boolean = true
+    private var logActive = false
 
     fun setEnabled(value: Boolean) {
         val wasActive = logActive
@@ -55,21 +53,19 @@ object CrashLogger {
     /** 日志在应用私有 filesDir 根目录（与历史日志文件位置一致）。 */
     fun init(context: Context) {
         appContext = context.applicationContext
-        val target = File(context.filesDir, "appmarket.log")
-        file = target
-        // 无条件先写一条启动记录：Application 初始化阶段读设置的 runCatching 可能整体跳过，
-        // 导致 setEnabled 没被调用；这里直接落盘，保证日志文件一定存在、分享一定找得到。
-        runCatching {
-            target.parentFile?.mkdirs()
-            target.appendText("${format.format(Date())} === process start pid=${Process.myPid()} ===\n")
-            writtenBytes = target.length()
-        }
+        file = File(context.filesDir, "appmarket.log")
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             log("FATAL on thread '${thread.name}': ${error.stackTraceToString()}")
             // 交给默认处理器，保留系统崩溃上报与进程终止语义
             System.exit(2)
         }
-        com.app.market.domain.diagnostic.AppLog.sink = { log(it) }
+        AppLog.sink = { log(it) }
+    }
+
+    fun performance(message: String) {
+        ioExecutor.execute {
+            if (AppLog.performanceSink != null) log("[Perf] $message")
+        }
     }
 
     fun log(message: String) {
@@ -77,9 +73,10 @@ object CrashLogger {
         val capped =
             if (message.length > MESSAGE_CHAR_CAP) message.take(MESSAGE_CHAR_CAP) + "\n…[单条日志过长已截断]"
             else message
-        val line = "${format.format(Date())} $capped\n"
         synchronized(lock) {
+            if (!logActive) return
             runCatching {
+                val line = "${format.format(Date())} $capped\n"
                 val target = file ?: return
                 target.parentFile?.mkdirs()
                 target.appendText(line)
@@ -99,7 +96,7 @@ object CrashLogger {
     /** 超过体积上限时截断：丢掉旧的，保留最新的尾部一半。调用方须持有 [lock]。 */
     private fun enforceLimitLocked() {
         val limit = maxBytes
-        if (limit <= 0 || writtenBytes <= limit) return
+        if (!logActive || limit <= 0 || writtenBytes <= limit) return
         val target = file ?: return
         val keep = (limit / 2).toLong().coerceAtLeast(8 * 1024)
         val tail = runCatching { target.inputStream().use { readTail(it, keep) } }.getOrNull() ?: return

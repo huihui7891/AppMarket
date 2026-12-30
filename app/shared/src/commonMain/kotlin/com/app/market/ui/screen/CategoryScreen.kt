@@ -449,6 +449,9 @@ fun CategoryTab(
                     // 同一应用在不同榜单是不同的条目；切换未安装筛选时保留当前榜单的条目身份。
                     itemsIndexed(displayItems, key = { _, it -> "$itemsKey:${it.app.packageName}" }) { index, item ->
                         val app = item.app
+                        if (isCurrentPage && !state.loading && app.source == AppSource.GITHUB && app.packageName.startsWith("github-repo:")) {
+                            LaunchedEffect(app, state.epoch) { viewModel.previewRepository(app) }
+                        }
                         val resolvedApp = repositoryApps[app.packageName] ?: app
                         val effectiveItem = if (resolvedApp === app) item else item.copy(
                             app = resolvedApp,

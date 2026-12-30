@@ -137,6 +137,8 @@ internal class MarketSourceRepositoryImpl(
             else -> emptyList()
         }
 
+    override suspend fun githubPreview(app: MarketAppInfo): MarketAppInfo? = releaseSource.githubPreview(app)
+
     override suspend fun categoryApps(
         source: AppSource,
         category: AppCategory,

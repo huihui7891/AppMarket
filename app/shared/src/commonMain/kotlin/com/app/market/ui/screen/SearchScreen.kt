@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,12 +65,10 @@ import com.app.market.resources.cancel
 import com.app.market.resources.clear_history
 import com.app.market.resources.search_history_clear_confirm
 import com.app.market.ui.theme.PopupTheme
-import com.app.market.ui.component.AppButton
+import com.app.market.ui.component.DialogActions
 import com.app.market.ui.component.GlassAwareDialog
-import com.app.market.ui.theme.glassAccentFill
-import com.app.market.ui.theme.glassNeutralSolid
+import com.app.market.ui.theme.LocalCardGlass
 import com.app.market.ui.theme.isGlassMode
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.app.market.resources.confirm
 import com.app.market.resources.nav_search
 import com.app.market.resources.no_results
@@ -86,9 +84,11 @@ import com.app.market.resources.update_source
 import com.app.market.resources.update_source_all
 import com.app.market.resources.update_source_aggregate
 import com.app.market.ui.component.AppSearchField
+import com.app.market.ui.component.SearchGlassRow
 import com.app.market.ui.component.SearchSourceSwitch
 import com.app.market.ui.component.MarketPageContent
 import com.app.market.ui.component.backgroundCapsuleMaterial
+import com.app.market.ui.component.cardGlass
 import com.app.market.ui.component.backgroundAwarePage
 import com.app.market.ui.component.backgroundAwareContainerColor
 import com.app.market.ui.component.AdaptiveTopAppBar
@@ -98,7 +98,6 @@ import com.app.market.ui.component.LoadingBox
 import com.app.market.ui.component.MainTabScaffold
 import com.app.market.ui.component.mainTabPadding
 import com.app.market.ui.component.PageVerticalPadding
-import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.blur.rememberBlurEnabled
 import com.app.market.ui.component.liquid.rememberCombinedBackdrop
 import com.app.market.ui.model.AppActionKind
@@ -110,6 +109,7 @@ import com.app.market.viewmodel.SearchViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.app.market.i18n.appStringResource as stringResource
+import top.yukonga.miuix.kmp.basic.SearchBarDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -220,11 +220,7 @@ fun SearchTab(
     )
 
     val searchField: @Composable () -> Unit = {
-        val hasWallpaper = LocalAppBackgroundImage.current != null
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        SearchGlassRow { surface ->
             AppSearchField(
                 query = state.keyword,
                 onQueryChange = viewModel::setKeyword,
@@ -235,6 +231,9 @@ fun SearchTab(
                 expanded = searchExpanded,
                 onExpandedChange = { searchExpanded = it },
                 label = stringResource(Res.string.search_hint),
+                // 右侧已有独立取消按钮，替换输入框默认的清空按钮并保留末端留白。
+                trailingIcon = { Spacer(Modifier.width(SearchBarDefaults.TrailingIconEndPadding)) },
+                glassSurface = surface,
                 interactionSource = interactionSource,
                 modifier = Modifier
                     .focusRequester(focusRequester)
@@ -250,13 +249,13 @@ fun SearchTab(
                 Icon(
                     imageVector = AppIcons.Close,
                     contentDescription = stringResource(Res.string.cancel),
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = Color.Black,
                     modifier = Modifier
                         .padding(start = 4.dp, end = if (isMainTab) 4.dp else 16.dp)
                         .padding(bottom = 6.dp).then(collapsingTopPadding)
-                        .then(if (hasWallpaper) Modifier.backgroundCapsuleMaterial() else Modifier)
+                        .size(44.dp).then(surface)
                         .clickable(interactionSource = null, indication = null, onClick = cancelSearch)
-                        .size(44.dp).padding(11.dp),
+                        .padding(9.dp),
                 )
             }
         }
@@ -437,6 +436,11 @@ private fun SearchResultsList(
 
             if (state.results.isEmpty() && state.keyword.isBlank() && state.history.isNotEmpty()) {
                 item(key = "history") {
+                    val wallpaper = isGlassMode()
+                    val historySurface = if (wallpaper) Modifier.backgroundCapsuleMaterial() else Modifier
+                        .cardGlass(14.dp)
+                        .squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 14.dp)
+                    val styleClear = wallpaper || LocalCardGlass.current
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -453,9 +457,9 @@ private fun SearchResultsList(
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.backgroundCapsuleMaterial() else Modifier)
+                                    .then(if (styleClear) historySurface else Modifier)
                                     .clickable(interactionSource = null, indication = null) { showClearHistoryDialog = true }
-                                    .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
+                                    .then(if (styleClear) Modifier.padding(horizontal = 14.dp, vertical = 8.dp) else Modifier),
                             )
                         }
                         FlowRow(
@@ -466,12 +470,7 @@ private fun SearchResultsList(
                             state.history.forEach { item ->
                                 val selected = state.selectedHistory == item
                                 Box(
-                                    modifier = Modifier
-                                        .then(if (com.app.market.ui.theme.LocalAppBackgroundImage.current != null) {
-                                            Modifier.backgroundCapsuleMaterial()
-                                        } else {
-                                            Modifier.squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 14.dp)
-                                        })
+                                    modifier = historySurface
                                         .combinedClickable(
                                             onClick = { onSearchHistory(item) },
                                             onLongClick = { viewModel.selectHistory(item) },
@@ -552,45 +551,15 @@ private fun SearchResultsList(
                 summary = stringResource(Res.string.search_history_clear_confirm),
                 onDismissRequest = { showClearHistoryDialog = false },
             ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    val glass = isGlassMode()
-                    AppButton(
-                        text = stringResource(Res.string.cancel),
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 100.dp,
-                        minHeight = 40.dp,
-                        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                        colors = if (glass) ButtonDefaults.buttonColors(
-                            color = glassNeutralSolid(),
-                            contentColor = ButtonDefaults.buttonColors().contentColor,
-                        ) else ButtonDefaults.buttonColors(),
-                        glassCapsule = true,
-                        glassPreserveContainer = true,
-                        glassCornerRadius = 50.dp,
-                        glassShowShadow = false,
-                        onClick = { showClearHistoryDialog = false },
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    AppButton(
-                        text = stringResource(Res.string.confirm),
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 100.dp,
-                        minHeight = 40.dp,
-                        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                        colors = if (glass) ButtonDefaults.buttonColors(
-                            color = glassAccentFill(),
-                            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                        ) else ButtonDefaults.buttonColorsPrimary(),
-                        glassCapsule = true,
-                        glassPreserveContainer = true,
-                        glassCornerRadius = 50.dp,
-                        glassShowShadow = false,
-                        onClick = {
-                            viewModel.clearHistory()
-                            showClearHistoryDialog = false
-                        },
-                    )
-                }
+                DialogActions(
+                    secondaryText = stringResource(Res.string.cancel),
+                    onSecondary = { showClearHistoryDialog = false },
+                    primaryText = stringResource(Res.string.confirm),
+                    onPrimary = {
+                        viewModel.clearHistory()
+                        showClearHistoryDialog = false
+                    },
+                )
             }
         }
     }

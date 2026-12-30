@@ -1,5 +1,6 @@
 package com.app.market.data.install.network
 
+import com.app.market.data.platform.DownloadCpu
 import com.app.market.data.install.DeltaFallbackBus
 import com.app.market.data.install.InstallPipelineException
 import com.app.market.data.install.patch.DeltaPatchEngine
@@ -205,8 +206,8 @@ internal class ArtifactSourceReader(
                     val read = channel.readAvailable(buffer, 0, buffer.size)
                     if (read < 0) break
                     if (read == 0) continue
-                    output.write(buffer, 0, read)
-                    digest?.update(buffer, 0, read)
+                    DownloadCpu.SINGLE_WRITE.measure { output.write(buffer, 0, read) }
+                    if (digest != null) DownloadCpu.CHECKSUM.measure { digest.update(buffer, 0, read) }
                     transferred += read
                     onBytes(transferred)
                 }
@@ -290,7 +291,7 @@ internal class ArtifactSourceReader(
         }, onParts = onParts)
         val synthesized = File(target.parentFile, "${target.name}.delta.tmp")
         try {
-            DeltaPatchEngine.synthesize(source, patchTarget, synthesized)
+            DownloadCpu.PATCH.measure { DeltaPatchEngine.synthesize(source, patchTarget, synthesized) }
             verifySynthesized(synthesized, artifact)
             target.delete()
             // 合成成功后目标文件已是完整包，顺手清掉可能残留的旧分片状态，避免后续误判为未完成
@@ -338,7 +339,7 @@ internal class ArtifactSourceReader(
                     coroutineContext.ensureActive()
                     val read = input.read(buffer)
                     if (read < 0) break
-                    digest.update(buffer, 0, read)
+                    DownloadCpu.CHECKSUM.measure { digest.update(buffer, 0, read) }
                 }
             }
         } catch (error: IOException) {
@@ -384,7 +385,7 @@ internal class ArtifactSourceReader(
                 coroutineContext.ensureActive()
                 val read = input.read(buffer)
                 if (read < 0) break
-                outputs.forEach { it.write(buffer, 0, read) }
+                DownloadCpu.SESSION_COPY.measure { outputs.forEach { it.write(buffer, 0, read) } }
                 onBytes(read.toLong())
             }
         }

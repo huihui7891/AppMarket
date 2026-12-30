@@ -13,25 +13,40 @@ import com.app.market.resources.package_name
 import com.app.market.i18n.appStringResource as stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.app.market.ui.theme.isGlassMode
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.app.market.domain.model.installer.InstallerMode
+import com.app.market.ui.component.blur.rememberBlurEnabled
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import com.app.market.ui.component.AppIcons
 
 /**
@@ -51,7 +66,7 @@ fun HistoryDetailDialog(
     /** 失败原因（原始报错全文）；为 null 表示这条记录是成功的，不显示错误区。 */
     failureReason: String? = null,
 ) {
-    HistorySheetDialog(show = show, title = title, onDismiss = onDismiss) {
+    HistorySheetDialog(show = show, title = title, onDismiss = onDismiss) { _, _ ->
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -86,47 +101,108 @@ fun HistorySheetDialog(
     show: Boolean,
     title: String,
     onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
+    scrollBehavior: ScrollBehavior? = null,
+    bottomContent: @Composable () -> Unit = {},
+    bottomActions: @Composable () -> Unit = {},
+    content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
+    val wallpaper = isGlassMode()
     val closeAction: @Composable () -> Unit = {
         val dismissState = LocalDismissState.current
-        IconButton(onClick = { dismissState?.invoke() ?: onDismiss() }) {
+        val close = { dismissState?.invoke() ?: onDismiss() }
+        val icon: @Composable () -> Unit = {
             Icon(
                 imageVector = AppIcons.Close,
                 contentDescription = stringResource(Res.string.close),
                 tint = MiuixTheme.colorScheme.onSurface,
             )
         }
+        if (wallpaper) IconButton(onClick = close, content = icon)
+        else GlassIconButton(onClick = close, content = icon)
     }
-    val insideMargin = DpSize(24.dp, 0.dp)
-    if (isGlassMode()) {
-        val backdrop = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
-        OverlayBottomSheet(
-            show = show,
-            title = title,
-            backgroundColor = Color.Transparent,
-            surface = {
-                Modifier.backgroundCardMaterial(topRadius = cornerRadius, bottomRadius = 0.dp)
-            },
-            startAction = closeAction,
-            insideMargin = insideMargin,
-            onDismissRequest = onDismiss,
-            renderInRootScaffold = true,
+    val controlsBackdrop = LocalPageGlassBackdrop.current
+    val page = LocalPopupGlassBackdrop.current ?: controlsBackdrop
+    GlassBottomSheet(
+        show = show,
+        backdrop = page,
+        material = if (wallpaper) glassDialogMaterial() else GlassBottomSheetDefaults.material(),
+        title = if (scrollBehavior == null) title else null,
+        startAction = if (scrollBehavior == null) closeAction else null,
+        insideMargin = if (scrollBehavior == null) DpSize(24.dp, 0.dp) else DpSize.Zero,
+        progressiveBlur = scrollBehavior != null && rememberBlurEnabled().value,
+        headerBottomContent = {
+            if (scrollBehavior != null) {
+                // 弹窗负责合成面板和列表的渐进模糊，搜索框不再重复采样透明文字层。
+                Box(Modifier.consumeWindowInsets(WindowInsets.systemBars.only(WindowInsetsSides.Top))) {
+                    AdaptiveTopAppBar(
+                        title = title,
+                        scrollBehavior = scrollBehavior,
+                        color = Color.Transparent,
+                        glassMode = wallpaper,
+                        backdrop = controlsBackdrop,
+                        wallpaperBackdrop = controlsBackdrop,
+                        actions = { closeAction() },
+                        bottomContent = bottomContent,
+                    )
+                }
+            }
+        },
+        onDismissRequest = onDismiss,
+    ) { padding ->
+        CompositionLocalProvider(
+            LocalDialogGlassScope provides wallpaper,
+            LocalOs4Overlay provides !wallpaper,
+            LocalPageGlassBackdrop provides if (wallpaper) page else controlsBackdrop,
         ) {
-            CompositionLocalProvider(
-                LocalDialogGlassScope provides true,
-                LocalPopupGlassBackdrop provides backdrop,
-                content = content,
-            )
+            if (scrollBehavior == null) {
+                content(0.dp, 0.dp)
+                return@CompositionLocalProvider
+            }
+            val list = if (wallpaper) rememberLayerBackdrop() else null
+            val footerBackdrop = rememberOverlayBackdrop(list)
+            SubcomposeLayout { constraints ->
+                val footer = subcompose("actions") {
+                    CompositionLocalProvider(LocalPageGlassBackdrop provides footerBackdrop) {
+                        Box(Modifier.fillMaxWidth()) { bottomActions() }
+                    }
+                }.single().measure(constraints.copy(minHeight = 0))
+                val reserved = if (wallpaper) 0 else footer.height
+                val bottomPadding = (footer.height - reserved).toDp()
+                val body = subcompose("body") {
+                    Box(if (list != null) Modifier.layerBackdrop(list) else Modifier) {
+                        content(padding.calculateTopPadding(), bottomPadding)
+                    }
+                }.single().measure(constraints.offset(vertical = -reserved))
+                val height = body.height + reserved
+                layout(body.width, height) {
+                    body.placeRelative(0, 0)
+                    footer.placeRelative(0, height - footer.height)
+                }
+            }
         }
-    } else {
-        WindowBottomSheet(
-            show = show,
-            backgroundColor = MiuixTheme.colorScheme.surfaceContainerHigh,
-            startAction = closeAction,
-            title = title,
-            insideMargin = insideMargin,
-            onDismissRequest = onDismiss,
+    }
+}
+
+@Composable
+internal fun CommentsSheet(
+    show: Boolean,
+    title: String,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val wallpaper = isGlassMode()
+    val page = LocalPopupGlassBackdrop.current ?: LocalPageGlassBackdrop.current
+    GlassBottomSheet(
+        show = show,
+        title = title,
+        backdrop = page,
+        material = if (wallpaper) glassDialogMaterial() else GlassBottomSheetDefaults.material(),
+        insideMargin = BottomSheetDefaults.insideMargin,
+        onDismissRequest = onDismissRequest,
+    ) {
+        CompositionLocalProvider(
+            LocalOs4Overlay provides !wallpaper,
+            LocalPageGlassBackdrop provides if (wallpaper) page else LocalPageGlassBackdrop.current,
             content = content,
         )
     }

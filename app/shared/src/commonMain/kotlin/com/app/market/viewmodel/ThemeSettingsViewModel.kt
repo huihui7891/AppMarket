@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class ThemeSettingsUiState(
     val enableBlur: Boolean = false,
+    val cardGlass: Boolean = true,
     val liquidBottomBarStyle: String = "os4",
     val enableNavigationBadge: Boolean = true,
     val enablePredictiveBack: Boolean = false,
@@ -62,12 +63,14 @@ class ThemeSettingsViewModel(
     ) { os4, classic -> floatArrayOf(os4[0], os4[1], os4[2], classic[0], classic[1], classic[2]) }
     private val appearanceState = combine(
         preferences.enableBlur,
+        preferences.cardGlass,
         preferences.liquidBottomBarStyle,
         preferences.enableNavigationBadge,
         preferences.enablePredictiveBack,
-    ) { blur, style, badge, predictiveBack ->
+    ) { blur, cardGlass, style, badge, predictiveBack ->
         ThemeSettingsUiState(
             enableBlur = blur,
+            cardGlass = cardGlass,
             liquidBottomBarStyle = style,
             enableNavigationBadge = badge,
             enablePredictiveBack = predictiveBack,
@@ -127,6 +130,7 @@ class ThemeSettingsViewModel(
     val bottomBarTabOrder: StateFlow<List<String>> = preferences.bottomBarTabOrder
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun setEnableBlur(value: Boolean) = persist { preferences.setEnableBlur(value) }
+    fun setCardGlass(value: Boolean) = persist { preferences.setCardGlass(value) }
     fun setLiquidBottomBarStyle(value: String) = persist { preferences.setLiquidBottomBarStyle(value) }
     fun setTopRightFunction(pageKey: String, value: String) = persist { preferences.setTopRightFunction(pageKey, value) }
     fun setEnableNavigationBadge(value: Boolean) = persist { preferences.setEnableNavigationBadge(value) }

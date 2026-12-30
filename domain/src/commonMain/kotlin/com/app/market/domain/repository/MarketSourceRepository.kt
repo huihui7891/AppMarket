@@ -44,6 +44,9 @@ interface MarketSourceRepository {
      */
     fun searchIncremental(source: AppSource, keyword: String, page: Int = 0): kotlinx.coroutines.flow.Flow<SearchPage>? = null
 
+    /** GitHub 榜单可见项的 APK 身份预览，不建立下载或更新关联。 */
+    suspend fun githubPreview(app: MarketAppInfo): MarketAppInfo? = null
+
     suspend fun categoryApps(
         source: AppSource,
         category: AppCategory,

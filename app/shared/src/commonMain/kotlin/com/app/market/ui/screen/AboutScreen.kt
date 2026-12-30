@@ -379,9 +379,9 @@ private fun AboutContent(
             }
 
             item(key = "about") {
-                Column(modifier = Modifier.heightIn(min = with(density) { viewportHeight.toDp() }).padding(bottom = 12.dp)) {
+                Column(modifier = Modifier.heightIn(min = with(density) { viewportHeight.toDp() }).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                     SectionTitle(text = stringResource(Res.string.about_project))
-                    TintedSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp), backdrop) {
+                    TintedSettingsCard(Modifier.fillMaxWidth(), backdrop) {
                         AppMarketProjectLinks(onOpenUrl)
                         // 「接收测试版」原来在「更新」分类里，收纳到 AppMarket（关于自身）这一块
                         val selfUpdateVm: UpdatesViewModel = koinViewModel()
@@ -409,7 +409,7 @@ private fun AboutContent(
                         )
                     }
                     SectionTitle(text = stringResource(Res.string.about_open_source_licenses))
-                    TintedSettingsCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp), backdrop) {
+                    TintedSettingsCard(Modifier.fillMaxWidth(), backdrop) {
                         LicenseRow(
                             name = "HyperCeiler",
                             intro = stringResource(Res.string.about_license_intro_hyperceiler),

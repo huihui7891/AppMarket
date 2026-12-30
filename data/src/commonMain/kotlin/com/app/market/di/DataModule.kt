@@ -72,6 +72,10 @@ import com.app.market.data.repository.VivoRepositoryImpl
 import com.app.market.data.repository.WandoujiaRepositoryImpl
 import com.app.market.data.store.SearchHistoryRepositoryImpl
 import com.app.market.data.store.ThemePreferencesRepositoryImpl
+import com.app.market.data.store.ConfigBackupImpl
+import com.app.market.data.store.FavoritesRepositoryImpl
+import com.app.market.domain.repository.ConfigBackup
+import com.app.market.domain.repository.FavoritesRepository
 import com.app.market.data.store.ProxySettingsRepositoryImpl
 import com.app.market.data.store.UpdateHistoryRepositoryImpl
 import com.app.market.data.store.InstallHistoryRepositoryImpl
@@ -127,6 +131,8 @@ private val commonDataModule = module {
         TranslationRepositoryImpl(get(), get(), get()) { get() }
     }
     singleOf(::ThemePreferencesRepositoryImpl) { bind<ThemePreferencesRepository>() }
+    singleOf(::FavoritesRepositoryImpl) { bind<FavoritesRepository>() }
+    singleOf(::ConfigBackupImpl) { bind<ConfigBackup>() }
     // 第三个参数延迟取 HttpClient，避免与全局 client（构造需读代理设置）形成依赖环
     single<ProxySettingsRepository> {
         ProxySettingsRepositoryImpl(get(), get()) { get() }

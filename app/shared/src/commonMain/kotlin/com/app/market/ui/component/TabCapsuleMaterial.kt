@@ -78,14 +78,13 @@ internal fun AppSegmentedCapsuleTabs(
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            val surface = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-            Spacer(Modifier.matchParentSize().layerBackdrop(surface))
+            val surfaceBackdrop = rememberLayerBackdrop(backgroundColor = backgroundAwareContainerColor())
+            Spacer(Modifier.matchParentSize().layerBackdrop(surfaceBackdrop))
             GlassSegmentedTabRow(
                 tabs = tabs,
                 selectedIndex = selectedIndex,
                 onSelect = onSelect,
-                backdrop = surface,
-                surfaceAlpha = 0f,
+                backdrop = surfaceBackdrop,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

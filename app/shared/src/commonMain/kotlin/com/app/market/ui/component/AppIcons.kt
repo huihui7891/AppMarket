@@ -2,11 +2,13 @@ package com.app.market.ui.component
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Create
@@ -32,6 +34,32 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
  * 这里把用到的图标统一转成 ImageVector，供原 imageVector= 调用继续使用。
  */
 object AppIcons {
+    val Star by lazy { starIcon(false) }
+    val StarFilled by lazy { starIcon(true) }
+
+    private fun starIcon(filled: Boolean): ImageVector = ImageVector.Builder(
+        name = if (filled) "StarFilled" else "Star",
+        defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).apply {
+        val ink = SolidColor(Color.Black)
+        path(
+            fill = if (filled) ink else null,
+            stroke = ink, strokeLineWidth = 1.8f, strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 2f)
+            lineTo(15.1f, 8.3f)
+            lineTo(22f, 9.3f)
+            lineTo(17f, 14.2f)
+            lineTo(18.2f, 21.1f)
+            lineTo(12f, 17.8f)
+            lineTo(5.8f, 21.1f)
+            lineTo(7f, 14.2f)
+            lineTo(2f, 9.3f)
+            lineTo(8.9f, 8.3f)
+            close()
+        }
+    }.build()
+
     val Close: ImageVector get() = MiuixIcons.Symbol.Close1.toImageVector()
     val Favorites: ImageVector get() = MiuixIcons.Symbol.Favorites.toImageVector()
     val Recent: ImageVector get() = MiuixIcons.Symbol.Recent.toImageVector()
@@ -47,6 +75,7 @@ object AppIcons {
     val GridView: ImageVector get() = MiuixIcons.Symbol.GridView.toImageVector()
     val Update: ImageVector get() = MiuixIcons.Symbol.Update.toImageVector()
     val Settings: ImageVector get() = MiuixIcons.Symbol.Settings.toImageVector()
+    val Add: ImageVector get() = MiuixIcons.Symbol.Add.toImageVector()
     val More: ImageVector get() = MiuixIcons.Symbol.More.toImageVector()
     val Link: ImageVector get() = MiuixIcons.Symbol.Link.toImageVector()
     val Delete: ImageVector get() = MiuixIcons.Symbol.Delete.toImageVector()

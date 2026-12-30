@@ -20,6 +20,8 @@ import com.app.market.resources.clear_cache
 import com.app.market.resources.clear_cache_summary
 import com.app.market.resources.logs
 import com.app.market.resources.logs_summary
+import com.app.market.resources.performance_stats
+import com.app.market.resources.performance_stats_summary
 import com.app.market.resources.log_limit
 import com.app.market.resources.log_limit_summary
 import com.app.market.resources.log_limit_unlimited
@@ -51,10 +53,6 @@ fun MiscSettingsScreen(
     val stripAppNameSubtitle by updatesViewModel.stripAppNameSubtitle.collectAsStateWithLifecycle()
     val pageCacheEnabled by updatesViewModel.pageCacheEnabled.collectAsStateWithLifecycle()
     val logEnabled by updatesViewModel.logEnabled.collectAsStateWithLifecycle()
-    val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
-    // 日志限制档位：字节数 → 显示文案（0 = 不限制）
-    val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
-    val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", stringResource(Res.string.log_limit_unlimited))
 
     MarketScaffold(title = stringResource(Res.string.misc), onBack = onBack) { innerPadding, scrollBehavior ->
         LazyColumn(
@@ -95,18 +93,31 @@ fun MiscSettingsScreen(
                         checked = logEnabled,
                         onCheckedChange = updatesViewModel::setLogEnabled,
                     )
-                    AppSpinnerPreference(
-                        items = logLimitLabels,
-                        selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
-                        title = stringResource(Res.string.log_limit),
-                        summary = stringResource(Res.string.log_limit_summary),
-                        onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
-                    )
-                    ArrowPreference(
-                        title = stringResource(Res.string.misc_share_log),
-                        summary = stringResource(Res.string.misc_share_log_summary),
-                        onClick = { updatesViewModel.shareLogFile() },
-                    )
+                    if (logEnabled) {
+                        val performanceStats by updatesViewModel.performanceStats.collectAsStateWithLifecycle()
+                        SwitchPreference(
+                            title = stringResource(Res.string.performance_stats),
+                            summary = stringResource(Res.string.performance_stats_summary),
+                            checked = performanceStats,
+                            onCheckedChange = updatesViewModel::setPerformanceStats,
+                        )
+                        val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
+                        // 日志限制档位：字节数 → 显示文案（0 = 不限制）
+                        val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
+                        val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", stringResource(Res.string.log_limit_unlimited))
+                        AppSpinnerPreference(
+                            items = logLimitLabels,
+                            selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
+                            title = stringResource(Res.string.log_limit),
+                            summary = stringResource(Res.string.log_limit_summary),
+                            onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(Res.string.misc_share_log),
+                            summary = stringResource(Res.string.misc_share_log_summary),
+                            onClick = { updatesViewModel.shareLogFile() },
+                        )
+                    }
                     ArrowPreference(
                         title = stringResource(Res.string.oobe_reopen),
                         summary = stringResource(Res.string.oobe_reopen_summary),

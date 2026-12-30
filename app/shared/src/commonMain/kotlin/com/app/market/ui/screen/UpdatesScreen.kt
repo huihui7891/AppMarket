@@ -7,6 +7,10 @@ import com.app.market.ui.util.toPlainStoreText
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.CompositionLocalProvider
+import com.app.market.ui.component.rememberOverlayBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.basicMarquee
@@ -34,7 +38,8 @@ import com.app.market.ui.component.backgroundCapsuleMaterial
 import com.app.market.ui.component.LocalPageGlassBackdrop
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.LocalAppDarkTheme
-import com.app.market.ui.theme.glassAccentFill
+import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.basic.Checkbox
 import kotlin.math.sin
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -189,6 +194,7 @@ fun UpdatesTab(
     viewModel: UpdatesViewModel,
     bottomPadding: Dp,
     onOpenDetail: (MarketAppInfo) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -223,7 +229,7 @@ fun UpdatesTab(
         }
         Crossfade(
             targetState = content,
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize(),
             label = "updates",
         ) { target ->
             Column(Modifier.fillMaxSize()) {
@@ -336,11 +342,12 @@ private fun UpdatesCardList(
                 ) {
                     // 进度块只从左侧铺到 batchProgress 位置：这个宽度就是「蓝色已经盖到哪里」
                     val barWidth = maxWidth * batchProgress.coerceIn(0f, 1f)
+                    val fillLayer = if (glassMode && filling) rememberLayerBackdrop() else null
                     if (filling) {
                         OceanProgressFill(
                             progress = batchProgress,
                             color = progressFill,
-                            modifier = Modifier.matchParentSize(),
+                            modifier = Modifier.matchParentSize().then(if (fillLayer != null) Modifier.layerBackdrop(fillLayer) else Modifier),
                         )
                     }
                     // 检查完成后保留标题原有的过渡。
@@ -410,6 +417,7 @@ private fun UpdatesCardList(
                                     contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
                                 ) else ButtonDefaults.buttonColorsPrimary(),
                                 glassCapsule = true,
+                                glassBackdrop = rememberOverlayBackdrop(fillLayer),
                                 glassPreserveContainer = true,
                                 glassCornerRadius = 50.dp,
                             )
@@ -646,6 +654,7 @@ private fun UpdateItemRow(
         )
     }
     Box(modifier = Modifier.fillMaxWidth()) {
+        val brandLayer = if (brandTextLayout != null && !multiSelectMode && LocalPageGlassBackdrop.current != null) rememberLayerBackdrop() else null
         if (brandTextLayout != null) {
         // 品牌字放大排在卡片右下，半透明水印感；裁切保证不越出卡片
         Canvas(
@@ -656,6 +665,7 @@ private fun UpdateItemRow(
                         brandTextLayout.size.height.toDp() + 8.dp
                     }
                 )
+                .then(if (brandLayer != null) Modifier.layerBackdrop(brandLayer) else Modifier)
                 .clipToBounds(),
         ) {
             val textTop = size.height - brandTextLayout.size.height - 4.dp.toPx()
@@ -778,63 +788,31 @@ private fun UpdateItemRow(
                 }
             }
             if (multiSelectMode) {
-                // 未选中=空液态玻璃；选中=更新按钮同款玻璃+半透明蓝填充+同款前景色勾。
-                val glassMode = LocalAppBackgroundImage.current != null
-                val checkColors = if (multiSelected) {
-                    if (glassMode) {
-                        ButtonDefaults.buttonColors(
-                            color = glassAccentFill(),
-                            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                        )
-                    } else {
-                        ButtonDefaults.buttonColorsPrimary()
-                    }
-                } else {
-                    ButtonDefaults.buttonColors(color = Color.Transparent)
-                }
-                AppButton(
+                Checkbox(
+                    state = if (multiSelected) ToggleableState.On else ToggleableState.Off,
                     onClick = onToggleSelect,
-                    modifier = Modifier.padding(end = 16.dp).size(30.dp),
-                    minWidth = 30.dp,
-                    minHeight = 30.dp,
-                    cornerRadius = 100.dp,
-                    insideMargin = PaddingValues(0.dp),
-                    colors = checkColors,
-                    glassCapsule = glassMode,
-                    glassPreserveContainer = true,
-                    glassCornerRadius = 15.dp,
-                    glassShowShadow = false,
-                    glassBackdrop = LocalPageGlassBackdrop.current,
-                ) {
-                    if (multiSelected) {
-                        com.app.market.ui.component.AppButtonText(
-                            text = "✓",
-                            textAlign = TextAlign.Center,
-                            autoSize = false,
-                            textStyle = MiuixTheme.textStyles.body1.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                    }
-                }
-            } else {
-                AppActionButton(
-                    packageName = app.packageName,
-                    actionText = actionText,
-                    actionKind = AppActionKind.UPDATE,
-                    downloadState = downloadState,
-                    // 列表内嵌控件不使用弹窗投影；其他页面和全部更新保持原有外观。
-                    showCapsuleShadow = false,
-                    onAction = onAction,
-                    onResumeDownload = onAction,
-                    onInstallDownloaded = onInstallDownloaded,
-                    onCancel = onCancel,
-                    minHeight = 34.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(end = 16.dp),
                 )
+            } else {
+                CompositionLocalProvider(LocalPageGlassBackdrop provides rememberOverlayBackdrop(brandLayer)) {
+                    AppActionButton(
+                        packageName = app.packageName,
+                        actionText = actionText,
+                        actionKind = AppActionKind.UPDATE,
+                        downloadState = downloadState,
+                        // 列表内嵌控件不使用弹窗投影；其他页面和全部更新保持原有外观。
+                        showCapsuleShadow = false,
+                        onAction = onAction,
+                        onResumeDownload = onAction,
+                        onInstallDownloaded = onInstallDownloaded,
+                        onCancel = onCancel,
+                        minHeight = 34.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
-        // 展开有动画；收起是瞬时的，不等正文淡出，卡片白底立刻收掉
+        if (multiSelectMode) return@Column
         Box(Modifier.fillMaxWidth()) {
             Crossfade(
                 targetState = expanded,

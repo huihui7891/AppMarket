@@ -1,13 +1,8 @@
 package com.app.market.ui.component
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,12 +30,8 @@ import com.app.market.resources.github_login_signed_in
 import com.app.market.resources.github_token_hint
 import com.app.market.resources.github_token_placeholder
 import com.app.market.resources.github_token_remaining
-import com.app.market.ui.theme.glassAccentFill
-import com.app.market.ui.theme.glassNeutralSolid
-import com.app.market.ui.theme.isGlassMode
 import kotlinx.coroutines.launch
 import com.app.market.i18n.appStringResource as stringResource
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -147,60 +138,30 @@ fun GitHubLoginDialog(
                 if (error.isNotBlank()) {
                     ErrorDetails(raw = error, modifier = Modifier.padding(bottom = 8.dp), color = MiuixTheme.colorScheme.error)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    val glass = isGlassMode()
-                    AppButton(
-                        text = stringResource(Res.string.cancel),
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                        cornerRadius = 100.dp,
-                        minHeight = 40.dp,
-                        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                        colors = if (glass) ButtonDefaults.buttonColors(
-                            color = glassNeutralSolid(),
-                            contentColor = ButtonDefaults.buttonColors().contentColor,
-                        ) else ButtonDefaults.buttonColors(),
-                        glassCapsule = true,
-                        glassPreserveContainer = true,
-                        glassCornerRadius = 50.dp,
-                        glassShowShadow = false,
-                        onClick = onDismissRequest,
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    AppButton(
-                        text = stringResource(Res.string.confirm),
-                        modifier = Modifier.weight(1f),
-                        enabled = loaded && !busy,
-                        cornerRadius = 100.dp,
-                        minHeight = 40.dp,
-                        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                        colors = if (glass) ButtonDefaults.buttonColors(
-                            color = glassAccentFill(),
-                            contentColor = ButtonDefaults.buttonColorsPrimary().contentColor,
-                        ) else ButtonDefaults.buttonColorsPrimary(),
-                        glassCapsule = true,
-                        glassPreserveContainer = true,
-                        glassCornerRadius = 50.dp,
-                        glassShowShadow = false,
-                        onClick = {
-                            busy = true
-                            error = ""
-                            val candidate = text.trim()
-                            scope.launch {
-                                val result = runCatching {
-                                    when {
-                                        candidate.isEmpty() && state.loggedIn -> repository.logout()
-                                        candidate.isNotEmpty() && candidate != state.token -> repository.login(candidate)
-                                        else -> Unit
-                                    }
+                DialogActions(
+                    secondaryText = stringResource(Res.string.cancel),
+                    onSecondary = onDismissRequest,
+                    primaryText = stringResource(Res.string.confirm),
+                    onPrimary = {
+                        busy = true
+                        error = ""
+                        val candidate = text.trim()
+                        scope.launch {
+                            val result = runCatching {
+                                when {
+                                    candidate.isEmpty() && state.loggedIn -> repository.logout()
+                                    candidate.isNotEmpty() && candidate != state.token -> repository.login(candidate)
+                                    else -> Unit
                                 }
-                                busy = false
-                                result.onSuccess { onDismissRequest() }
-                                    .onFailure { error = it.message ?: it.toString() }
                             }
-                        },
-                    )
-                }
+                            busy = false
+                            result.onSuccess { onDismissRequest() }
+                                .onFailure { error = it.message ?: it.toString() }
+                        }
+                    },
+                    secondaryEnabled = !busy,
+                    primaryEnabled = loaded && !busy,
+                )
         }
 }
 }
