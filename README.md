@@ -1,13 +1,23 @@
 # AppMarket
 
-基于 **Kotlin Multiplatform** 的现代化跨平台应用商店，支持 **Android** 与 **Desktop (JVM)**。采用 **miuix** 设计语言，拥有流畅优雅的视觉交互，聚合多家主流应用源。
+基于 **Kotlin Multiplatform** 的现代化跨平台应用商店，支持 **Android** 与 **Desktop (JVM)**。采用 **miuix** 设计语言，拥有流畅优雅的视觉交互，聚合 23 个应用来源。
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg?logo=kotlin)](https://kotlinlang.org)
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-blue?logo=jetpackcompose)](https://github.com/JetBrains/compose-multiplatform)
 [![miuix](https://img.shields.io/badge/UI-miuix-FF6900.svg)](https://github.com/compose-miuix-ui/miuix)
-[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Desktop-green.svg)](https://github.com/YuKongA/AppMarket)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Desktop-green.svg)](https://github.com/peacegm365/AppMarket)
 [![Android Min SDK](<https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-brightgreen.svg?logo=android>)](https://android.com)
 [![JDK](https://img.shields.io/badge/JDK-21-orange.svg?logo=openjdk)](https://openjdk.org)
+
+[GitHub 下载](https://github.com/peacegm365/AppMarket/releases/latest) · [GitLab 下载](https://gitlab.com/FengGuan/AppMarket/-/releases) · [夸克下载](https://pan.quark.cn/s/e6f2c9805ee9)
+
+## 界面预览
+
+| 今日推荐 | 应用榜单 | 应用更新 |
+| :---: | :---: | :---: |
+| ![今日](docs/images/today.jpg) | ![榜单](docs/images/ranks.jpg) | ![更新](docs/images/updates.jpg) |
+| **聚合搜索** | **来源设置** | **项目详情** |
+| ![搜索](docs/images/search.jpg) | ![来源设置](docs/images/sources.jpg) | ![项目详情](docs/images/github.jpg) |
 
 ---
 
@@ -25,28 +35,31 @@
 ## 目录
 
 - [AppMarket](#appmarket)
-  - [目录](#目录)
+  - [界面预览](#界面预览)
   - [特性概览](#特性概览)
   - [支持的应用源](#支持的应用源)
   - [安装方式与安装器](#安装方式与安装器)
   - [构建](#构建)
-  - [开源引用](#开源引用)
+  - [开源引用与致谢](#开源引用与致谢)
   - [免责声明](#免责声明)
 
 ---
 
 ## 特性概览
 
-- **多源聚合与自由定制**：支持独立为「搜索来源」、「更新来源」以及「今日来源」指定不同的商店源，各取所长。搜索来源与更新来源均支持**多选并发**与**来源优先级**设置：同一包名被多个来源命中时，展示优先级更高来源的结果。
+- **多源聚合与自由定制**：支持独立为「今日」、「榜单」、「更新」、「搜索」及「评论」指定不同的商店源，各取所长。搜索来源与更新来源均支持**多选并发**与**来源优先级**设置：同一包名被多个来源命中时，展示优先级更高来源的结果。
 - **多线程分片下载**：大体积安装包按字节范围切分为多段并发下载，支持断点续传、分片独立重试与并行连接数调节（参考 AB Download Manager）。
-- **纯客户端增量更新**：内置多套差分算法还原引擎，可用时下载补丁包并于本地合成为完整 APK，节省 70%~90% 流量。
+- **纯客户端增量更新**：内置多套差分算法还原引擎，可用时下载补丁包并于本地合成为完整 APK，减少下载流量。
 - **全场景安装器支持**：支持系统标准 PackageInstaller、Shizuku / Dhizuku 免 Root 静默安装、Root 极速静默安装以及第三方安装器交接。
 - **纯净体验与结果净化**：
   - **去除推广应用**：自动隐藏搜索结果中的广告推广。
   - **过滤快应用**：一键隐藏免安装快应用结果。
   - **过滤预约应用**：过滤尚未上线的预注册应用。
+  - **过滤付费应用**：可隐藏付费应用。
   - **优化应用名称**：智能裁剪应用名称后携带的营销副标题与推广宣传语。
-- **历史版本回退**：支持查看并下载历史版本 APK。Google Play 与豌豆荚可在应用详情的更多菜单中打开同款版本选择弹窗；豌豆荚从版本列表选择，支持分页、下载和另存。
+- **历史版本**：在应用详情页的更多菜单中选择「查看历史版本」，可从多个来源查询、下载或另存旧版 APK。能否直接降级取决于系统限制与应用签名。
+- **GitHub 与 LSPosed**：支持阅读 Markdown 项目介绍、查看发布记录及下载 APK。
+- **界面定制**：支持切换应用图标、长按调整底栏顺序。
 - **设备指纹与机型模拟**：内置预设及自定义 `MarketProfile`（机型、Android 版本、SDK、分辨率、区域等），解决特定厂商或生态专属应用不可见问题。
 - **系统生态深度优化**：支持小米 HyperOS 超级岛优化、焦点通知优化等。
 - **应用内代理（mihomo 内核）**：APK 不包含内核，可在代理页右上角从 GitLab 下载、更新 arm64 JNI `libmihomo.so`，支持 Clash YAML 订阅与 AnyTLS / VLESS / Trojan 分享链接，由内核提供多协议代理能力。代理仅服务本应用自身网络请求，通过本地 mixed-port 转发，不接管整机系统代理。
@@ -62,25 +75,29 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | 小米应用商店 | `xiaomi` | ✅ | ✅ | ✅ | ✅ 金米奖 | ✅ |
 | vivo 应用商店 | `vivo` | ✅ | ✅ | — | ✅ 极光奖 | — |
-| 豌豆荚 | `wandoujia` | ✅ | — | — | — | — |
+| 豌豆荚 | `wandoujia` | ✅ | — | ✅ | ✅ | — |
 | OPPO 软件商店 | `oppo` | ✅ | ✅ | ✅ | ✅ 至美奖 | ✅ |
 | 三星应用商店 | `samsung` | ✅ | ✅ | — | — | — |
 | 荣耀应用市场 | `honor` | ✅ | ✅ | — | — | — |
 | 华为应用市场 | `huawei` | ✅ | ✅ | ✅ | — | — |
-| TapTap | `taptap` | ✅ | ✅ | ✅ 游戏榜 | ✅ 推荐流 | — |
+| TapTap | `taptap` | ✅ | ✅ | ✅ 游戏榜 | ✅ 推荐流 | ✅ |
 | Google Play | `google` | ✅ | ✅ | ✅ | — | — |
-| 酷安 | `coolapk` | ✅ | ✅ | — | — | — |
+| 酷安 | `coolapk` | ✅ | ✅ | — | — | ✅ |
 | 好游快爆 | `kuaibao` | ✅ | — | — | ✅ 推荐流 | ✅ |
-| 应用汇 | `appchina` | ✅ | ✅ | — | — | ✅ |
-| 应用宝 | `tencent` | ✅ | ✅ | — | — | ✅ |
-| 7723 游戏盒 | `7723` | ✅ | — | — | — | — |
+| 应用汇 | `appchina` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 应用宝 | `tencent` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 7723 游戏盒 | `7723` | ✅ | — | — | — | ✅ |
 | F-Droid | `fdroid` | ✅ | ✅ | — | — | — |
 | APKPure | `apkpure` | ✅ | — | — | — | — |
-| Aptoide | `aptoide` | ✅ | ✅ | — | — | — |
+| IzzyOnDroid | `izzyondroid` | ✅ | ✅ | — | — | — |
+| 联想应用商店 | `lenovo` | ✅ | ✅ | — | — | ✅ |
+| 魅族应用商店 | `meizu` | ✅ | ✅ | ✅ | ✅ | — |
+| 4399 游戏盒 | `4399` | ✅ | ✅ | — | — | ✅ |
+| Aptoide | `aptoide` | ✅ | ✅ | — | — | ✅ |
 | GitHub | `github` | ✅ Release | ✅ 已关联仓库 | ✅ 榜单 / 发现 | — | — |
 | LSPosed 模块仓库 | `lsposed` | ✅ 模块 | ✅ | — | — | — |
 
-- **历史版本**：Google Play、豌豆荚提供版本选择入口；GitHub 和 LSPosed 详情展示仓库发布记录。实际可下载版本取决于来源。
+- **历史版本**：可查询的版本及下载地址以各来源实际返回结果为准。
 - **更新检查**：豌豆荚、好游快爆、7723 和 APKPure 不提供独立更新来源；部分来源的更新下载路径使用小米来源。
 - **GitHub**：搜索与下载依赖仓库 Release 和 APK 附件；榜单 / 发现列表由 Komi 数据提供。GitLab 不作为普通搜索或更新来源展示，保留用于应用自更新等用途。
 - **增量更新、地区与筛选**：取决于来源协议、设备和应用，不是每个应用都支持。
