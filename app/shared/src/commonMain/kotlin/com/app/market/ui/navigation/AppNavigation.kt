@@ -348,7 +348,6 @@ fun AppNavigation(
                 AboutScreen(
                     onBack = { navigator.pop() },
                     onOpenUrl = { uriHandler.openUri(it) },
-                    onCustomizeIcon = { navigator.push(Route.AboutIconSettings) },
                 )
             }
             marketEntry<Route.AboutIconSettings>(swipeDismiss = swipeBackDirection) {
@@ -356,7 +355,11 @@ fun AppNavigation(
             }
             marketEntry<Route.ThemeSettings>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<ThemeSettingsViewModel>()
-                ThemeSettingsScreen(vm, onBack = { navigator.pop() })
+                ThemeSettingsScreen(
+                    viewModel = vm,
+                    onBack = { navigator.pop() },
+                    onCustomizeIcon = { navigator.push(Route.AboutIconSettings) },
+                )
             }
             marketEntry<Route.ProxySettings>(swipeDismiss = swipeBackDirection) {
                 ProxySettingsScreen(onBack = { navigator.pop() })

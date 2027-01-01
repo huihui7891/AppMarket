@@ -5,6 +5,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,7 @@ fun ModuleReadmeText(
     ModuleReadmeText(blocks, modifier, onOpenLink)
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ModuleReadmeText(
     blocks: List<ReadmeBlock>,
@@ -117,7 +120,7 @@ internal fun ModuleReadmeText(
 
                 ReadmeBlockKind.BULLET -> Row(modifier = Modifier.padding(start = 2.dp)) {
                     Text(
-                        text = "\u2022",
+                        text = block.marker ?: "•",
                         style = bodyStyle,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(end = 8.dp),
@@ -130,33 +133,57 @@ internal fun ModuleReadmeText(
                     )
                 }
 
-                ReadmeBlockKind.QUOTE -> Row(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        Modifier
-                            .padding(end = 10.dp)
-                            .height(if (text.length > 0) 20.dp else 0.dp)
-                            .width(3.dp)
-                            .background(borderColor),
-                    )
-                    Text(
-                        text = text,
-                        style = bodyStyle,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
+                ReadmeBlockKind.QUOTE -> {
+                    val accent = when (block.alert) {
+                        "important" -> Color(0xFF8957E5)
+                        "tip" -> Color(0xFF238636)
+                        "warning" -> Color(0xFFBF8700)
+                        "caution" -> Color(0xFFDA3633)
+                        "note" -> Color(0xFF3178D4)
+                        else -> borderColor
+                    }
+                    Column(Modifier.drawBehind {
+                        drawRect(accent, size = Size(4.dp.toPx(), size.height))
+                    }.padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        block.alert?.let {
+                            Text("ⓘ " + it.replaceFirstChar { c -> c.uppercase() }, color = accent,
+                                style = bodyStyle.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        ModuleReadmeText(block.children, onOpenLink = onOpenLink)
+                    }
                 }
 
-                ReadmeBlockKind.TITLE, ReadmeBlockKind.HEADING1 -> Text(
-                    text = text,
-                    style = bodyStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.sp),
-                    color = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                ReadmeBlockKind.BADGES -> FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    block.badges.forEach { badge ->
+                        val link = badge.link
+                        AppAsyncImage(
+                            url = badge.url,
+                            contentDescription = badge.alt,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.height(20.dp).then(
+                                if (link == null) Modifier else Modifier.clickable { onOpenLink(link) }
+                            ),
+                        )
+                    }
+                }
+
+                ReadmeBlockKind.TITLE, ReadmeBlockKind.HEADING1 -> Column {
+                    Text(
+                        text = text,
+                        style = bodyStyle.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(codeSurface))
+                }
 
                 ReadmeBlockKind.HEADING2 -> Column {
                     Text(
                         text = text,
-                        style = bodyStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp),
+                        style = bodyStyle.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp),
                         color = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                     )
@@ -170,7 +197,7 @@ internal fun ModuleReadmeText(
 
                 ReadmeBlockKind.HEADING3 -> Text(
                     text = text,
-                    style = bodyStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp),
+                    style = bodyStyle.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
 
@@ -245,7 +272,7 @@ internal fun ModuleReadmeText(
 }
 
 internal enum class ReadmeBlockKind {
-    TITLE, HEADING1, HEADING2, HEADING3, PARAGRAPH, BULLET, CODE, QUOTE, DIVIDER, TABLE, IMAGE,
+    TITLE, HEADING1, HEADING2, HEADING3, PARAGRAPH, BULLET, CODE, QUOTE, DIVIDER, TABLE, IMAGE, BADGES,
 }
 
 internal data class ReadmeImage(
@@ -255,6 +282,7 @@ internal data class ReadmeImage(
     val widthFraction: Float?,
     val height: Float?,
     val align: String?,
+    val link: String?,
 )
 
 @Composable
@@ -361,6 +389,10 @@ internal data class ReadmeBlock(
     val spans: List<ReadmeSpan> = emptyList(),
     val table: ReadmeTable? = null,
     val image: ReadmeImage? = null,
+    val badges: List<ReadmeImage> = emptyList(),
+    val marker: String? = null,
+    val alert: String? = null,
+    val children: List<ReadmeBlock> = emptyList(),
 ) {
     fun toAnnotated(linkColor: Color, onOpenLink: (String) -> Unit): AnnotatedString =
         spans.toAnnotated(linkColor, onOpenLink)
@@ -493,9 +525,12 @@ private fun parseReadmeContent(
     val alignments = mutableListOf<String?>()
     val blocks = ArrayList<ReadmeBlock>()
     var spans = ArrayList<ReadmeSpan>()
+    var badges = mutableListOf<ReadmeImage>()
     var headingLevel = 0
-    var bullet = false
-    var quote = false
+    val lists = mutableListOf<Int?>()
+    var marker: String? = null
+    val quotes = mutableListOf<Pair<Int, String?>>()
+    val divs = mutableListOf<Boolean>()
     var inCode = false
     var bold = 0
     var italic = 0
@@ -526,8 +561,7 @@ private fun parseReadmeContent(
             headingLevel == 1 -> ReadmeBlockKind.TITLE
             headingLevel == 2 -> ReadmeBlockKind.HEADING2
             headingLevel >= 3 -> ReadmeBlockKind.HEADING3
-            bullet -> ReadmeBlockKind.BULLET
-            quote -> ReadmeBlockKind.QUOTE
+            marker != null -> ReadmeBlockKind.BULLET
             else -> ReadmeBlockKind.PARAGRAPH
         }
         // 只去掉段落两端的空白，保留行内样式之间的空格和代码缩进。
@@ -535,7 +569,8 @@ private fun parseReadmeContent(
             merged[0] = merged.first().copy(text = merged.first().text.trimStart())
             merged[merged.lastIndex] = merged.last().copy(text = merged.last().text.trimEnd())
         }
-        blocks += ReadmeBlock(kind, merged)
+        blocks += ReadmeBlock(kind, merged, marker = marker)
+        marker = null
     }
 
     fun addText(raw: String) {
@@ -552,7 +587,12 @@ private fun parseReadmeContent(
         val name = Regex("<\\s*/?\\s*([a-zA-Z][a-zA-Z0-9]*)").find(tag)
             ?.groupValues?.get(1)?.lowercase() ?: return@forEach
         val closing = tag.startsWith("</")
-        when (name) {
+        val alertDiv = name == "div" && if (closing) divs.removeLastOrNull() == true else {
+            val isAlert = "markdown-alert" in tag.attribute("class").orEmpty().split(' ')
+            divs.add(isAlert)
+            isAlert
+        }
+        when (if (alertDiv) "blockquote" else name) {
             "p", "div", "center", "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 flush()
                 if (closing) {
@@ -564,7 +604,9 @@ private fun parseReadmeContent(
                 if (name.startsWith('h')) headingLevel = if (closing) 0 else name.drop(1).toInt()
             }
             "img" -> {
-                val url = tag.attribute("src")?.let(resolve) ?: return@forEach
+                val original = tag.attribute("data-canonical-src")
+                val url = (original?.takeIf { it.startsWith("https://img.shields.io/") } ?: tag.attribute("src"))
+                    ?.let(resolve) ?: return@forEach
                 flush()
                 val width = tag.attribute("width")
                 val fraction = width?.takeIf { it.endsWith('%') }?.dropLast(1).imageLength()
@@ -576,19 +618,51 @@ private fun parseReadmeContent(
                     widthFraction = fraction,
                     height = tag.attribute("height").imageLength(),
                     align = (tag.attribute("align") ?: alignments.lastOrNull())?.lowercase(),
+                    link = link,
                 )
-                blocks += ReadmeBlock(ReadmeBlockKind.IMAGE, image = image)
+                if (url.startsWith("https://img.shields.io/") || url.startsWith("https://badgen.net/")) {
+                    if (blocks.lastOrNull()?.badges !== badges || quotes.lastOrNull()?.first == blocks.size) {
+                        badges = mutableListOf()
+                        blocks += ReadmeBlock(ReadmeBlockKind.BADGES, badges = badges)
+                    }
+                    badges.add(image)
+                } else blocks += ReadmeBlock(ReadmeBlockKind.IMAGE, image = image)
             }
             "readmetable" -> {
                 val table = tag.attribute("index")?.toIntOrNull()?.let { tables.getOrNull(it) } ?: return@forEach
                 flush()
                 blocks += ReadmeBlock(ReadmeBlockKind.TABLE, table = table)
             }
-            "section", "article", "ul", "ol", "table", "tr", "tbody", "details", "summary" -> flush()
-            "li" -> flush().also { bullet = !closing }
+            "section", "article", "table", "tr", "tbody", "details", "summary" -> flush()
+            "ol", "ul" -> {
+                flush()
+                if (closing) lists.removeLastOrNull()
+                else lists.add(if (name == "ol") tag.attribute("start")?.toIntOrNull() ?: 1 else null)
+            }
+            "li" -> {
+                flush()
+                marker = null
+                if (!closing) {
+                    val number = lists.lastOrNull()?.let { tag.attribute("value")?.toIntOrNull() ?: it }
+                    marker = if (number == null) "•" else "$number."
+                    if (number != null) lists[lists.lastIndex] = number + 1
+                }
+            }
             "blockquote" -> {
                 flush()
-                quote = !closing
+                if (!closing) {
+                    val alert = tag.attribute("class")?.split(' ')?.firstOrNull { it.startsWith("markdown-alert-") }
+                        ?.removePrefix("markdown-alert-")
+                    quotes.add(blocks.size to alert)
+                } else if (quotes.isNotEmpty()) {
+                    val (quoteStart, alert) = quotes.removeLast()
+                    if (quotes.size >= 16) return@forEach
+                    val content = blocks.subList(quoteStart, blocks.size)
+                    val title = content.firstOrNull()?.spans?.joinToString("") { it.text }?.trim()
+                    val children = content.drop(if (alert != null && title.equals(alert, true)) 1 else 0)
+                    content.clear()
+                    blocks += ReadmeBlock(ReadmeBlockKind.QUOTE, alert = alert, children = children)
+                }
             }
 
             "pre" -> {

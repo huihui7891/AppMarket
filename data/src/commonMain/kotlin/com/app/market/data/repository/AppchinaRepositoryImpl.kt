@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Semaphore
 import com.app.market.data.remote.appchina.AppchinaApi
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.market.AppCategory
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.HistoricalVersion
@@ -27,6 +28,10 @@ internal class AppchinaRepositoryImpl(
 ) : AppchinaRepository {
     override suspend fun search(keyword: String, page: Int): SearchPage = withContext(Dispatchers.Default) {
         api.search(keyword, page)
+    }
+
+    override suspend fun catalog(category: AppCategory?, page: Int): SearchPage = withContext(Dispatchers.Default) {
+        api.catalog(category, page)
     }
 
     override suspend fun appDetail(appId: Long, packageName: String): AppDetail = withContext(Dispatchers.Default) {

@@ -8,6 +8,7 @@ import com.app.market.domain.model.download.DownloadTaskKey
 import com.app.market.domain.model.market.AppSource
 import com.app.market.domain.model.market.HistoricalVersion
 import com.app.market.domain.repository.DownloadRepository
+import com.app.market.domain.repository.FdroidRepository
 import com.app.market.domain.repository.UpdatePreferencesRepository
 import com.app.market.domain.repository.WandoujiaRepository
 import com.app.market.platform.UiPlatform
@@ -33,10 +34,35 @@ class HistoricalVersionsViewModel(
     private val downloads: DownloadRepository,
     private val prefs: UpdatePreferencesRepository,
     private val uiPlatform: UiPlatform,
+    private val indexes: Map<AppSource, FdroidRepository>,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HistoricalVersionsUiState())
     val uiState: StateFlow<HistoricalVersionsUiState> = _uiState.asStateFlow()
     val downloadStates: StateFlow<Map<DownloadTaskKey, DownloadState>> = downloads.taskStates
+
+    val historySources = prefs.historySources
+    fun setHistorySources(sources: Set<AppSource>) {
+        viewModelScope.launch { prefs.setHistorySources(sources.toList()) }
+    }
+
+    private val _indexed = MutableStateFlow<Map<AppSource, HistoricalVersionsUiState>>(emptyMap())
+    val indexed = _indexed.asStateFlow()
+
+    suspend fun loadIndex(source: AppSource, pkg: String) {
+        val repo = indexes.getValue(source)
+        _indexed.update { it + (source to HistoricalVersionsUiState()) }
+        val state = runCatchingCancellable {
+            val versions = mutableListOf<HistoricalVersion>()
+            var offset = 0
+            while (true) {
+                val page = repo.historicalVersions(pkg, offset)
+                versions.addAll(page.items)
+                offset = page.nextOffset?.takeIf { it > offset } ?: break
+            }
+            HistoricalVersionsUiState(loading = false, items = versions, nextOffset = null)
+        }.getOrElse { HistoricalVersionsUiState(loading = false, errorMessage = it.message.orEmpty()) }
+        _indexed.update { it + (source to state) }
+    }
 
     private var loadedKey: Pair<Long, String>? = null
 
@@ -130,19 +156,19 @@ class HistoricalVersionsViewModel(
         }
     }
 
-    fun download(version: HistoricalVersion) {
-        runCatching { wandoujia.historicalDownloadMeta(version) }
-            .onSuccess { downloads.start(it, installAfterDownload = false) }
-            .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
-    }
+    fun download(version: HistoricalVersion) = submit(AppSource.WANDOUJIA, version, false)
+    fun saveAs(version: HistoricalVersion) = submit(AppSource.WANDOUJIA, version, true)
 
-    fun saveAs(version: HistoricalVersion) {
+    fun submit(source: AppSource, version: HistoricalVersion, save: Boolean) {
         viewModelScope.launch {
-            // 选文件夹，App 自己拼文件名，避免系统预建 0 字节占位造成双文件。
-            val dir = uiPlatform.pickDirectoryPath() ?: return@launch
-            val savePath = dir.trimEnd('/') + "/" + "${version.displayName}-${version.versionName}.apk"
-            runCatchingCancellable { wandoujia.historicalDownloadMeta(version) }
-                .onSuccess { downloads.start(it, installAfterDownload = false, saveUri = "file://$savePath") }
+            val uri = if (save) {
+                val dir = uiPlatform.pickDirectoryPath() ?: return@launch
+                "file://${dir.trimEnd('/')}/${version.displayName}-${version.versionName}.apk"
+            } else null
+            runCatchingCancellable {
+                if (source == AppSource.WANDOUJIA) wandoujia.historicalDownloadMeta(version)
+                else indexes.getValue(source).historicalDownloadMeta(version)
+            }.onSuccess { downloads.start(it, installAfterDownload = false, saveUri = uri) }
                 .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
         }
     }

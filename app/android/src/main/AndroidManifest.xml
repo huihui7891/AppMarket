@@ -66,7 +66,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@drawable/about_icon_classic"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
@@ -257,7 +257,7 @@
 
         <activity-alias
             android:name=".LauncherNew"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_launcher"
             android:targetActivity=".MainActivity">
@@ -268,9 +268,42 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherClassic"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@drawable/about_icon_classic"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherCoolMarket"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/about_icon_coolmarket"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBagMint"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/about_icon_bag_mint"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBagRed"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/about_icon_bag_red"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

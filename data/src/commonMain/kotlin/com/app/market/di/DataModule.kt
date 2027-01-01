@@ -37,6 +37,7 @@ import com.app.market.data.remote.aptoide.AptoideApi
 import com.app.market.data.remote.aptoide.AptoideApiConfig
 import com.app.market.data.remote.box7723.Box7723Api
 import com.app.market.data.remote.box7723.Box7723ApiConfig
+import com.app.market.data.remote.fdroid.IzzyApiConfig
 import com.app.market.data.remote.fdroid.FdroidApi
 import com.app.market.data.remote.fdroid.FdroidApiConfig
 import com.app.market.data.remote.kuaibao.KuaibaoApi
@@ -203,6 +204,9 @@ private val commonDataModule = module {
     }
     // F-Droid：索引缓存 + 仓库实例
     single { FdroidApiConfig() }
+    single<FdroidRepository>(named("izzy")) {
+        FdroidRepositoryImpl(FdroidApi(get(), IzzyApiConfig, get(named("izzy"))), get())
+    }
     singleOf(::FdroidApi)
     singleOf(::FdroidRepositoryImpl) { bind<FdroidRepository>() }
 
@@ -225,6 +229,9 @@ private val commonDataModule = module {
             tencent = get(),
             box7723 = get(),
             fdroid = get(),
+            izzy = get(named("izzy")),
+            catalog = com.app.market.data.remote.StoreCatalogApi(get(), get()),
+            installedPackages = get(),
             apkPure = get(),
             aptoide = get(),
             releaseSource = get(),

@@ -2,6 +2,7 @@ package com.app.market.data.repository
 
 import com.app.market.data.remote.aptoide.AptoideApi
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
@@ -25,6 +26,8 @@ internal class AptoideRepositoryImpl(
     override suspend fun search(keyword: String, page: Int): SearchPage = withContext(Dispatchers.Default) {
         api.search(keyword, page)
     }
+
+    override suspend fun appComments(app: MarketAppInfo): AppComments = api.appComments(app.packageName)
 
     override suspend fun appDetail(packageName: String): AppDetail = withContext(Dispatchers.Default) {
         api.appDetail(0L, packageName)

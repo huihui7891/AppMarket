@@ -50,6 +50,7 @@ kotlin {
             implementation(libs.koin.core)
             implementation(libs.koin.compose.viewmodel)
             implementation(libs.coil.compose)
+            implementation(libs.coil.svg)
             implementation(libs.coil.network.ktor3)
             implementation(libs.compose.media.player)
             implementation(libs.ktor.client.core)

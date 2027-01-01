@@ -79,12 +79,20 @@ internal object PageCacheCodec {
         }
         TodayFeedPage(items, o.b("hasMore")) to o.l("nextPage").toInt()
     }.getOrNull()
-    fun detailKey(source: AppSource, appId: Long, packageName: String, externalQuery: String? = null) =
-        "detail_v1:${source.token}:$appId:$packageName:${externalQuery.orEmpty()}"
+    fun detailKey(source: AppSource, appId: Long, packageName: String, externalQuery: String? = null): String {
+        // 旧缓存把商店网页当作启动目标，且没有安装包可用性信息。
+        val version = when (source) {
+            AppSource.MEIZU, AppSource.BOX4399, AppSource.BOX7723, AppSource.APKPURE -> 2
+            AppSource.KUAIBAO -> 3
+            else -> 1
+        }
+        return "detail_v$version:${source.token}:$appId:$packageName:${externalQuery.orEmpty()}"
+    }
 
     fun encodeDetail(d: AppDetail): String = buildJsonObject {
         put("app", app(d.app)); put("brief", d.brief); put("intro", d.introduction); put("html", d.introductionHtml)
         put("change", d.changeLog); put("category", d.category); put("age", d.ageClassification); put("count", d.downloadCount)
+        d.reservationCount?.let { put("reservations", it) }
         put("registration", d.registrationNum); put("time", d.updateTime); put("privacy", d.privacyUrl); put("homepage", d.homepageUrl); put("commentCount", d.commentCount)
         put("screens", buildJsonArray { d.screenshots.forEach { add(buildJsonObject { put("url", it.url); put("orientation", it.orientation.name); put("expanded", it.expandedUrl) }) } })
         put("videos", buildJsonArray { d.videos.forEach { add(buildJsonObject { put("url", it.url); put("cover", it.coverUrl); put("orientation", it.orientation.name); put("title", it.title) }) } })
@@ -98,6 +106,7 @@ internal object PageCacheCodec {
         fun items(k: String) = (o[k] as? JsonArray).orEmpty().map { it.jsonObject }
         fun orientation(o: JsonObject) = ScreenshotOrientation.entries.firstOrNull { it.name == o.s("orientation") } ?: ScreenshotOrientation.PORTRAIT
         AppDetail(app = app(o["app"]!!.jsonObject), brief = o.s("brief"), introduction = o.s("intro"), changeLog = o.s("change"), category = o.s("category"), ageClassification = o.s("age"), downloadCount = o.l("count"), registrationNum = o.s("registration"), updateTime = o.l("time"), privacyUrl = o.s("privacy"),
+          reservationCount = o["reservations"]?.jsonPrimitive?.longOrNull,
           screenshots = items("screens").map { AppScreenshot(it.s("url"), orientation(it), it.s("expanded")) }, videos = items("videos").map { AppVideo(it.s("url"), it.s("cover"), orientation(it), it.s("title")) }, commentCount = o.l("commentCount"), comments = items("comments").map { AppComment(it.s("user"), it.s("content"), (it["score"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) }, sameDeveloperApps = items("same").map(::app), promotions = items("promotions").map { AppPromotion(it.s("preview"), it.s("expanded"), it.s("title"), it.s("description"), it.s("category"), it.s("tag"), it.s("jump")) }, introductionHtml = o.s("html"), homepageUrl = o.s("homepage"), collaborators = items("collaborators").map { AppCollaborator(it.s("login"), it.s("name")) })
     }.getOrNull()
 

@@ -32,7 +32,9 @@ internal class SamsungRepositoryImpl(
     override suspend fun search(keyword: String, page: Int): SearchPage {
         if (keyword.isBlank()) return SearchPage(emptyList(), false)
         val products = api.search(keyword, page)
-        val apps = products.map { product ->
+        val apps = products.filterNot {
+            (it.values.samsungValue("sellingPrice", "price").toDoubleOrNull() ?: 0.0) > 0.0
+        }.map { product ->
             toApp(product).also { remember(it, product.ref) }
         }
         return SearchPage(apps, products.size >= PAGE_SIZE)

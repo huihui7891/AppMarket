@@ -85,30 +85,12 @@ class AppDetailViewModel(
     val historicalVersions: StateFlow<HistoricalVersionsState> = _historicalVersions.asStateFlow()
     private var historyJob: Job? = null
 
-    /**
-     * 豌豆荚是否收录当前应用：非豌豆荚来源的详情页也能显示历史版本的前提。
-     * 进入详情页时按包名向豌豆荚搜索，精确命中包名才拿到 appId；null = 未命中/未查，不显示入口。
-     */
-    data class WandoujiaHistoryAvailability(val appId: Long, val packageName: String)
-
-    private val _wandoujiaHistory =
-        MutableStateFlow<WandoujiaHistoryAvailability?>(null)
-    val wandoujiaHistory: StateFlow<WandoujiaHistoryAvailability?> = _wandoujiaHistory.asStateFlow()
-    private var wandoujiaProbeJob: Job? = null
-
-    /** 进入详情页时探测：豌豆荚收录了这个包就有历史版本入口，否则没有。失败静默当未收录。 */
-    fun probeWandoujiaHistory(packageName: String, displayName: String) {
-        wandoujiaProbeJob?.cancel()
-        _wandoujiaHistory.value = null
-        wandoujiaProbeJob = viewModelScope.launch {
-            val query = displayName.ifBlank { packageName.substringAfterLast('.') }
-            val hit = runCatchingCancellable { wandoujia.search(query) }
-                .getOrNull()?.items
-                ?.firstOrNull { it.packageName.equals(packageName, ignoreCase = true) && it.appId > 0L }
-            if (hit != null) {
-                _wandoujiaHistory.value = WandoujiaHistoryAvailability(hit.appId, packageName)
-            }
-        }
+    suspend fun findWandoujiaId(app: MarketAppInfo): Long {
+        if (app.source == AppSource.WANDOUJIA) return app.appId
+        val query = app.displayName.ifBlank { app.packageName.substringAfterLast('.') }
+        return wandoujia.search(query).items.firstOrNull {
+            it.packageName.equals(app.packageName, ignoreCase = true) && it.appId > 0L
+        }?.appId ?: 0L
     }
 
     fun loadHistoricalVersions(packageName: String, force: Boolean = false) {
@@ -259,6 +241,7 @@ class AppDetailViewModel(
                 _uiState.update {
                     it.copy(loading = false, errorMessage = "", detail = detail, actionKind = detail.app.actionKind())
                 }
+                if (source == AppSource.GITHUB && detail.app.isDownloadBlocked()) return@launch
                 withContext(Dispatchers.Default) {
                     val encoded = PageCacheCodec.encodeDetail(detail)
                     if (encoded != cached?.let(PageCacheCodec::encodeDetail)) {
@@ -267,10 +250,6 @@ class AppDetailViewModel(
                 }
                 loadOptionalSections(source, detail)
                 loadModuleAssets(detail.app)
-                // GitHub 使用自己的历史版本入口，不预查豌豆荚。
-                if (source != AppSource.GOOGLE && source != AppSource.WANDOUJIA && source != AppSource.GITHUB) {
-                    probeWandoujiaHistory(detail.app.packageName, detail.app.displayName)
-                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {

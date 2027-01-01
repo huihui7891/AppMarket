@@ -42,12 +42,14 @@ import kotlin.math.roundToInt
 fun UpdateSourcePriorityPicker(
     show: Boolean,
     order: List<AppSource>,
+    selected: Set<AppSource>? = null,
     anchorBounds: Rect,
     anchor: GlassPopupAnchor,
     onCommit: (List<AppSource>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    var checked by remember(show) { mutableStateOf(selected) }
     val localOrder = remember(show) { mutableStateListOf<AppSource>().apply { addAll(order) } }
     var draggingSource by remember(show) { mutableStateOf<AppSource?>(null) }
     var dragOffset by remember(show) { mutableFloatStateOf(0f) }
@@ -86,7 +88,7 @@ fun UpdateSourcePriorityPicker(
         anchorBounds = anchorBounds,
         anchor = anchor,
         onDismissRequest = {
-            onCommit(localOrder.toList())
+            onCommit(localOrder.filter { checked?.contains(it) != false })
             onDismissRequest()
         },
     ) {
@@ -116,7 +118,17 @@ fun UpdateSourcePriorityPicker(
                             vertical = GlassPopupDefaults.ItemPaddingVertical,
                         ),
                 ) {
-                    Text(
+                    val selection = checked
+                    if (selection != null) {
+                        DialogSelectionRow(
+                            checked = source in selection,
+                            modifier = Modifier.weight(1f),
+                            onCheckedChange = { enabled ->
+                                if (enabled) checked = selection + source
+                                else if (selection.size > 1) checked = selection - source
+                            },
+                        ) { Text(appSourceLabel(source), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    } else Text(
                         text = appSourceLabel(source),
                         modifier = Modifier.weight(1f),
                         fontSize = MiuixTheme.textStyles.body1.fontSize,

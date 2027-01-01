@@ -4,6 +4,8 @@ import com.app.market.data.remote.randomHex
 import com.app.market.data.remote.urlEncodeParameters
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadPatch
+import com.app.market.domain.model.market.AppComment
+import com.app.market.domain.model.market.AppComments
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -207,6 +209,22 @@ internal class TapTapApi(
         }
         val parsed = parseTapTapRecommendations(response.jsonObject("游戏榜单"))
         return parsed.items to parsed.nextPage.isNotBlank()
+    }
+
+    suspend fun appComments(appId: Long): AppComments {
+        val response = client.get("https://www.taptap.cn/app/$appId/review")
+        if (!response.status.isSuccess()) throw MarketException("TapTap 评论请求失败 HTTP ${response.status.value}")
+        val reviews = Regex("""<script[^>]*data-hid="app-review-list-ld-json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+            .find(response.bodyAsText())?.groupValues?.get(1) ?: return AppComments(emptyList(), 0L)
+        val graph = json.parseToJsonElement(reviews) as? JsonObject
+        val items = graph?.array("@graph").orEmpty().mapNotNull {
+            val review = it as? JsonObject ?: return@mapNotNull null
+            val body = review.string("reviewBody").trim()
+            if (body.isEmpty()) return@mapNotNull null
+            AppComment(review.obj("author")?.string("name").orEmpty(), body,
+                review.obj("reviewRating")?.double("ratingValue") ?: 0.0)
+        }
+        return AppComments(items, items.size.toLong())
     }
 
     suspend fun detail(appId: Long): TapTapDetailRecord {

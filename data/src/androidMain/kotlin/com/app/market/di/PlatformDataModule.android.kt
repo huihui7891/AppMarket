@@ -1,6 +1,7 @@
 package com.app.market.di
 
 import android.content.Context
+import com.app.market.data.remote.fdroid.IzzyApiConfig
 import com.app.market.data.remote.fdroid.FdroidIndexCache
 import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
 import com.app.market.data.remote.releases.JvmReleaseApkInspector
@@ -126,6 +127,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::SavedPackageRepositoryImpl) { bind<SavedPackageRepository>() }
     // F-Droid 索引缓存：缺了这个 Koin 会解析不到 FdroidIndexCache
     single<FdroidIndexCache> { JvmFdroidIndexCache(File(get<Context>().cacheDir, "fdroid"), get(), get()) }
+    single<FdroidIndexCache>(named("izzy")) { JvmFdroidIndexCache(File(get<Context>().cacheDir, "izzyondroid"), get(), IzzyApiConfig) }
 
     singleOf(::AndroidDownloadDataSource) {
         bind<PlatformDownloadDataSource>()

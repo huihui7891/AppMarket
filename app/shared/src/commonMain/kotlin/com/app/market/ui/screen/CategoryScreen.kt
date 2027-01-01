@@ -4,6 +4,7 @@ import androidx.compose.animation.core.tween
 import com.app.market.resources.only_uninstalled
 import com.app.market.ui.component.AppSwitch
 import com.app.market.resources.nav_ranking
+import com.app.market.ui.theme.LocalCardGlass
 import com.app.market.resources.nav_games_bang
 import com.app.market.resources.nav_apps_bang
 import androidx.compose.ui.text.style.TextAlign
@@ -253,6 +254,7 @@ fun CategoryTab(
     val openText = stringResource(Res.string.open)
     val reserveText = stringResource(Res.string.reserve)
     val noResults = stringResource(Res.string.no_results)
+    val cardGlass = LocalCardGlass.current
     val retryText = stringResource(Res.string.retry)
     val title = stringResource(
         titleOverride ?: if (category == AppCategory.GAMES) Res.string.nav_games else Res.string.nav_apps,
@@ -358,7 +360,7 @@ fun CategoryTab(
                         },
                         onSelect = viewModel::selectChart,
                     )
-                } else if (category == AppCategory.APPS && !dynamicOptions && pageSource != AppSource.HUAWEI && pageSource != AppSource.GITHUB) {
+                } else if (category == AppCategory.APPS && (pageSource == AppSource.XIAOMI || pageSource == AppSource.TAPTAP)) {
                     SelectionChips(
                         items = AppSubCategory.entries,
                         selected = selection.appSubCategory,
@@ -464,7 +466,10 @@ fun CategoryTab(
                                 if (packageName in resolvingRepositories) null else downloadStates.value[downloadPackageName]
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateItem()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (cardGlass) Modifier.animateItem(placementSpec = null) else Modifier.animateItem(),
+                        ) {
                             Text(
                                 text = "${index + 1}",
                                 style = MiuixTheme.textStyles.headline1,

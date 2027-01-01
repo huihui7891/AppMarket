@@ -2,8 +2,11 @@
 <resources>
     <string name="app_name">앱스토어</string>
     <string name="about_icon_settings">스위치 아이콘</string>
-    <string name="about_icon_new">새로운 아이콘</string>
-    <string name="about_icon_classic">클래식 아이콘</string>
+    <string name="about_icon_new">프리셋 1</string>
+    <string name="about_icon_classic">기본 아이콘</string>
+    <string name="about_icon_coolmarket">프리셋 2</string>
+    <string name="about_icon_bag_mint">프리셋 3</string>
+    <string name="about_icon_bag_red">프리셋 4</string>
     <string name="about_icon_launcher_error">런처 아이콘을 전환할 수 없습니다.</string>
     <string name="nav_today">오늘</string>
     <string name="today_home">홈</string>
@@ -47,6 +50,8 @@
     <string name="open_failed">앱을 열 수 없습니다</string>
     <string name="download_failed">다운로드 실패</string>
     <string name="reserve">선주문</string>
+    <string name="reservation_count">사전 등록자 수</string>
+    <string name="reservation_only">사전 등록만</string>
     <string name="updates_title">앱 업데이트</string>
     <string name="check_updates">업데이트 확인</string>
     <string name="available_updates">사용 가능한 업데이트</string>
@@ -717,6 +722,11 @@
     <string name="source_kuaibao">하오유콰이바오</string>
     <string name="source_appchina">AppChina</string>
     <string name="source_tencent">MyApp</string>
+    <string name="download_unavailable">다운로드 불가</string>
+    <string name="history_sources">이전 버전 출처</string>
+    <string name="source_lenovo">Lenovo 스토어</string>
+    <string name="source_meizu">Meizu 스토어</string>
+    <string name="source_box4399">4399 게임박스</string>
     <string name="source_box7723">7723 게임박스</string>
     <string name="github_chart_trending">인기 급상승</string>
     <string name="github_chart_releases">새 릴리스</string>

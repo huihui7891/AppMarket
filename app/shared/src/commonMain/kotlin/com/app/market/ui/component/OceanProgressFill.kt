@@ -1,17 +1,20 @@
 package com.app.market.ui.component
 
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +26,7 @@ import com.app.market.domain.model.download.taskKey
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.time.TimeSource
 
 /** 更新检查小进度条与概览卡片的双层海浪填充。 */
 @Composable
@@ -44,21 +48,51 @@ fun OceanProgressFill(progress: Float, color: Color, modifier: Modifier = Modifi
     }
 }
 
-// iOS Core Animation 的 easeOut。高频更新时从当前显示值继续向新目标移动。
-private val DownloadEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
-
 @Composable
 internal fun animatedDownloadProgress(state: DownloadState): State<Float> {
     val target = ((state.progress ?: 0f) / 100f).coerceIn(0f, 1f)
-    if (state.phase != DownloadPhase.QUEUED && state.phase != DownloadPhase.DOWNLOADING) {
+    if (state.phase != DownloadPhase.DOWNLOADING && state.phase != DownloadPhase.QUEUED) {
         return rememberUpdatedState(target)
     }
-    return key(state.taskKey) {
-        animateFloatAsState(
-            targetValue = target,
-            animationSpec = tween(durationMillis = if (target == 1f) 90 else 160, easing = DownloadEaseOut),
-            label = "downloadProgress",
-        )
+    val motion = remember(state.taskKey) { DownloadProgressMotion(target) }
+    LaunchedEffect(motion, target) {
+        motion.moveTo(target, state.speedBps, state.apkSize)
+    }
+    return motion.progress
+}
+
+private class DownloadProgressMotion(initial: Float) {
+    val progress = AnimationState(initial)
+    private var previous = initial
+    private var sampledAt = TimeSource.Monotonic.markNow()
+
+    suspend fun moveTo(target: Float, speedBps: Long, size: Long) {
+        if (target == previous) return
+        val interval = (sampledAt.elapsedNow().inWholeMilliseconds / 1000f).coerceIn(0.1f, 0.7f)
+        sampledAt = TimeSource.Monotonic.markNow()
+        val delta = target - previous
+        previous = target
+        // 重新下载或总量修正时，以真实进度为准，不沿用上一段的速度。
+        if (delta < 0f) {
+            progress.animateTo(target, snap())
+            return
+        }
+
+        // 百分比比测速窗口更新更快；限制滞后的网速对本段速率的影响。
+        val observed = delta / interval
+        val rate = if (speedBps > 0L && size > 0L) {
+            val reported = (speedBps.toFloat() / size).coerceIn(observed * 0.5f, observed * 2f)
+            observed * 0.6f + reported * 0.4f
+        } else observed
+        val distance = target - progress.value
+        // 给下一次上报留出衔接余量；接近完成时缩短追赶时间，断流时最多走到已确认的位置。
+        val duration = (distance / rate * 1.1f).coerceIn(interval * 1.2f, interval * 1.6f)
+            .coerceAtMost(0.12f + (1f - target) / rate)
+        // 贝塞尔起始斜率 = 上一帧速度 / 本段平均速度，末端平滑停下。
+        val velocity = progress.velocity
+        val slope = if (velocity > 0f) velocity * duration / distance else 1f
+        val easing = CubicBezierEasing(0.25f, (slope * 0.25f).coerceIn(0f, 1f), 0.85f, 1f)
+        progress.animateTo(target, tween((duration * 1000).toInt(), easing = easing), sequentialAnimation = velocity > 0f)
     }
 }
 

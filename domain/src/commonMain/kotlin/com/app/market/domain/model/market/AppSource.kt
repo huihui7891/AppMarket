@@ -38,7 +38,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = true,
             reportsDeltaSize = true,
-            supportsTodayFeed = false,
+            supportsTodayFeed = true,
             todayFullCoverOverlay = false,
             // 豌豆荚无原生更新元数据协议，更新下载与手动更新均回退小米，不提供独立更新来源
             supportsUpdates = false,
@@ -98,7 +98,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     TAPTAP(
         "taptap",
         SourceCapabilities(
-            supportsComments = false,
+            supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
             reportsDeltaSize = false,
@@ -124,7 +124,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     COOLAPK(
         "coolapk",
         SourceCapabilities(
-            supportsComments = false,
+            supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
             reportsDeltaSize = false,
@@ -136,6 +136,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     KUAIBAO(
         "kuaibao",
         SourceCapabilities(
+            supportsReservationFilter = true,
             supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
@@ -154,7 +155,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
             reportsDeltaSize = false,
-            supportsTodayFeed = false,
+            supportsTodayFeed = true,
             todayFullCoverOverlay = false,
             // 无原生批量接口，逐包搜索应用汇搜索结果中的 versionCode 做更新比对
             supportsUpdates = true,
@@ -164,11 +165,12 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     TENCENT(
         "tencent",
         SourceCapabilities(
+            supportsReservationFilter = true,
             supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
             reportsDeltaSize = false,
-            supportsTodayFeed = false,
+            supportsTodayFeed = true,
             todayFullCoverOverlay = false,
             supportsUpdates = true,
         ),
@@ -176,7 +178,8 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     BOX7723(
         "7723",
         SourceCapabilities(
-            supportsComments = false,
+            supportsReservationFilter = true,
+            supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = true,
             reportsDeltaSize = false,
@@ -199,6 +202,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             supportsHistoricalVersions = true,
         ),
     ),
+    IZZYONDROID("izzyondroid", FDROID.capabilities),
     APKPURE(
         "apkpure",
         SourceCapabilities(
@@ -212,10 +216,13 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
             supportsUpdates = false,
         ),
     ),
+    LENOVO("lenovo", APKPURE.capabilities.copy(supportsUpdates = true, supportsComments = true)),
+    MEIZU("meizu", APKPURE.capabilities.copy(supportsUpdates = true, supportsTodayFeed = true)),
+    BOX4399("4399", LENOVO.capabilities),
     APTOIDE(
         "aptoide",
         SourceCapabilities(
-            supportsComments = false,
+            supportsComments = true,
             supportsSameDeveloperApps = false,
             prefersOpenLinkLaunch = false,
             reportsDeltaSize = false,
@@ -290,7 +297,7 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
 
 
     /** 提供原生分区内容的来源，仅这些值在分区来源设置中有意义。 */
-    val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO, GOOGLE, GITHUB)
+    val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO, GOOGLE, GITHUB, TENCENT, MEIZU, WANDOUJIA, APPCHINA)
     /** 统一按更新来源默认顺序排列；更新来源中没有的条目保持原有相对顺序并排在后面。 */
     fun orderLikeUpdateSources(sources: List<AppSource>): List<AppSource> =
         sources.sortedBy { source -> UpdateSourceOptions.indexOf(source).let { if (it < 0) Int.MAX_VALUE else it } }

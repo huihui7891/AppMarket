@@ -1,6 +1,7 @@
 package com.app.market.ui.screen
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import kotlin.math.abs
 import androidx.compose.runtime.mutableStateOf
@@ -36,10 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -71,7 +71,9 @@ import com.app.market.domain.model.theme.ThemeColorSpec
 import com.app.market.domain.model.theme.ThemePaletteStyle
 import com.app.market.platform.isBlurSettingSupported
 import com.app.market.platform.isPredictiveBackSupported
+import com.app.market.platform.supportsAboutIconCustomization
 import com.app.market.resources.Res
+import com.app.market.resources.about_icon_settings
 import com.app.market.resources.theme_download_source_badge
 import com.app.market.resources.theme_download_source_badge_brand
 import com.app.market.resources.theme_download_source_badge_off
@@ -123,6 +125,7 @@ import com.app.market.resources.theme_section_appearance
 import com.app.market.resources.theme_section_interaction
 import com.app.market.resources.theme_use_monet
 import com.app.market.ui.component.CardSegmentContainer
+import com.app.market.ui.component.DragGlassBlock
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.component.ColorPickerDialog
 import com.app.market.ui.component.MarketScaffold
@@ -148,7 +151,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ColorFilter
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import com.app.market.resources.liquid_style_classic
 import com.app.market.resources.liquid_style_os4
 import com.app.market.ui.component.AppIcons
@@ -159,6 +161,7 @@ private const val DEFAULT_SEED_COLOR = 0xFF4285F4L
 fun ThemeSettingsScreen(
     viewModel: ThemeSettingsViewModel,
     onBack: () -> Unit,
+    onCustomizeIcon: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -178,6 +181,7 @@ fun ThemeSettingsScreen(
     ThemeSettingsContent(
         state = state,
         onBack = onBack,
+        onCustomizeIcon = onCustomizeIcon,
         hiddenTabs = hiddenTabs,
         homePage = homePage,
         onHomePageChange = viewModel::setHomePage,
@@ -232,98 +236,102 @@ private fun ReorderableBottomBarTabs(
                 },
         )
     }
-    // 下载项没有右上角功能行，按实际标题中心判断落点。
-    val centers = remember(tabs) { FloatArray(tabs.size) }
-    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    // 下载只有一行，换位时按每个完整区块的实测高度计算可移动距离。
+    val heights = remember { FloatArray(BottomBarTab.entries.size) }
+    val offsets = remember(tabs) { FloatArray(tabs.size) }
+    var draggingIndex by remember(tabs) { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    fun targetIndex(start: Int): Int {
-        val y = centers[start] + dragOffsetY
-        return centers.indices.minBy { abs(centers[it] - y) }
-    }
+    fun targetIndex() = offsets.indices.minBy { abs(offsets[it] - dragOffsetY) }
 
     CardSegmentContainer(isFirst = true, isLast = false, horizontalPadding = 0.dp) {
         val from = draggingIndex
-        val to = from?.let { targetIndex(it) }
+        val to = if (from == null) null else targetIndex()
         tabs.forEachIndexed { index, tab ->
-            val dragging = index == from
-            val labelIndex = when {
-                from == null || to == null -> index
-                index == to -> from
-                index >= from && index < to -> index + 1
-                index <= from && index > to -> index - 1
-                else -> index
-            }
-            Box(
-                Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .onPlaced { centers[index] = it.positionInParent().y + it.size.height / 2f }
-                    .pointerInput(tabs) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                onDragStart()
-                                draggingIndex = index
-                                dragOffsetY = 0f
+            key(tab) {
+                val dragging = index == from
+                val shift = when {
+                    from == null || to == null -> 0f
+                    index > from && index <= to -> -heights[tabs[from].ordinal]
+                    index < from && index >= to -> heights[tabs[from].ordinal]
+                    else -> 0f
+                }
+                var dropOffset by remember { mutableFloatStateOf(0f) }
+                if (!dragging && dropOffset != 0f) {
+                    LaunchedEffect(Unit) {
+                        animate(dropOffset, 0f, animationSpec = tween(200)) { value, _ -> dropOffset = value }
+                    }
+                }
+                DragGlassBlock(
+                    dragging = dragging,
+                    modifier = Modifier
+                        .onSizeChanged { heights[tab.ordinal] = it.height.toFloat() }
+                        .pointerInput(tabs) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    onDragStart()
+                                    offsets[index] = 0f
+                                    for (i in index - 1 downTo 0) {
+                                        offsets[i] = offsets[i + 1] - heights[tabs[i].ordinal]
+                                    }
+                                    for (i in index + 1..tabs.lastIndex) {
+                                        offsets[i] = offsets[i - 1] + heights[tabs[i].ordinal]
+                                    }
+                                    draggingIndex = index
+                                    dragOffsetY = dropOffset
+                                    dropOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffsetY = (dragOffsetY + amount.y).coerceIn(offsets.first(), offsets.last())
+                                },
+                                onDragEnd = {
+                                    val target = targetIndex()
+                                    // 提交后布局已在新位置，仅需从手指松开处补齐剩余位移。
+                                    dropOffset = dragOffsetY - offsets[target]
+                                    draggingIndex = null
+                                    if (target != index) {
+                                        tabs = tabs.toMutableList().apply { add(target, removeAt(index)) }
+                                        onOrderChange(tabs.map { it.key })
+                                    }
+                                },
+                                onDragCancel = {
+                                    dropOffset = dragOffsetY
+                                    draggingIndex = null
+                                },
+                            )
+                        }
+                        .graphicsLayer { translationY = if (dragging) dragOffsetY else shift + dropOffset },
+                ) {
+                    SwitchPreference(
+                        title = bottomBarTabTitle(tab),
+                        checked = tab.key !in hiddenTabs,
+                        onCheckedChange = { onTabHidden(tab.key, !it) },
+                    )
+                    val pageKey = topRightPageKey(tab)
+                    if (pageKey != null) {
+                        val values = listOf("off", "search", "download")
+                            .filterNot { it == "search" && pageKey == "search" }
+                        val labels = values.map { value ->
+                            stringResource(
+                                when (value) {
+                                    "search" -> Res.string.top_right_action_search
+                                    "download" -> Res.string.top_right_action_download
+                                    else -> Res.string.top_right_action_off
+                                },
+                            )
+                        }
+                        AppSpinnerPreference(
+                            items = labels,
+                            selectedIndex = values
+                                .indexOf(topRightFunctions[pageKey] ?: "off")
+                                .coerceAtLeast(0),
+                            title = stringResource(Res.string.theme_top_right_action),
+                            onSelectedIndexChange = { i ->
+                                onTopRightFunctionChange(pageKey, values[i])
                             },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragOffsetY = (dragOffsetY + amount.y).coerceIn(
-                                    centers.first() - centers[index], centers.last() - centers[index],
-                                )
-                            },
-                            onDragEnd = {
-                                val target = targetIndex(index)
-                                draggingIndex = null
-                                if (target != index) {
-                                    tabs = tabs.toMutableList().apply { add(target, removeAt(index)) }
-                                    onOrderChange(tabs.map { it.key })
-                                }
-                            },
-                            onDragCancel = { draggingIndex = null },
                         )
-                    },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                SwitchPreference(
-                    title = bottomBarTabTitle(tabs[labelIndex]),
-                    titleColor = BasicComponentDefaults.titleColor(
-                        if (index == to) Color.Transparent else MiuixTheme.colorScheme.onBackground,
-                    ),
-                    checked = tab.key !in hiddenTabs,
-                    onCheckedChange = { onTabHidden(tab.key, !it) },
-                )
-                if (dragging) {
-                    Text(
-                        text = bottomBarTabTitle(tab),
-                        modifier = Modifier.padding(start = 16.dp).graphicsLayer { translationY = dragOffsetY },
-                        fontSize = MiuixTheme.textStyles.headline1.fontSize,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
+                    }
                 }
-            }
-            val pageKey = topRightPageKey(tab)
-            if (pageKey != null) {
-                val values = listOf("off", "search", "download")
-                    .filterNot { it == "search" && pageKey == "search" }
-                val labels = values.map { value ->
-                    stringResource(
-                        when (value) {
-                            "search" -> Res.string.top_right_action_search
-                            "download" -> Res.string.top_right_action_download
-                            else -> Res.string.top_right_action_off
-                        },
-                    )
-                }
-                AppSpinnerPreference(
-                    items = labels,
-                    selectedIndex = values
-                        .indexOf(topRightFunctions[pageKey] ?: "off")
-                        .coerceAtLeast(0),
-                    title = stringResource(Res.string.theme_top_right_action),
-                    onSelectedIndexChange = { i ->
-                        onTopRightFunctionChange(pageKey, values[i])
-                    },
-                )
             }
         }
     }
@@ -350,6 +358,7 @@ private fun bottomBarTabTitle(tab: BottomBarTab): String = when (tab) {
 private fun ThemeSettingsContent(
     state: ThemeSettingsUiState,
     onBack: () -> Unit,
+    onCustomizeIcon: () -> Unit,
     hiddenTabs: Set<String>,
     homePage: HomePage,
     onHomePageChange: (HomePage) -> Unit,
@@ -424,8 +433,18 @@ private fun ThemeSettingsContent(
                 )
             }
             val monetEnabled = state.colorSource != ThemeColorSource.DEFAULT
+            if (supportsAboutIconCustomization) {
+                item(key = "launcher-icon") {
+                    CardSegmentContainer(isFirst = true, isLast = false, horizontalPadding = 0.dp) {
+                        ArrowPreference(
+                            title = stringResource(Res.string.about_icon_settings),
+                            onClick = onCustomizeIcon,
+                        )
+                    }
+                }
+            }
             item(key = "dark-mode") {
-                CardSegmentContainer(isFirst = true, isLast = false, horizontalPadding = 0.dp) {
+                CardSegmentContainer(isFirst = !supportsAboutIconCustomization, isLast = false, horizontalPadding = 0.dp) {
                     ColorModePreference(state.colorMode, onColorMode)
                 }
             }

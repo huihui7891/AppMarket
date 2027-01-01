@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.io.readString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -45,6 +46,7 @@ internal data class RepositoryRelease(
     val ref: ReleaseRepositoryRef, val description: String, val notes: String,
     val icon: String, val assets: List<ReleaseAsset>,
     val stars: Long = 0L, val updatedAt: String = "",
+    val publishedAt: String = "",
     /** release 的 tag 名（版本号文本）。 */
     val tagName: String = "",
 )
@@ -203,7 +205,7 @@ internal class ReleaseApi(
     suspend fun gitlabExists(ref: ReleaseRepositoryRef): Boolean =
         get("https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}") != null
 
-    /** GitHub 只取最新正式版，允许预览版时取发布列表首条。历史分页由 releases 单独处理。 */
+    /** GitHub 优先取最新发布，缺少 APK 时按发布顺序查找可用版本。 */
     suspend fun latest(
         ref: ReleaseRepositoryRef,
         includePrereleases: Boolean = false,
@@ -212,7 +214,13 @@ internal class ReleaseApi(
     ): RepositoryRelease? {
         val project = if (ref.source == AppSource.GITHUB) "$GITHUB_API/repos/${ref.path}"
             else "https://gitlab.com/api/v4/projects/${ref.path.encodeURLParameter()}"
-        val summary = hit ?: get(project)?.let { projectHit(ref, it) } ?: return null
+        val summary = hit ?: try {
+            get(project)?.let { projectHit(ref, it) } ?: return null
+        } catch (error: IOException) {
+            if (ref.source != AppSource.GITHUB) throw error
+            // 仓库摘要仅用于图标和简介，连接中断不应阻止读取原站发布。
+            ReleaseSearchHit(ref)
+        }
         fun githubRelease(entry: JsonElement) = entry.fdjString("draft") != "true" &&
             (includePrereleases || entry.fdjString("prerelease") != "true") && githubAssets(entry).isNotEmpty()
 
@@ -231,8 +239,17 @@ internal class ReleaseApi(
                     }
                 }
             } else null
-            cachedRelease ?: (if (includePrereleases) firstRelease("$project/releases")
-                else get("$project/releases/latest"))?.takeIf(::githubRelease)
+            cachedRelease ?: run {
+                val latest = try {
+                    if (includePrereleases) firstRelease("$project/releases") else get("$project/releases/latest")
+                } catch (_: IOException) {
+                    // /latest 的连接或响应流中断时，改用同一仓库的发布列表。
+                    null
+                }
+                // 多平台仓库可能先发布桌面版。仅补查最近一页，避免在搜索和榜单预览时遍历历史。
+                latest?.takeIf(::githubRelease) ?: releaseEntries("$project/releases")
+                    .take(RELEASE_PAGE_SIZE).firstOrNull { githubRelease(it) }
+            }
         } else {
             releaseEntries("$project/releases").firstOrNull {
                 it.fdjString("upcoming_release") != "true" && gitlabAssets(it).isNotEmpty() &&
@@ -247,6 +264,7 @@ internal class ReleaseApi(
             icon = summary.icon,
             stars = summary.stars,
             updatedAt = summary.updatedAt,
+            publishedAt = release.fdjString(if (ref.source == AppSource.GITHUB) "published_at" else "released_at"),
             tagName = release.fdjString("tag_name"),
             assets = if (ref.source == AppSource.GITHUB) githubAssets(release) else gitlabAssets(release),
         )
@@ -331,7 +349,7 @@ internal class ReleaseApi(
                 notes = entry.fdjString(if (ref.source == AppSource.GITHUB) "body" else "description"),
                 icon = "",
                 assets = assets,
-                updatedAt = entry.fdjString("published_at"),
+                publishedAt = entry.fdjString(if (ref.source == AppSource.GITHUB) "published_at" else "released_at"),
                 tagName = entry.fdjString("tag_name"),
             )
         }

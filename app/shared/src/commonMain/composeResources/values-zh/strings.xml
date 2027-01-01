@@ -2,8 +2,11 @@
 <resources>
     <string name="app_name">应用商店</string>
     <string name="about_icon_settings">图标切换</string>
-    <string name="about_icon_new">新版图标</string>
-    <string name="about_icon_classic">旧版图标</string>
+    <string name="about_icon_new">预设1</string>
+    <string name="about_icon_classic">默认图标</string>
+    <string name="about_icon_coolmarket">预设2</string>
+    <string name="about_icon_bag_mint">预设3</string>
+    <string name="about_icon_bag_red">预设4</string>
     <string name="about_icon_launcher_error">无法切换桌面图标</string>
     <string name="nav_updates">更新</string>
     <string name="nav_search">搜索</string>
@@ -47,6 +50,8 @@
     <string name="open_failed">无法打开应用</string>
     <string name="download_failed">下载失败</string>
     <string name="reserve">预约</string>
+    <string name="reservation_count">预约人数</string>
+    <string name="reservation_only">仅预约</string>
     <string name="updates_title">应用更新</string>
     <string name="check_updates">检查更新</string>
     <string name="available_updates">可更新应用</string>
@@ -219,7 +224,7 @@
     <string name="historical_versions">历史版本</string>
     <string name="historical_versions_summary">查看全部版本</string>
     <string name="historical_versions_title">%1$s的历史版本</string>
-    <string name="no_historical_versions">暂无历史版本</string>
+    <string name="no_historical_versions">该应用未收录历史版本</string>
     <string name="retry">重试</string>
     <string name="manual_update">手动检查更新</string>
     <string name="manual_update_summary">按包名与版本号查询单个应用的更新</string>
@@ -717,6 +722,11 @@
     <string name="source_kuaibao">好游快爆</string>
     <string name="source_appchina">应用汇</string>
     <string name="source_tencent">应用宝</string>
+    <string name="download_unavailable">暂无下载</string>
+    <string name="history_sources">切换历史版本来源</string>
+    <string name="source_lenovo">联想应用商店</string>
+    <string name="source_meizu">魅族应用商店</string>
+    <string name="source_box4399">4399游戏盒</string>
     <string name="source_box7723">7723游戏盒</string>
     <string name="github_chart_trending">热门</string>
     <string name="github_chart_releases">新发布</string>

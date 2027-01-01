@@ -11,7 +11,7 @@ import com.app.market.domain.model.market.SearchPage
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.app.market.domain.model.market.isDownloadBlocked
-import com.app.market.domain.model.market.isReservation
+import com.app.market.domain.model.market.isHiddenFromSearch
 import com.app.market.domain.repository.DownloadRepository
 import com.app.market.domain.repository.MarketSourceRepository
 import com.app.market.domain.repository.PackageRepository
@@ -21,12 +21,14 @@ import com.app.market.platform.UiPlatform
 import com.app.market.i18n.appStringOrNull
 import com.app.market.ui.model.AppActionKind
 import com.app.market.ui.model.SearchResultItem
-import com.app.market.ui.model.resolveActionKind
+import com.app.market.ui.model.actionKind
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
@@ -136,14 +138,17 @@ class SearchViewModel(
             }
         }
         viewModelScope.launch {
-            var previous = updatePrefs.searchPreferHigherVersion.value to updatePrefs.searchShowMultipleSources.value
-            kotlinx.coroutines.flow.combine(updatePrefs.searchPreferHigherVersion, updatePrefs.searchShowMultipleSources) { version, multiple -> version to multiple }
-                .collect { current ->
-                    if (current != previous) {
-                        previous = current
-                        rerunActiveSearch()
-                    }
+            val options = listOf(
+                updatePrefs.searchPreferHigherVersion, updatePrefs.searchShowMultipleSources,
+                updatePrefs.filterQuickGames, updatePrefs.filterReservationApps,
+            )
+            var previous = options.map { it.value }
+            combine(options) { it.toList() }.collect { current ->
+                if (current != previous) {
+                    previous = current
+                    rerunActiveSearch()
                 }
+            }
         }
         viewModelScope.launch {
             var activePriority = updatePrefs.searchSourcePriority.value
@@ -275,10 +280,18 @@ class SearchViewModel(
             }
         }
         searchJob = viewModelScope.launch {
+            updatePrefs.initialized.first { it }
             val targetSources = sourceOverride ?: _uiState.value.sources
-            fun cacheKey(src: AppSource) = if (src == AppSource.GITHUB) {
-                "search_komi_v1:${updatePrefs.exactSearch.value}:$keyword"
-            } else "search_v1:${src.token}:${updatePrefs.exactSearch.value}:${updatePrefs.googlePlayEngine.value}:$keyword"
+            fun cacheKey(src: AppSource): String {
+                val exact = updatePrefs.exactSearch.value
+                if (src == AppSource.GITHUB) return "search_komi_v1:$exact:$keyword"
+                val version = when (src) {
+                    AppSource.KUAIBAO, AppSource.BOX7723, AppSource.SAMSUNG, AppSource.GOOGLE, AppSource.XIAOMI -> 3
+                    AppSource.TENCENT, AppSource.APKPURE, AppSource.APTOIDE -> 2
+                    else -> 1
+                }
+                return "search_v$version:${src.token}:$exact:${updatePrefs.googlePlayEngine.value}:$keyword"
+            }
             val fetched = LinkedHashMap<AppSource, Result<SearchPage>>()
             targetSources.forEach { src ->
                 val cached = runCatchingCancellable { updatePrefs.readPageCache(cacheKey(src)) }.getOrNull()
@@ -287,7 +300,10 @@ class SearchViewModel(
             }
             if (fetched.isNotEmpty()) {
                 val restored = toItems(mergeApps(emptyList(), orderedApps(fetched, keyword)), emptyList())
-                _uiState.update { it.copy(loading = false, results = withLatestInstalled(restored), activeKeyword = keyword, paging = pagingOf(fetched, targetSources.associateWith { 0 })) }
+                if (restored.isNotEmpty()) _uiState.update {
+                    it.copy(loading = false, results = withLatestInstalled(restored), activeKeyword = keyword,
+                        paging = pagingOf(fetched, targetSources.associateWith { 0 }))
+                }
             }
             // 各来源独立刷新；失败时保留该来源的旧数据。
             val gate = Mutex()
@@ -416,11 +432,14 @@ class SearchViewModel(
         if (snapshot.loading || snapshot.loadingMore || !snapshot.hasMore || snapshot.activeKeyword.isBlank()) return
         val baseKeyword = snapshot.activeKeyword
         val baseEpoch = snapshot.searchEpoch
+        val baseSearch = searchJob
         _uiState.update { it.copy(loadingMore = true) }
         viewModelScope.launch {
-            fun superseded() = _uiState.value.let { it.activeKeyword != baseKeyword || it.searchEpoch != baseEpoch }
+            fun superseded(state: SearchUiState = _uiState.value) =
+                searchJob !== baseSearch || state.activeKeyword != baseKeyword || state.searchEpoch != baseEpoch
             var paging = snapshot.paging
             var addedCount = 0
+            var filteredPage = false
             var failed = false
             var attempts = 0
             val loadDeadline = System.currentTimeMillis() + FillBudgetMs
@@ -438,24 +457,27 @@ class SearchViewModel(
                 // 失败的源保留原页码，下次触发重试
                 paging = paging + pagingOf(fetched, nextPages)
                 val incoming = orderedApps(fetched, baseKeyword)
+                if (incoming.isEmpty() && fetched.values.any { it.getOrNull()?.items?.isNotEmpty() == true }) {
+                    filteredPage = true
+                }
                 // Dedup + commit under the staleness guard: a superseded search flips it, so its page is dropped.
                 val before = _uiState.value
-                if (before.activeKeyword != baseKeyword || before.searchEpoch != baseEpoch) break
+                if (superseded(before)) break
                 val mergedApps = mergeApps(before.results.map { it.app }, incoming)
                 addedCount += (mergedApps.size - before.results.size).coerceAtLeast(0)
                 val resolved = toItems(mergedApps, before.results)
                 val committedPaging = paging
                 _uiState.update { state ->
-                    if (state.activeKeyword != baseKeyword || state.searchEpoch != baseEpoch) state
+                    if (superseded(state)) state
                     else state.copy(results = withLatestInstalled(resolved), paging = committedPaging)
                 }
             }
             val addedAny = addedCount > 0
-            // Stop the spinner; keep hasMore on a transient failure (retry), else end pagination when no new items.
+            // 整页被过滤不代表来源已结束，下一次触底仍可从新页码继续。
             _uiState.update { state ->
                 when {
-                    state.activeKeyword != baseKeyword || state.searchEpoch != baseEpoch -> state
-                    addedAny || failed -> state.copy(loadingMore = false)
+                    superseded(state) -> state
+                    addedAny || failed || filteredPage -> state.copy(loadingMore = false)
                     else -> state.copy(
                         loadingMore = false,
                         paging = state.paging.mapValues { (_, value) -> value.copy(hasMore = false) },
@@ -491,17 +513,18 @@ class SearchViewModel(
     private suspend fun searchSource(source: AppSource, keyword: String, page: Int): SearchPage =
         sources.search(source, keyword, page)
 
-    /** 小米在前，再按关键词相关性排序 —— 相关的排前面，明显不相关的直接丢掉。 */
+    /** 缓存、流式首屏和翻页共用；先过滤再去重，避免不可下载的高优先级来源挡住可用包。 */
     private fun orderedApps(
         fetched: Map<AppSource, Result<SearchPage>>,
         keyword: String,
-    ): List<MarketAppInfo> =
-        // 按搜索来源优先级展平：高优先级来源的条目在前面（去重时同包名也由 mergeApps 取高优先级来源）
-        rankByKeyword(
-            fetched.keys.sortedBy(::searchSourceRank).flatMap { fetched[it]?.getOrNull()?.items.orEmpty() },
-            keyword,
-            exact = updatePrefs.exactSearch.value,
-        )
+    ): List<MarketAppInfo> {
+        val quickGames = updatePrefs.filterQuickGames.value
+        val reservations = updatePrefs.filterReservationApps.value
+        val apps = fetched.keys.sortedBy(::searchSourceRank).flatMap { source ->
+            fetched[source]?.getOrNull()?.items.orEmpty().filterNot { it.isHiddenFromSearch(quickGames, reservations) }
+        }
+        return rankByKeyword(apps, keyword, exact = updatePrefs.exactSearch.value)
+    }
 
     /** 精确搜索豁免的严格检索源：Google Play/LSPosed/GitLab/GitHub 返回的本就按关键词命中，别名/翻译不误杀。 */
     private val ExactSearchExemptSources = setOf(AppSource.GOOGLE, AppSource.LSPOSED, AppSource.GITLAB, AppSource.GITHUB)
@@ -571,7 +594,7 @@ class SearchViewModel(
             val change = changes[item.app.packageName] ?: return@map item
             val code = change.installedVersionCode ?: 0L
             val app = item.app.copy(installedVersionCode = code, installedVersionName = change.installedVersionName)
-            item.copy(app = app, actionKind = searchActionKind(app, code))
+            item.copy(app = app, actionKind = app.actionKind())
         }
     }
 
@@ -593,7 +616,7 @@ class SearchViewModel(
                         )
                         item.copy(
                             app = app,
-                            actionKind = searchActionKind(app, installedVersionCode),
+                            actionKind = app.actionKind(),
                         )
                     }
                 },
@@ -612,10 +635,7 @@ class SearchViewModel(
     private fun firstError(fetched: Map<AppSource, Result<SearchPage>>): Throwable? =
         fetched.values.firstNotNullOfOrNull { it.exceptionOrNull() }
 
-    /**
-     * With multi-source display disabled, collapse same-package results and cross-source aliases
-     * with the same normalized title; when both publishers are known, a longer corporate-name form is tolerated.
-     */
+    /** 同名渠道服可能是不同安装包；仅按包名去重，开启多来源时再区分来源。 */
     private fun mergeApps(existing: List<MarketAppInfo>, incoming: List<MarketAppInfo>): List<MarketAppInfo> {
         val showMultipleSources = updatePrefs.searchShowMultipleSources.value
         val preferHigherVersion = updatePrefs.searchPreferHigherVersion.value
@@ -630,18 +650,6 @@ class SearchViewModel(
         }
         fun key(app: MarketAppInfo): Pair<String, AppSource?> =
             app.packageName to if (showMultipleSources) app.source else null
-        fun identityText(value: String): String = value.trim().lowercase().filter { it.isLetterOrDigit() }
-        fun sameCrossSourceApp(left: MarketAppInfo, right: MarketAppInfo): Boolean {
-            if (left.source == right.source) return false
-            val leftName = identityText(left.displayName)
-            if (leftName.isEmpty() || leftName != identityText(right.displayName)) return false
-            val leftPublisher = identityText(left.publisherName)
-            val rightPublisher = identityText(right.publisherName)
-            return leftPublisher.isEmpty() || rightPublisher.isEmpty() ||
-                leftPublisher == rightPublisher ||
-                (minOf(leftPublisher.length, rightPublisher.length) >= 4 &&
-                    (leftPublisher.contains(rightPublisher) || rightPublisher.contains(leftPublisher)))
-        }
 
         val byPackage = LinkedHashMap<Pair<String, AppSource?>, MarketAppInfo>(existing.size + incoming.size)
         existing.forEach { byPackage[key(it)] = it }
@@ -651,25 +659,12 @@ class SearchViewModel(
             if (current == null || better(app, current)) byPackage[appKey] = app
         }
         val merged = byPackage.values.toList()
-        if (showMultipleSources) {
-            if (!preferHigherVersion) return merged
-            val orderedByPackage = merged.groupBy { it.packageName }.mapValues { (_, apps) ->
-                apps.sortedWith(compareByDescending<MarketAppInfo> { it.versionCode.coerceAtLeast(0L) }
-                    .thenBy { searchSourceRank(it.source) }).iterator()
-            }
-            return merged.map { orderedByPackage.getValue(it.packageName).next() }
+        if (!showMultipleSources || !preferHigherVersion) return merged
+        val orderedByPackage = merged.groupBy { it.packageName }.mapValues { (_, apps) ->
+            apps.sortedWith(compareByDescending<MarketAppInfo> { it.versionCode.coerceAtLeast(0L) }
+                .thenBy { searchSourceRank(it.source) }).iterator()
         }
-
-        val collapsed = ArrayList<MarketAppInfo>(merged.size)
-        merged.forEach { candidate ->
-            val duplicateIndex = collapsed.indexOfFirst { current -> sameCrossSourceApp(current, candidate) }
-            if (duplicateIndex < 0) {
-                collapsed += candidate
-            } else if (better(candidate, collapsed[duplicateIndex])) {
-                collapsed[duplicateIndex] = candidate
-            }
-        }
-        return collapsed
+        return merged.map { orderedByPackage.getValue(it.packageName).next() }
     }
 
     /** 来源在「搜索来源优先级」里的名次：越小越靠前；不在自定义优先级里的排在后面。 */
@@ -700,16 +695,11 @@ class SearchViewModel(
             val resolvedApp = app.copy(installedVersionCode = installedVersionCode)
             (app.packageName to app.source) to SearchResultItem(
                 resolvedApp,
-                searchActionKind(resolvedApp, installedVersionCode),
+                resolvedApp.actionKind(),
             )
         }
         return apps.mapNotNull { resolved[it.packageName to it.source] ?: known[it.packageName to it.source] }
     }
-
-    private fun searchActionKind(app: MarketAppInfo, installedVersionCode: Long): AppActionKind =
-        if (app.isReservation()) AppActionKind.RESERVE
-        else if (installedVersionCode > 0L && app.isDownloadBlocked()) AppActionKind.OPEN
-        else resolveActionKind(installedVersionCode, app.versionCode)
 
     fun removeHistory(keyword: String) {
         _uiState.update { it.copy(selectedHistory = null) }
@@ -749,8 +739,8 @@ class SearchViewModel(
 
     private fun startDownload(app: MarketAppInfo, update: Boolean) {
         if (app.isDownloadBlocked()) return
-        downloads.prepareDownload(app)
         if (app.packageName in pendingDownloads) return
+        if (!app.needsPackageLookup) downloads.prepareDownload(app)
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 runCatchingCancellable {
@@ -761,7 +751,19 @@ class SearchViewModel(
                     }
                 }
                     // 下载完成即自动安装
-                    .onSuccess { downloads.start(it) }
+                    .onSuccess { meta ->
+                        if (app.needsPackageLookup) {
+                            _uiState.update { state ->
+                                val results = state.results.map { item ->
+                                    if (item.app != app) item else item.copy(app = app.copy(
+                                        packageName = meta.packageName, versionName = meta.versionName, apkSize = meta.size,
+                                    ))
+                                }.distinctBy { it.app.source to it.app.packageName }
+                                state.copy(results = results)
+                            }
+                        }
+                        downloads.start(meta)
+                    }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
                 pendingDownloads.remove(app.packageName)

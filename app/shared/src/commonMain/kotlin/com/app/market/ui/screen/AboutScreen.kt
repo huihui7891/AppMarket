@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -55,14 +54,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.market.platform.AppLauncherIcon
-import com.app.market.platform.supportsAboutIconCustomization
 import com.app.market.resources.Res
 import com.app.market.resources.about_appharbor
 import com.app.market.resources.about_license_intro_dhizuku
@@ -90,7 +87,6 @@ import com.app.market.resources.about_license_intro_installerx
 import com.app.market.resources.about_license_intro_appharbor
 import com.app.market.resources.about_license_intro_mihomo
 import com.app.market.resources.about_title
-import com.app.market.resources.about_icon_settings
 import com.app.market.resources.app_name
 import com.app.market.resources.back
 import com.app.market.ui.component.SectionTitle
@@ -128,7 +124,6 @@ import com.app.market.ui.theme.LocalAppDarkTheme
 fun AboutScreen(
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
-    onCustomizeIcon: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
@@ -204,7 +199,6 @@ fun AboutScreen(
                 lazyListState = lazyListState,
                 scrollProgress = scrollProgress,
                 onOpenUrl = onOpenUrl,
-                onCustomizeIcon = onCustomizeIcon,
             )
         }
     }
@@ -217,7 +211,6 @@ private fun AboutContent(
     lazyListState: LazyListState,
     scrollProgress: State<Float>,
     onOpenUrl: (String) -> Unit,
-    onCustomizeIcon: () -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -352,30 +345,10 @@ private fun AboutContent(
             ),
         ) {
             item(key = "logoSpacer") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
+                Spacer(
+                    Modifier.fillMaxWidth()
                         .height(logoHeightDp + 52.dp + logoPadding.calculateTopPadding() - scrollPadding.calculateTopPadding() + 126.dp),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    // The list owns touch input above the parallax logo.
-                    if (supportsAboutIconCustomization) {
-                        val canCustomize by remember { derivedStateOf { scrollProgress.value < 0.5f } }
-                        Box(
-                            Modifier
-                                .offset(y = 92.dp)
-                                .size(88.dp)
-                                .clickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    enabled = canCustomize,
-                                    onClickLabel = stringResource(Res.string.about_icon_settings),
-                                    role = Role.Button,
-                                    onClick = onCustomizeIcon,
-                                ),
-                        )
-                    }
-                }
+                )
             }
 
             item(key = "about") {

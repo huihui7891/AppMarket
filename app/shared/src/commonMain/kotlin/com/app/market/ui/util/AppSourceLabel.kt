@@ -15,6 +15,9 @@ import com.app.market.resources.source_coolapk
 import com.app.market.resources.source_kuaibao
 import com.app.market.resources.source_appchina
 import com.app.market.resources.source_tencent
+import com.app.market.resources.source_lenovo
+import com.app.market.resources.source_meizu
+import com.app.market.resources.source_box4399
 import com.app.market.resources.source_box7723
 import com.app.market.i18n.appStringResource as stringResource
 
@@ -34,7 +37,11 @@ fun appSourceLabel(source: AppSource): String = when (source) {
     AppSource.APPCHINA -> stringResource(Res.string.source_appchina)
     AppSource.TENCENT -> stringResource(Res.string.source_tencent)
     AppSource.BOX7723 -> stringResource(Res.string.source_box7723)
+    AppSource.IZZYONDROID -> "IzzyOnDroid"
     AppSource.FDROID -> "F-Droid"
+    AppSource.LENOVO -> stringResource(Res.string.source_lenovo)
+    AppSource.MEIZU -> stringResource(Res.string.source_meizu)
+    AppSource.BOX4399 -> stringResource(Res.string.source_box4399)
     AppSource.APKPURE -> "APKPure"
     AppSource.APTOIDE -> "Aptoide"
     AppSource.GITHUB -> "GitHub"

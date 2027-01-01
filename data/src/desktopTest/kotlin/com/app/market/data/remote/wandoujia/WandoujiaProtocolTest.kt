@@ -13,6 +13,25 @@ import kotlin.test.assertTrue
 
 class WandoujiaProtocolTest {
     @Test
+    fun catalogSeparatesHomeAndRanksAndSkipsInvalidEntries() {
+        val home = """<li><a data-app-id="4" data-app-pname="org.home" data-app-name="Home"></a></li>"""
+        val html = """
+            <div param-f="home_essential"><ol>$home$home</ol></div>
+            <ul id="j-top-list">
+                <li><a data-app-id="0" data-app-name="Invalid"></a></li>
+                <li><a data-app-name="A &amp; B" data-app-id="8" data-app-pname="org.rank" data-app-vcode="42"></a></li>
+            </ul>
+            <ul>$home</ul>
+        """.trimIndent()
+        assertEquals("org.home", parseWandoujiaCatalog(html, today = true).items.single().packageName)
+        val app = parseWandoujiaCatalog(html, today = false).items.single()
+        assertEquals(AppSource.WANDOUJIA, app.source)
+        assertEquals(8L, app.appId)
+        assertEquals("A & B", app.displayName)
+        assertEquals(42L, app.versionCode)
+    }
+
+    @Test
     fun historySignatureMatchesCapturedVector() {
         val data = buildJsonObject {
             put("offset", 0)

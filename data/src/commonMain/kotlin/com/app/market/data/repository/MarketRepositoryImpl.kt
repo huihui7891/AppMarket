@@ -9,7 +9,6 @@ import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
 import com.app.market.domain.model.market.hasInstalledSplits
-import com.app.market.domain.model.market.isReservation
 import com.app.market.domain.model.update.ManualUpdateRequest
 import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.repository.AccountRepository
@@ -50,14 +49,7 @@ internal class MarketRepositoryImpl(
     private val metadataSlots = Semaphore(MAX_CONCURRENT_METADATA_REQUESTS)
 
     override suspend fun search(keyword: String, page: Int): SearchPage = withContext(Dispatchers.Default) {
-        var result = api.search(keyword, page, profileStore.load(), cookies.cookie(), updatePrefs.currentRemoveSearchAds())
-        if (updatePrefs.currentFilterQuickGames()) {
-            result = result.copy(items = result.items.filterNot { it.type.equals("quickGame", ignoreCase = true) })
-        }
-        if (updatePrefs.currentFilterReservationApps()) {
-            result = result.copy(items = result.items.filterNot { it.isReservation() })
-        }
-        result
+        api.search(keyword, page, profileStore.load(), cookies.cookie(), updatePrefs.currentRemoveSearchAds())
     }
 
     override suspend fun categoryApps(categoryId: Int, page: Int): SearchPage = withContext(Dispatchers.Default) {

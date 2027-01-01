@@ -1,5 +1,12 @@
 package com.app.market.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -93,30 +100,36 @@ fun MiscSettingsScreen(
                         checked = logEnabled,
                         onCheckedChange = updatesViewModel::setLogEnabled,
                     )
-                    if (logEnabled) {
-                        val performanceStats by updatesViewModel.performanceStats.collectAsStateWithLifecycle()
-                        SwitchPreference(
-                            title = stringResource(Res.string.performance_stats),
-                            summary = stringResource(Res.string.performance_stats_summary),
-                            checked = performanceStats,
-                            onCheckedChange = updatesViewModel::setPerformanceStats,
-                        )
-                        val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
-                        // 日志限制档位：字节数 → 显示文案（0 = 不限制）
-                        val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
-                        val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", stringResource(Res.string.log_limit_unlimited))
-                        AppSpinnerPreference(
-                            items = logLimitLabels,
-                            selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
-                            title = stringResource(Res.string.log_limit),
-                            summary = stringResource(Res.string.log_limit_summary),
-                            onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
-                        )
-                        ArrowPreference(
-                            title = stringResource(Res.string.misc_share_log),
-                            summary = stringResource(Res.string.misc_share_log_summary),
-                            onClick = { updatesViewModel.shareLogFile() },
-                        )
+                    AnimatedVisibility(
+                        visible = logEnabled,
+                        enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(150)) + fadeOut(tween(150)),
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            val performanceStats by updatesViewModel.performanceStats.collectAsStateWithLifecycle()
+                            SwitchPreference(
+                                title = stringResource(Res.string.performance_stats),
+                                summary = stringResource(Res.string.performance_stats_summary),
+                                checked = performanceStats,
+                                onCheckedChange = updatesViewModel::setPerformanceStats,
+                            )
+                            val logMaxSize by updatesViewModel.logMaxSize.collectAsStateWithLifecycle()
+                            // 日志限制档位：字节数 → 显示文案（0 = 不限制）
+                            val logLimitValues = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024, 0)
+                            val logLimitLabels = listOf("256 KB", "1 MB", "4 MB", "16 MB", stringResource(Res.string.log_limit_unlimited))
+                            AppSpinnerPreference(
+                                items = logLimitLabels,
+                                selectedIndex = logLimitValues.indexOf(logMaxSize).let { if (it >= 0) it else 1 },
+                                title = stringResource(Res.string.log_limit),
+                                summary = stringResource(Res.string.log_limit_summary),
+                                onSelectedIndexChange = { updatesViewModel.setLogMaxSize(logLimitValues[it]) },
+                            )
+                            ArrowPreference(
+                                title = stringResource(Res.string.misc_share_log),
+                                summary = stringResource(Res.string.misc_share_log_summary),
+                                onClick = { updatesViewModel.shareLogFile() },
+                            )
+                        }
                     }
                     ArrowPreference(
                         title = stringResource(Res.string.oobe_reopen),

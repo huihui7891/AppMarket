@@ -1,19 +1,32 @@
 package com.app.market.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Dp
 import com.app.market.ui.theme.GlassTokens
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.LocalAppDarkTheme
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassStyles
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
@@ -141,4 +154,50 @@ internal fun imageBackgroundCapsuleVisuals(
         }
     }
     return visuals.copy(material = capsuleMaterial)
+}
+
+@Composable
+internal fun DragGlassBlock(
+    dragging: Boolean,
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val lift by animateFloatAsState(
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = tween(if (dragging) 180 else 240),
+        label = "dragGlassLift",
+    )
+    val raised = dragging || lift > 0f
+    Box(
+        modifier.zIndex(if (raised) 1f else 0f).graphicsLayer {
+            scaleX = 1f - 0.045f * lift
+            scaleY = scaleX
+        },
+    ) {
+        if (raised) {
+            // 只淡入淡出玻璃，不改变文字、开关和下拉项的透明度。
+            val panel = Modifier.matchParentSize().graphicsLayer { alpha = lift }
+            val radius = 22.dp
+            if (LocalAppBackgroundImage.current != null) {
+                Spacer(panel.backgroundCardMaterial(radius))
+            } else {
+                val colors = MiuixTheme.colorScheme
+                val surface = rememberLayerBackdrop(onDrawUnderlay = { drawRect(colors.surfaceContainer) })
+                Spacer(Modifier.matchParentSize().layerBackdrop(surface))
+                val shape = GlassShape(radius)
+                Spacer(
+                    panel.glassPanel(
+                        backdrop = surface,
+                        shape = shape,
+                        style = GlassStyles.BionicMediumRegular,
+                        material = GlassTabRowDefaults.material(),
+                        stroke = GlassTabRowDefaults.stroke(),
+                        shadow = GlassShadows.Regular,
+                        fallback = Modifier.clip(shape).background(colors.surfaceContainerHigh),
+                    ),
+                )
+            }
+        }
+        Column(content = content)
+    }
 }

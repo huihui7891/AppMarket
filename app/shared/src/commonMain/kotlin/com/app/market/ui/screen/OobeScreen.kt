@@ -2,7 +2,6 @@ package com.app.market.ui.screen
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -31,7 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -57,7 +55,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
@@ -104,9 +101,10 @@ import com.app.market.ui.component.rememberOobeShader
 import com.app.market.ui.theme.LocalAppBackgroundImage
 import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.viewmodel.InstallerSettingsViewModel
+import androidx.compose.ui.layout.layout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -128,38 +126,24 @@ private val OobeGlowBlue = Color(0xFF4D4AD7)
 
 private enum class OobePage { Welcome, Installer, Complete }
 
-internal const val OobeExpandMillis = 350
-// Use the same linear playhead for the button lift and the reveal, including on back.
-private const val ButtonPeak = 0.2f
-
-internal fun oobeRevealProgress(progress: Float): Float =
-    FastOutSlowInEasing.transform(((progress - ButtonPeak) / (1f - ButtonPeak)).coerceIn(0f, 1f))
-
-private fun Modifier.oobeButtonPop(progress: Float): Modifier = graphicsLayer {
-    val lift = (1f - abs(progress / ButtonPeak - 1f)).coerceIn(0f, 1f)
-    val pop = LinearOutSlowInEasing.transform(lift)
-    scaleX = 1f + 0.12f * pop
-    scaleY = scaleX
-    translationY = -6.dp.toPx() * pop
-}
-
 private val SlideTiming = Easing { t -> ((1.0 - cos(PI * t)) / 2.0).toFloat() }
 
-// HyperOS rounded-window spring: damping 0.95, response 0.39 s, zero initial velocity.
-private const val WelcomeMillis = 497
-private val welcomeDecay = 0.95 * 2 * PI / 0.39
-private val welcomeFrequency = 2 * PI / 0.39 * sqrt(1 - 0.95 * 0.95)
+// Rounded-window spring: damping 0.92, response 0.42 s, zero initial velocity.
+internal const val OobeExpandMillis = 497
+private val welcomeDecay = 0.92 * 2 * PI / 0.42
+private val welcomeFrequency = 2 * PI / 0.42 * sqrt(1 - 0.92 * 0.92)
 
 private fun welcomeSpring(elapsedMillis: Float): Float {
-    if (elapsedMillis >= WelcomeMillis) return 1f
     val t = elapsedMillis / 1000.0
     val phase = welcomeFrequency * t
     return (1 - exp(-welcomeDecay * t) * (cos(phase) + welcomeDecay / welcomeFrequency * sin(phase))).toFloat()
 }
 
-private class OobeTransition(fraction: Float, returning: Boolean) {
-    private val elapsed = (if (returning) 1f - fraction else fraction) * WelcomeMillis
-    private val motion = welcomeSpring(elapsed)
+private val springEnd = welcomeSpring(OobeExpandMillis.toFloat())
+
+internal class OobeTransition(fraction: Float, returning: Boolean = false) {
+    private val elapsed = (if (returning) 1f - fraction else fraction) * OobeExpandMillis
+    private val motion = welcomeSpring(elapsed) / springEnd
     private val first100ms = (elapsed / 100f).coerceAtMost(1f)
     val progress = if (returning) 1f - motion else motion
     val pageAlpha = if (returning) ((200f - elapsed) / 100f).coerceIn(0f, 1f) else first100ms
@@ -185,7 +169,7 @@ private fun Modifier.oobeExit(transition: OobeTransition): Modifier {
 }
 
 @Composable
-private fun Modifier.oobeReveal(
+internal fun Modifier.oobeReveal(
     button: GraphicsLayer,
     bounds: Rect,
     transition: OobeTransition,
@@ -201,8 +185,7 @@ private fun Modifier.oobeReveal(
         val cx = lerp(bounds.center.x, center.x, progress)
         val cy = lerp(bounds.center.y, center.y, progress)
         val width = lerp(bounds.width, size.width, progress)
-        val ratio = lerp(bounds.width / bounds.height, size.width / size.height, progress)
-        val height = width / ratio
+        val height = lerp(bounds.height, size.height, progress)
         val reveal = Rect(cx - width / 2f, cy - height / 2f, cx + width / 2f, cy + height / 2f)
         val radius = lerp(minOf(bounds.width, bounds.height) / 2f, screenRadius, progress)
         val window = Path().apply { addRoundRect(RoundRect(reveal, CornerRadius(radius, radius))) }
@@ -229,38 +212,9 @@ private fun Modifier.launchButton(layer: GraphicsLayer, visible: Boolean, return
     }
 }
 
-// Reveal the destination through a rounded window that grows from the launch button.
-internal fun Modifier.oobeExpandFrom(
-    origin: Rect,
-    progress: () -> Float,
-    opacity: () -> Float,
-): Modifier = graphicsLayer {
-    val p = progress().coerceIn(0f, 1f)
-    val radius = origin.height * 0.5f
-    shape = GenericShape { bounds, _ ->
-        val left = lerp(origin.left, 0f, p)
-        val top = lerp(origin.top, 0f, p)
-        val right = lerp(origin.right, bounds.width, p)
-        val bottom = lerp(origin.bottom, bounds.height, p)
-        addRoundRect(
-            RoundRect(
-                Rect(left, top, right, bottom),
-                CornerRadius(radius, radius),
-            ),
-        )
-    }
-    clip = p < 1f
-    scaleX = lerp(0.94f, 1f, p)
-    scaleY = scaleX
-    transformOrigin = TransformOrigin(
-        pivotFractionX = (origin.center.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-        pivotFractionY = (origin.center.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
-    )
-    alpha = opacity()
-}
-
 @Composable
-internal fun OobeScreen(enteringApp: Boolean, appEnterProgress: () -> Float, onComplete: (Rect) -> Unit) {
+internal fun OobeScreen(appTransition: OobeTransition?, startButton: GraphicsLayer, onComplete: (Rect) -> Unit) {
+    val enteringApp = appTransition != null
     val hasInstaller = koinInject<UiPlatform>().packageInstallationSupported
     val firstPage = if (hasInstaller) OobePage.Installer else OobePage.Complete
     var page by rememberSaveable { mutableStateOf(OobePage.Welcome) }
@@ -269,7 +223,7 @@ internal fun OobeScreen(enteringApp: Boolean, appEnterProgress: () -> Float, onC
     val position by transition.animateFloat(
         transitionSpec = {
             if (initialState == OobePage.Welcome || targetState == OobePage.Welcome) {
-                tween(WelcomeMillis, easing = LinearEasing)
+                tween(OobeExpandMillis, easing = LinearEasing)
             } else {
                 tween(350, easing = SlideTiming)
             }
@@ -291,6 +245,13 @@ internal fun OobeScreen(enteringApp: Boolean, appEnterProgress: () -> Float, onC
     var viewportOrigin by remember { mutableStateOf(Offset.Zero) }
     val welcomeScroll = rememberScrollState()
     val installerScroll = rememberLazyListState()
+
+    // 欢迎按钮入场前预先测量下一页，不放置隐藏内容，避免拦截触摸。
+    var prepared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(440)
+        prepared = true
+    }
 
     fun back() {
         if (enteringApp || transition.currentState != page) return
@@ -321,9 +282,14 @@ internal fun OobeScreen(enteringApp: Boolean, appEnterProgress: () -> Float, onC
                 )
             }
         }
-        if (page != OobePage.Welcome || transition.currentState != OobePage.Welcome) {
-            OobeBackground(Modifier.fillMaxSize().oobeReveal(buttonLayer, bounds, welcome), flow) {
-                if (hasInstaller && (page == OobePage.Installer || transition.currentState == OobePage.Installer)) {
+        val hidden = page == OobePage.Welcome && transition.currentState == OobePage.Welcome
+        if (prepared || !hidden) {
+            val destination = Modifier.fillMaxSize().layout { measurable, constraints ->
+                val child = measurable.measure(constraints)
+                layout(child.width, child.height) { if (!hidden) child.place(0, 0) }
+            }.oobeReveal(buttonLayer, bounds, welcome)
+            OobeBackground(if (appTransition == null) destination else destination.oobeExit(appTransition), flow) {
+                if (hasInstaller && (page != OobePage.Complete || transition.currentState != OobePage.Complete)) {
                     Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * slide }) {
                         OobeInstallerPage(
                             onBack = ::back,
@@ -333,13 +299,14 @@ internal fun OobeScreen(enteringApp: Boolean, appEnterProgress: () -> Float, onC
                         )
                     }
                 }
-                if (page == OobePage.Complete || transition.currentState == OobePage.Complete) {
+                if (!hasInstaller || page == OobePage.Complete || transition.currentState == OobePage.Complete) {
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         translationX = if (hasInstaller) size.width * (1f - slide) else 0f
                     }) {
                         OobeCompletePage(
                             enabled = ready && page == OobePage.Complete,
-                            buttonPop = if (enteringApp) appEnterProgress() else 0f,
+                            startButton = startButton,
+                            enteringApp = enteringApp,
                             onStart = { onComplete(it.translate(-viewportOrigin)) },
                         )
                         if (!enteringApp) OobeBack(::back)
@@ -437,7 +404,7 @@ private fun OobeInstallerPage(
 }
 
 @Composable
-private fun OobeCompletePage(enabled: Boolean, buttonPop: Float, onStart: (Rect) -> Unit) {
+private fun OobeCompletePage(enabled: Boolean, startButton: GraphicsLayer, enteringApp: Boolean, onStart: (Rect) -> Unit) {
     var buttonBounds by remember { mutableStateOf(Rect.Zero) }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp)) {
         Column(
@@ -461,7 +428,7 @@ private fun OobeCompletePage(enabled: Boolean, buttonPop: Float, onStart: (Rect)
             enabled = enabled && buttonBounds.width > 0f && buttonBounds.height > 0f,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp)
                 .onGloballyPositioned { buttonBounds = it.boundsInRoot() }
-                .oobeButtonPop(buttonPop),
+                .launchButton(startButton, visible = !enteringApp, returning = false),
             onClick = { onStart(buttonBounds) },
         )
     }

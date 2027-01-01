@@ -86,6 +86,7 @@ import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.resources.Res
+import com.app.market.resources.app_detail
 import com.app.market.resources.collapse_change_log
 import com.app.market.resources.expand_change_log
 import com.app.market.resources.ic_coolapk
@@ -98,6 +99,7 @@ import com.app.market.resources.search_ad_tag
 import com.app.market.resources.search_quickapp_tag
 import com.app.market.resources.update_required
 import com.app.market.ui.model.AppActionKind
+import com.app.market.ui.theme.LocalAppDarkTheme
 import com.app.market.ui.util.allowColorSampling
 import com.app.market.ui.util.appDisplayName
 import com.app.market.ui.util.appSourceLabel
@@ -213,15 +215,16 @@ fun AppIcon(
     /** 顶栏下载入口用：图标放在圆形进度环里，按正圆裁剪（默认仍是 squircle 应用图标样式） */
     circular: Boolean = false,
 ) {
+    val borderColor = if (LocalAppDarkTheme.current) Color.White.copy(alpha = 0.08f) else Color.Gray
     val iconModifier = if (circular) {
         modifier
             .size(size)
-            .border(0.2.dp, Color.Gray, CircleShape)
+            .border(0.2.dp, borderColor, CircleShape)
             .clip(CircleShape)
     } else {
         modifier
             .size(size)
-            .squircleBorder(0.2.dp, Color.Gray, size * 0.25f)
+            .squircleBorder(0.2.dp, borderColor, size * 0.25f)
             .squircleClip(size * 0.25f)
     }
     if (url.isBlank()) {
@@ -667,7 +670,7 @@ fun AppRow(
                         }
                     } else {
                         Text(
-                            app.publisherName.ifBlank { app.packageName },
+                            app.publisherName.ifBlank { if (app.hasPackageName) app.packageName else app.category },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MiuixTheme.textStyles.body2,
@@ -682,21 +685,34 @@ fun AppRow(
                         )
                     }
                 }
-                AppActionButton(
-                    packageName = downloadState?.packageName ?: app.packageName,
-                    actionText = actionText,
-                    actionKind = actionKind,
-                    downloadState = downloadState,
-                    preparingDownload = preparingDownload && downloadState == null,
-                    onCancelPreparing = onCancelPreparing,
-                    enabled = actionKind == AppActionKind.OPEN || !app.isDownloadBlocked(),
-                    onAction = onAction,
-                    onResumeDownload = onResumeDownload,
-                    onInstallDownloaded = onInstallDownloaded,
-                    onCancel = onCancel,
-                    minHeight = 34.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                )
+                // 快爆搜索只给语言时无法判断是否开放下载，先看详情，不把预约项当作可下载游戏。
+                if (showSearchTags && app.source == AppSource.KUAIBAO && app.needsPackageLookup &&
+                    app.apkSize == 0L && app.downloadCount == 0L && actionKind == AppActionKind.INSTALL &&
+                    downloadState == null && !preparingDownload
+                ) {
+                    AppButton(
+                        text = stringResource(Res.string.app_detail),
+                        onClick = onOpenDetail,
+                        minHeight = 34.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                } else {
+                    AppActionButton(
+                        packageName = downloadState?.packageName ?: app.packageName,
+                        actionText = actionText,
+                        actionKind = actionKind,
+                        downloadState = downloadState,
+                        preparingDownload = preparingDownload && downloadState == null,
+                        onCancelPreparing = onCancelPreparing,
+                        enabled = actionKind == AppActionKind.OPEN || !app.isDownloadBlocked(),
+                        onAction = onAction,
+                        onResumeDownload = onResumeDownload,
+                        onInstallDownloaded = onInstallDownloaded,
+                        onCancel = onCancel,
+                        minHeight = 34.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
     }

@@ -1,0 +1,76 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="300"
+    android:viewportHeight="300">
+    <path android:pathData="M0,0H300V300H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="50"
+                android:startY="50"
+                android:endX="250"
+                android:endY="250"
+                android:startColor="#C5ECCE"
+                android:endColor="#9EDCB8" />
+        </aapt:attr>
+    </path>
+    <group android:name="App" android:translateY="138">
+        <group android:translateX="109">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,30L11,0H19L30,30H22.4L20.5,24H9.5L7.6,30ZM11.4,18H18.6L15,7Z" />
+        </group>
+        <group android:translateX="142">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,8H6.6V11Q9,7.5 13.7,7.5C19.5,7.5 23,12.2 23,19S19.5,30.5 13.7,30.5Q9.4,30.5 6.9,27.4V38H0ZM6.6,19C6.6,22.6 8.4,24.8 11.4,24.8S16,22.6 16,19S14.3,13.2 11.4,13.2S6.6,15.4 6.6,19Z" />
+        </group>
+        <group android:translateX="168">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,8H6.6V11Q9,7.5 13.7,7.5C19.5,7.5 23,12.2 23,19S19.5,30.5 13.7,30.5Q9.4,30.5 6.9,27.4V38H0ZM6.6,19C6.6,22.6 8.4,24.8 11.4,24.8S16,22.6 16,19S14.3,13.2 11.4,13.2S6.6,15.4 6.6,19Z" />
+        </group>
+    </group>
+    <group android:name="Market" android:translateY="181">
+        <group android:translateX="81">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,30V0H8.6L15.5,17.8L22.4,0H31V30H24.3V11.8L17.7,28H13.3L6.7,11.8V30Z" />
+        </group>
+        <group android:translateX="115">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M1.4,14.7C2,10 6,7.5 11.6,7.5C18,7.5 21.4,10.5 21.4,16V30H15V27.3Q12.6,30.5 7.8,30.5C3.2,30.5 0,27.9 0,23.8Q0,17.6 8.6,16.8L14.7,16.2V15.6Q14.7,12.5 11.2,12.5Q8.3,12.5 7.8,14.7ZM14.7,20.2L10.2,20.7Q6.7,21 6.7,23.3Q6.7,25.7 9.8,25.7C12.6,25.7 14.7,23.9 14.7,21.4Z" />
+        </group>
+        <group android:translateX="140">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,8H6.6V11.9Q8.6,6.8 14,7.8V14.2C9.5,13.4 6.9,15 6.9,19.7V30H0Z" />
+        </group>
+        <group android:translateX="156">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M0,0H6.8V16.5L14,8H22L13.7,17.4L22.4,30H14.3L9,21.9L6.8,24.2V30H0Z" />
+        </group>
+        <group android:translateX="179">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M22,20.9H6.8Q7,25.5 11.5,25.5Q14.6,25.5 15.6,23.3H21.9C20.7,28 16.7,30.5 11.3,30.5C4.3,30.5 0,26 0,19S4.6,7.5 11.2,7.5C18.5,7.5 22.6,12.4 22,20.9ZM6.9,16.7H15.5Q15.1,12.5 11.2,12.5Q7.5,12.5 6.9,16.7Z" />
+        </group>
+        <group android:translateX="204">
+            <path
+                android:fillColor="#1A483E"
+                android:fillType="evenOdd"
+                android:pathData="M3.5,2H10.3V8H15V13.2H10.3V22.2Q10.3,25.3 15,24.5V29.9C7.4,31.4 3.5,29.2 3.5,22.6V13.2H0V8H3.5Z" />
+        </group>
+    </group>
+</vector>

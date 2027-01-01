@@ -116,6 +116,11 @@ internal class UpdatePreferencesRepositoryImpl(
     override val receivePrerelease: StateFlow<Boolean> = _receivePrerelease.asStateFlow()
     private val _checkTimeoutSeconds = MutableStateFlow(DEFAULT_CHECK_TIMEOUT_SECONDS)
     override val checkTimeoutSeconds: StateFlow<Int> = _checkTimeoutSeconds.asStateFlow()
+    private val _historySources = MutableStateFlow(emptyList<AppSource>())
+    override val historySources = _historySources.asStateFlow()
+    override suspend fun setHistorySources(value: List<AppSource>) =
+        preferences.put(UpdatePreferenceKeys.HistorySources, value.joinToString(",") { it.token })
+
     private val _updateSourcePriority = MutableStateFlow(emptyList<AppSource>())
     override val updateSourcePriority: StateFlow<List<AppSource>> = _updateSourcePriority.asStateFlow()
     private val _manualUpdateRecent = MutableStateFlow<List<Pair<String, String>>>(emptyList())
@@ -228,6 +233,9 @@ internal class UpdatePreferencesRepositoryImpl(
                 } else {
                     parsed
                 }
+            },
+            observe("historySources", preferences.observe(UpdatePreferenceKeys.HistorySources)) { raw ->
+                _historySources.value = raw.orEmpty().split(',').mapNotNull { AppSource.fromToken(it) }.distinct()
             },
             observe("updateSourcePriority", preferences.observe(UpdatePreferenceKeys.UpdateSourcePriority)) {
                 // 优先级是有序列表：按逗号顺序逐 token 解析。AppSource.parse 是

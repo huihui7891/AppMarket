@@ -25,12 +25,17 @@ internal object InstallNotifications {
     private const val ICON_PREFS = "about_icon"
     private const val ICON_SELECTION = "selection"
     private const val CLASSIC_ICON = "classic"
+    private const val COOLMARKET_ICON = "coolmarket"
+    private const val BAG_MINT_ICON = "bag_mint"
+    private const val BAG_RED_ICON = "bag_red"
 
     internal fun launcherIconRes(context: Context): Int =
-        if (iconSelection(context) == CLASSIC_ICON) {
-            com.app.market.app.shared.R.drawable.about_icon_classic
-        } else {
-            R.drawable.ic_launcher
+        when (iconSelection(context)) {
+            CLASSIC_ICON -> com.app.market.app.shared.R.drawable.about_icon_classic
+            COOLMARKET_ICON -> R.drawable.about_icon_coolmarket
+            BAG_MINT_ICON -> R.drawable.about_icon_bag_mint
+            BAG_RED_ICON -> R.drawable.about_icon_bag_red
+            else -> R.drawable.ic_launcher
         }
 
     internal fun notificationIconRes(context: Context): Int =
@@ -39,7 +44,7 @@ internal object InstallNotifications {
 
     private fun iconSelection(context: Context): String =
         context.getSharedPreferences(ICON_PREFS, Context.MODE_PRIVATE)
-            .getString(ICON_SELECTION, "new")
+            .getString(ICON_SELECTION, CLASSIC_ICON)
             .orEmpty()
 
     // 成功/下载完成态 3 秒后自动隐藏（通知超时 + 岛 islandTimeout 双保险）

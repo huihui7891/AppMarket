@@ -196,6 +196,7 @@ import com.app.market.resources.update_required
 import com.app.market.resources.manual_pick_version
 import com.app.market.resources.manual_update_version_code
 import com.app.market.resources.no_historical_versions
+import com.app.market.resources.no_results
 import com.app.market.resources.retry
 import com.app.market.resources.comments_and_scores
 import com.app.market.resources.date_full
@@ -209,6 +210,7 @@ import com.app.market.resources.more_options
 import com.app.market.resources.no_other_app_store
 import com.app.market.resources.num_comments
 import com.app.market.resources.open
+import com.app.market.resources.download_unavailable
 import com.app.market.resources.open_in_other_app_store
 import com.app.market.resources.open_link_failed
 import com.app.market.resources.package_name
@@ -217,6 +219,8 @@ import com.app.market.resources.privacy_policy
 import com.app.market.resources.registration_num
 import com.app.market.resources.reinstall
 import com.app.market.resources.reserve
+import com.app.market.resources.reservation_count
+import com.app.market.resources.reservation_only
 import com.app.market.resources.share
 import com.app.market.resources.share_failed
 import com.app.market.resources.share_link_copied
@@ -301,6 +305,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import com.app.market.ui.component.AppIcons
+import com.app.market.viewmodel.HistoricalVersionsUiState
+import com.app.market.viewmodel.HistoricalVersionsViewModel
+import com.app.market.ui.component.SourceTag
+import com.app.market.ui.component.UpdateSourceSelectionPicker
+import com.app.market.ui.util.appSourceLabel
+import com.app.market.resources.history_sources
+import com.app.market.resources.update_source_all
+import com.app.market.resources.update_source_aggregate
+import com.app.market.ui.widget.MiuixDropdownButton
+import com.app.market.domain.model.market.AppHistoricalVersion
+import androidx.compose.ui.layout.boundsInWindow
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 
 private val PREVIEW_ITEM_HEIGHT = 200.dp
 private const val PORTRAIT_SCREENSHOT_RATIO = 5f / 9f
@@ -347,9 +363,13 @@ fun AppDetailScreen(
     val currentDownloadState = remember(currentPackageName) {
         derivedStateOf { currentPackageName?.let { downloadStates.value[it] } }
     }
-    val canRedownload = current != null && currentActionKind == AppActionKind.OPEN
+    val canRedownload = current != null && !current.app.isDownloadBlocked() && currentActionKind == AppActionKind.OPEN
     val actionKind = currentActionKind ?: current?.app?.actionKind()
-    val actionText = when (actionKind) {
+    val actionText = if (current?.reservationCount != null && actionKind == AppActionKind.RESERVE) {
+        stringResource(Res.string.reservation_only)
+    } else if (current?.app?.isDownloadBlocked() == true && actionKind != AppActionKind.OPEN) {
+        stringResource(Res.string.download_unavailable)
+    } else when (actionKind) {
         AppActionKind.INSTALL -> installText
         AppActionKind.UPDATE -> updateText
         AppActionKind.OPEN -> openText
@@ -412,6 +432,8 @@ fun AppDetailScreen(
                                         translateMarkdownInPlace(release.changeLog) { translations.translate(it, target) }
                                 }
                                 DetailTranslationState(active = true, latest = latest, logs = logs)
+                            } else if (detail.app.source == AppSource.GITLAB && detail.introductionHtml.isNotBlank()) {
+                                DetailTranslationState(active = true, readme = translateMarkdownInPlace(detail.introductionHtml) { translations.translate(it, target) })
                             } else if (detail.introductionHtml.isNotBlank() && detail.app.source in AppSource.RepositorySources) {
                                 DetailTranslationState(active = true, readmeHtml = translateHtmlInPlace(detail.introductionHtml) { translations.translate(it, target) })
                             } else {
@@ -470,7 +492,6 @@ fun AppDetailScreen(
         }
     }
     val noOtherAppStoreText = stringResource(Res.string.no_other_app_store)
-    val canOpenOtherAppStore = uiPlatform.packageInstallationSupported
     val openInOtherAppStore: (String) -> Unit = { targetPackageName ->
         if (!uiPlatform.openInOtherAppStore(targetPackageName)) {
             uiPlatform.showToast(noOtherAppStoreText)
@@ -575,17 +596,14 @@ fun AppDetailScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } else if (current != null && actionKind != null) {
-                        // 非仓库来源详情页统一显示「查看历史版本」入口，不再等豌豆荚异步探测：
-                        // 探测只决定数据源（命中走豌豆荚，否则回退 Exodus 按包名查），探测中/失败都不隐藏入口。
-                        val wdjAvailability by viewModel.wandoujiaHistory.collectAsStateWithLifecycle()
-                        val historyWandoujiaAppId = if (current.app.source == AppSource.WANDOUJIA) current.app.appId else wdjAvailability?.appId ?: 0L
                         Box(Modifier.padding(bottom = 12.dp)) {
                             AppDetailHeading(
                                 detail = current,
                                 actionText = actionText,
                                 actionKind = actionKind,
                                 downloadStateProvider = currentDownloadState,
-                                canOpenOtherAppStore = canOpenOtherAppStore,
+                                canOpenOtherAppStore = uiPlatform.packageInstallationSupported &&
+                                    current.app.source != AppSource.MEIZU && current.app.source != AppSource.BOX4399,
                                 canRedownload = canRedownload,
                                 onShare = shareApp,
                                 onOpenOtherAppStore = { openInOtherAppStore(current.app.packageName) },
@@ -612,52 +630,84 @@ fun AppDetailScreen(
                                 },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::cancelDownload,
-                                canPickVersion = true, // 非仓库源恒显示：本 if 分支已排除 RepositorySources
                                 onPickVersion = { showVersionPicker = true },
                             )
-                            val wandoujiaHistory: com.app.market.viewmodel.HistoricalVersionsViewModel = koinViewModel()
-                            val wandoujiaState by wandoujiaHistory.uiState.collectAsStateWithLifecycle()
-                            // 历史版本数据源：Google 走 Exodus；豌豆荚来源用自身 appId；其它来源探测命中才用豌豆荚，否则回退 Exodus。
-                            // 注意 appId 必须 > 0，探测未命中时 historyWandoujiaAppId 为 0L，不能当成有效豌豆荚 id。
-                            val useWandoujiaHistory = current.app.source != AppSource.GOOGLE && historyWandoujiaAppId > 0L
-                            if (showVersionPicker) {
-                                LaunchedEffect(current.app.appId, current.app.packageName, useWandoujiaHistory, historyWandoujiaAppId) {
-                                    if (useWandoujiaHistory) wandoujiaHistory.load(historyWandoujiaAppId, current.app.packageName)
-                                    else viewModel.loadHistoricalVersions(current.app.packageName)
+                            val history: HistoricalVersionsViewModel = koinViewModel(key = "history:${current.app.packageName}")
+                            val wdjState by history.uiState.collectAsStateWithLifecycle()
+                            val indexed by history.indexed.collectAsStateWithLifecycle()
+                            val googleState by viewModel.historicalVersions.collectAsStateWithLifecycle()
+                            val saved by history.historySources.collectAsStateWithLifecycle()
+                            val sources = listOf(AppSource.WANDOUJIA, AppSource.GOOGLE, AppSource.FDROID, AppSource.IZZYONDROID)
+                            val selectedSources = sources.intersect(saved).ifEmpty {
+                                when (current.app.source) {
+                                    AppSource.FDROID, AppSource.IZZYONDROID, AppSource.GOOGLE -> setOf(current.app.source)
+                                    else -> setOf(AppSource.WANDOUJIA, AppSource.GOOGLE)
                                 }
                             }
-                            val historicalVersions by viewModel.historicalVersions.collectAsStateWithLifecycle()
+                            val pkg = current.app.packageName
+                            var retry by remember(pkg) { mutableIntStateOf(0) }
+                            var wdjId by remember(pkg) { mutableStateOf<Long?>(null) }
+                            var probeError by remember(pkg) { mutableStateOf("") }
+                            if (showVersionPicker) selectedSources.forEach { source ->
+                                key(source) {
+                                    LaunchedEffect(pkg, retry) {
+                                        when (source) {
+                                            AppSource.GOOGLE -> viewModel.loadHistoricalVersions(pkg, force = retry > 0)
+                                            AppSource.WANDOUJIA -> {
+                                                wdjId = null
+                                                probeError = ""
+                                                val id = try {
+                                                    viewModel.findWandoujiaId(current.app)
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    probeError = e.message.orEmpty()
+                                                    0L
+                                                }
+                                                wdjId = id
+                                                if (id > 0) history.load(id, pkg, force = retry > 0)
+                                            }
+                                            else -> history.loadIndex(source, pkg)
+                                        }
+                                    }
+                                }
+                            }
+                            val states = indexed + (AppSource.WANDOUJIA to if ((wdjId ?: 0) > 0) wdjState
+                                else HistoricalVersionsUiState(loading = wdjId == null, errorMessage = probeError))
+                            val entries = remember(pkg, selectedSources, states, googleState.versions) {
+                                selectedSources.flatMap { source ->
+                                    if (source == AppSource.GOOGLE) googleState.versions.map { it to source }
+                                    else states[source]?.items.orEmpty().filter { it.packageName == pkg }.map { version ->
+                                        val timestamp = version.updatedAt.takeIf { it > 0L } ?: version.createdAt
+                                        val date = if (timestamp > 0L) localDateOf(timestamp).toString() else ""
+                                        AppHistoricalVersion(version.versionCode, version.versionName, date) to source
+                                    }
+                                }.distinctBy { (entry, source) -> entry.versionCode to source }
+                                    .sortedByDescending { it.first.versionCode }
+                            }
                             PickVersionDialog(
                                 show = showVersionPicker,
-                                versions = if (useWandoujiaHistory) wandoujiaState.items.map { version ->
-                                    val timestamp = version.updatedAt.takeIf { it > 0L } ?: version.createdAt
-                                    val date = if (timestamp > 0L) localDateOf(timestamp).toString() else ""
-                                    com.app.market.domain.model.market.AppHistoricalVersion(version.versionCode, version.versionName, date, version.versionCode)
-                                } else historicalVersions.versions,
-                                loading = if (useWandoujiaHistory) wandoujiaState.loading else historicalVersions.loading,
-                                errorMessage = if (useWandoujiaHistory) { if (wandoujiaState.items.isEmpty()) wandoujiaState.errorMessage else "" } else historicalVersions.errorMessage,
-                                onRetry = {
-                                    if (useWandoujiaHistory) wandoujiaHistory.retry(historyWandoujiaAppId, current.app.packageName)
-                                    else viewModel.loadHistoricalVersions(current.app.packageName, force = true)
+                                selected = selectedSources,
+                                options = sources,
+                                onSourcesChange = history::setHistorySources,
+                                versions = entries,
+                                loading = entries.isEmpty() && selectedSources.any {
+                                    if (it == AppSource.GOOGLE) googleState.loading || googleState.packageName != pkg
+                                    else states[it]?.loading != false
                                 },
-                                allowManual = !useWandoujiaHistory,
-                                hasMore = useWandoujiaHistory && wandoujiaState.hasMore,
-                                loadingMore = useWandoujiaHistory && wandoujiaState.loadingMore,
-                                loadMoreError = if (useWandoujiaHistory && wandoujiaState.items.isNotEmpty()) wandoujiaState.errorMessage else "",
-                                onLoadMore = { wandoujiaHistory.loadMore(historyWandoujiaAppId, current.app.packageName) },
-                                onDownload = { targets ->
-                                    targets.forEach { (versionCode, versionName) ->
-                                        if (useWandoujiaHistory) {
-                                            wandoujiaState.items.firstOrNull { it.versionCode == versionCode }?.let { wandoujiaHistory.download(it) }
-                                        } else viewModel.installVersion(current.app, versionCode, versionName)
-                                    }
-                                    if (targets.isNotEmpty()) showVersionPicker = false
-                                },
-                                onSaveAs = { targets ->
-                                    targets.forEach { (versionCode, versionName) ->
-                                        if (useWandoujiaHistory) {
-                                            wandoujiaState.items.firstOrNull { it.versionCode == versionCode }?.let { wandoujiaHistory.saveAs(it) }
-                                        } else viewModel.saveVersionAs(current.app, versionCode, versionName)
+                                errorMessage = if (entries.isNotEmpty()) "" else selectedSources.mapNotNull {
+                                    if (it == AppSource.GOOGLE) googleState.errorMessage else states[it]?.errorMessage
+                                }.filter { it.isNotBlank() }.joinToString("\n"),
+                                onRetry = { retry++ },
+                                onSubmit = { targets, save ->
+                                    targets.forEach { (entry, source) ->
+                                        if (source == AppSource.GOOGLE) {
+                                            val app = current.app.copy(source = source, downloadBlockReason = "")
+                                            if (save) viewModel.saveVersionAs(app, entry.versionCode, entry.versionName)
+                                            else viewModel.installVersion(app, entry.versionCode, entry.versionName)
+                                        } else states[source]?.items?.firstOrNull {
+                                            it.packageName == pkg && it.versionCode == entry.versionCode
+                                        }?.let { history.submit(source, it, save) }
                                     }
                                     if (targets.isNotEmpty()) showVersionPicker = false
                                 },
@@ -784,11 +834,11 @@ private fun rememberDetailBlocks(
     content: String,
     markdown: Boolean,
     linkBaseUrl: String = "",
+    blockKey: String = content,
 ): State<List<ReadmeBlock>> {
-    val blocks = remember(content, markdown, linkBaseUrl) { mutableStateOf(emptyList<ReadmeBlock>()) }
-    LaunchedEffect(blocks) {
-        if (content.isBlank()) return@LaunchedEffect
-        blocks.value = withContext(Dispatchers.Default) {
+    val blocks = remember(blockKey, markdown, linkBaseUrl) { mutableStateOf(emptyList<ReadmeBlock>()) }
+    LaunchedEffect(blocks, content) {
+        blocks.value = if (content.isBlank()) emptyList() else withContext(Dispatchers.Default) {
             parseReadmeBlocks(if (markdown) markdownToHtml(content) else content, linkBaseUrl)
         }
     }
@@ -880,7 +930,7 @@ private fun AppDetailContent(
     val commentsTitle = stringResource(Res.string.comments_and_scores)
 
     val ageLabel = stringResource(Res.string.age_rating)
-    val downloadCountLabel = stringResource(Res.string.download_count)
+    val countLabel = stringResource(if (current.reservationCount != null) Res.string.reservation_count else Res.string.download_count)
     val registrationLabel = stringResource(Res.string.registration_num)
     val privacyLabel = stringResource(Res.string.privacy_policy)
     val packageNameLabel = stringResource(Res.string.package_name)
@@ -916,10 +966,11 @@ private fun AppDetailContent(
     )
 
     var showCommentsSheet by rememberSaveable(current.app.appId) { mutableStateOf(false) }
-    var historyExpanded by remember(current.app.openLink, current.app.packageName) { mutableStateOf(false) }
+    var historyExpanded by remember(current.app.openLink.ifBlank { current.app.packageName }) { mutableStateOf(false) }
     val releaseHistory by viewModel.moduleReleases.collectAsStateWithLifecycle()
     val isRepositorySource = detailPager != null
     val github = current.app.source == AppSource.GITHUB
+    val releaseUnavailable = github && current.app.isDownloadBlocked()
     val releasesLoading by viewModel.moduleReleasesLoading.collectAsStateWithLifecycle()
     val latestAssets by viewModel.moduleAssets.collectAsStateWithLifecycle()
     val older = remember(releaseHistory, latestAssets, github) {
@@ -938,12 +989,17 @@ private fun AppDetailContent(
         val content = html ?: markdown ?: current.introductionHtml
         if (content.isBlank()) null else rememberDetailBlocks(
             content = content,
-            markdown = html == null && markdown != null,
+            markdown = html == null && (markdown != null || current.app.source == AppSource.GITLAB),
             linkBaseUrl = remember(current.app.openLink) { readmeRawBaseUrl(current.app.openLink) },
         )
     } else null
     val latestBlocks = if (isRepositorySource) {
-        rememberDetailBlocks(LocalTranslatedLatest.current ?: current.changeLog, markdown = true)
+        // 同一版本刷新时保留正文，避免解析期间列表高度骤减导致滚动位置被重置。
+        rememberDetailBlocks(
+            LocalTranslatedLatest.current ?: current.changeLog,
+            markdown = true,
+            blockKey = "${current.app.openLink}:${current.app.versionName}",
+        )
     } else null
     // 长 README 按小段交给外层 LazyColumn，避免每次切回都测量整篇正文并加载所有图片。
     val readmeSections = if (current.app.source == AppSource.GITHUB && current.introductionHtml.isNotBlank() &&
@@ -963,10 +1019,10 @@ private fun AppDetailContent(
             AppDetailStatsRow(
                 rating = ratingValue,
                 reviews = commentsLabel,
-                downloads = current.downloadCount
+                downloads = (current.reservationCount ?: current.downloadCount)
                     .takeUnless { current.app.source == AppSource.SAMSUNG }
                     ?.let { formatCount(it).ifBlank { "0" } },
-                downloadsLabel = downloadCountLabel,
+                downloadsLabel = countLabel,
                 appSize = formatSize(current.app.apkSize).ifBlank { "--" },
                 appSizeLabel = appSizeLabel,
                 ageClassification = current.ageClassification,
@@ -1063,7 +1119,7 @@ private fun AppDetailContent(
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        InfoLine(packageNameLabel, current.app.packageName)
+                        if (current.app.hasPackageName) InfoLine(packageNameLabel, current.app.packageName)
                         InfoLine(versionNameLabel, current.app.versionName)
                         InfoLine(versionCodeLabel, current.app.versionCode.toString())
                         if (current.updateTime > 0L) {
@@ -1124,7 +1180,14 @@ private fun AppDetailContent(
             }
         }
 
-        if (isRepositorySource && page == 1) {
+        if (releaseUnavailable && page == 1) {
+            item(key = "releaseRetry") {
+                RetryHintCard(
+                    text = "${current.app.downloadBlockReason} · ${stringResource(Res.string.retry)}",
+                    onClick = viewModel::retryLoad,
+                )
+            }
+        } else if (isRepositorySource && page == 1) {
             item(key = "lspVersions") {
                 val moduleAction = current.app.actionKind()
                 val moduleDownloadState = remember(current.app.packageName) {
@@ -1163,7 +1226,7 @@ private fun AppDetailContent(
                         onClick = if (failed) ({ viewModel.loadModuleHistory(current.app) }) else null,
                     )
                 }
-                itemsIndexed(older, key = { index, release -> "history:$index:${release.tagName}" }) { _, release ->
+                itemsIndexed(older, key = { index, release -> "history:${release.tagName.ifBlank { ":$index" }}" }) { _, release ->
                     ReleaseHistoryCard(current.app, release, viewModel, current.app.source == AppSource.GITHUB)
                 }
                 if (github && releasesLoading) item(key = "historyLoading") { LoadingBox() }
@@ -1261,7 +1324,7 @@ private fun AppDetailContent(
                         Spacer(Modifier.height(tabsHeight + if (contiguousSections) PageVerticalPadding else 0.dp))
                     }
                     detailItems(page)
-                    if (page == 1 && (github || older.isNotEmpty())) {
+                    if (page == 1 && !releaseUnavailable && (github || older.isNotEmpty())) {
                         item(key = "historyToggle") {
                             AppButton(
                                 text = stringResource(if (historyExpanded) Res.string.detail_collapse_versions else Res.string.detail_show_versions),
@@ -1780,7 +1843,6 @@ private fun AppDetailHeading(
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
     onRedownload: () -> Unit,
-    canPickVersion: Boolean = false,
     onPickVersion: () -> Unit = {},
 ) {
     Row(
@@ -1817,7 +1879,7 @@ private fun AppDetailHeading(
                     maxLines = 1,
                 )
                 Text(
-                    text = detail.app.publisherName.ifBlank { detail.app.packageName },
+                    text = detail.app.publisherName.ifBlank { if (detail.app.hasPackageName) detail.app.packageName else detail.app.category },
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                     color = MiuixTheme.colorScheme.onSurfaceVariantActions,
                     style = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp),
@@ -1843,10 +1905,9 @@ private fun AppDetailHeading(
                     onCancel = onCancel,
                     minHeight = 32.dp,
                 )
-                DetailMoreMenu(
+                if (detail.app.hasPackageName) DetailMoreMenu(
                     canOpenOtherAppStore = canOpenOtherAppStore,
                     canRedownload = canRedownload,
-                    canPickVersion = canPickVersion,
                     onShare = onShare,
                     onOpenOtherAppStore = onOpenOtherAppStore,
                     onRedownload = onRedownload,
@@ -1862,7 +1923,6 @@ private fun AppDetailHeading(
 private fun DetailMoreMenu(
     canOpenOtherAppStore: Boolean,
     canRedownload: Boolean,
-    canPickVersion: Boolean = false,
     onShare: () -> Unit,
     onOpenOtherAppStore: () -> Unit,
     onRedownload: () -> Unit,
@@ -1881,46 +1941,39 @@ private fun DetailMoreMenu(
             if (canRedownload) {
                 add(stringResource(Res.string.reinstall) to onRedownload)
             }
-            if (canPickVersion) {
-                add(stringResource(Res.string.manual_pick_version) to onPickVersion)
-            }
+            add(stringResource(Res.string.manual_pick_version) to onPickVersion)
         },
     )
 }
 
-// 历史版本按钮与弹窗统一：复用 AppButton 的共享玻璃胶囊材质。
-
-/** Google Play 详情页「下载指定版本」：历史版本目录（可搜索过滤）+ 手动输入版本号下载。 */
+/** 各来源的同一版本可分别勾选、下载或另存。 */
 @Composable
 private fun PickVersionDialog(
     show: Boolean,
-    versions: List<com.app.market.domain.model.market.AppHistoricalVersion>,
+    versions: List<Pair<AppHistoricalVersion, AppSource>>,
+    selected: Set<AppSource>,
+    options: List<AppSource>,
+    onSourcesChange: (Set<AppSource>) -> Unit,
     loading: Boolean,
-    errorMessage: String = "",
-    onRetry: () -> Unit = {},
-    allowManual: Boolean = true,
-    hasMore: Boolean = false,
-    loadingMore: Boolean = false,
-    loadMoreError: String = "",
-    onLoadMore: () -> Unit = {},
-    onDownload: (List<Pair<Long, String>>) -> Unit,
-    onSaveAs: (List<Pair<Long, String>>) -> Unit,
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onSubmit: (List<Pair<AppHistoricalVersion, AppSource>>, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var filter by remember(show) { mutableStateOf("") }
-    // 默认多选：每行勾选框 + 另存/下载，底部批量另存/下载常显。
-    var multiSelected by remember(show) { mutableStateOf<Set<Long>>(emptySet()) }
+    var multiSelected by remember(show, selected) { mutableStateOf<Set<Pair<Long, AppSource>>>(emptySet()) }
+    var choosing by remember(show) { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val anchor = rememberGlassPopupAnchor()
     val filtered = remember(filter, versions) {
         if (filter.isBlank()) versions
-        else versions.filter {
+        else versions.filter { (it, _) ->
             it.displayVersionCode.toString().startsWith(filter) || it.versionName.contains(filter, ignoreCase = true)
         }
     }
-    // 多选模式下底部按钮的目标 = 勾选集合；非多选模式每个版本行自己带按钮，用不到这里。
-    val targetVersionCodes: List<Long> = multiSelected.toList()
-    // 版本名映射：用于下游下载/另存显示
-    fun versionNameOf(code: Long): String =
-        versions.firstOrNull { it.versionCode == code }?.versionName ?: code.toString()
+    fun submit(save: Boolean) {
+        onSubmit(versions.filter { (entry, source) -> (entry.versionCode to source) in multiSelected }, save)
+    }
     val scrollBehavior = key(show) { MiuixScrollBehavior() }
     HistorySheetDialog(
         scrollBehavior = scrollBehavior,
@@ -1929,6 +1982,29 @@ private fun PickVersionDialog(
         onDismiss = {
             multiSelected = emptySet()
             onDismiss()
+        },
+        sourceAction = {
+            MiuixDropdownButton(
+                text = when {
+                    selected.size == 1 -> appSourceLabel(selected.first())
+                    selected.containsAll(options) -> stringResource(Res.string.update_source_all)
+                    else -> stringResource(Res.string.update_source_aggregate)
+                },
+                anchor = anchor,
+                modifier = Modifier.onGloballyPositioned { bounds = it.boundsInWindow() },
+                invertOnBackground = true,
+                onClickLabel = stringResource(Res.string.history_sources),
+                onClick = { choosing = true },
+            )
+            UpdateSourceSelectionPicker(
+                show = choosing,
+                options = options,
+                selected = selected,
+                anchorBounds = bounds,
+                anchor = anchor,
+                onCommit = onSourcesChange,
+                onDismissRequest = { choosing = false },
+            )
         },
         bottomContent = {
             var filterExpanded by remember(show) { mutableStateOf(false) }
@@ -1953,12 +2029,11 @@ private fun PickVersionDialog(
         },
         bottomActions = {
             Box(Modifier.navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
-                val targets = { targetVersionCodes.map { it to versionNameOf(it) } }
                 DialogActions(
                     secondaryText = stringResource(Res.string.save_as),
-                    onSecondary = { if (targetVersionCodes.isNotEmpty()) onSaveAs(targets()) },
+                    onSecondary = { submit(true) },
                     primaryText = stringResource(Res.string.download),
-                    onPrimary = { if (targetVersionCodes.isNotEmpty()) onDownload(targets()) },
+                    onPrimary = { submit(false) },
                 )
             }
         },
@@ -1995,19 +2070,25 @@ private fun PickVersionDialog(
                         )
                     }
                 }
-                filtered.isEmpty() && !hasMore -> item {
+                filtered.isEmpty() -> item {
                     Text(
-                        text = stringResource(Res.string.no_historical_versions),
+                        text = stringResource(
+                            if (versions.isEmpty()) Res.string.no_historical_versions else Res.string.no_results,
+                        ),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         style = MiuixTheme.textStyles.body2,
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                 }
-                else -> itemsIndexed(filtered) { _, entry ->
+                else -> itemsIndexed(
+                    items = filtered,
+                    key = { _, (entry, source) -> "${source.token}:${entry.versionCode}" },
+                ) { _, (entry, source) ->
+                    val id = entry.versionCode to source
                     DialogSelectionRow(
-                        checked = entry.versionCode in multiSelected,
+                        checked = id in multiSelected,
                         onCheckedChange = { checked ->
-                            multiSelected = if (checked) multiSelected + entry.versionCode else multiSelected - entry.versionCode
+                            multiSelected = if (checked) multiSelected + id else multiSelected - id
                         },
                         modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                         checkboxAtEnd = true,
@@ -2026,6 +2107,7 @@ private fun PickVersionDialog(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
+                        SourceTag(text = appSourceLabel(source))
                         Spacer(Modifier.width(8.dp))
                     }
                 }
@@ -2446,7 +2528,8 @@ private fun escapeHtmlText(text: String): String = text
     .replace(">", "&gt;")
 
 /** 极简 markdown → HTML：只覆盖 README 常见语法，输出交给 ModuleReadmeText 渲染。 */
-internal fun markdownToHtml(markdown: String): String {
+internal fun markdownToHtml(markdown: String, depth: Int = 0): String {
+    if (depth >= 16) return escapeHtmlText(markdown)
     val out = StringBuilder()
     val definitions = Regex("(?m)^\\s*\\[([^]\\n]+)]\\s*:\\s*<?([^\\s>]+)>?[^\\n]*$")
     val refs = definitions.findAll(markdown).associate { it.groupValues[1].trim().lowercase() to it.groupValues[2] }
@@ -2466,20 +2549,29 @@ internal fun markdownToHtml(markdown: String): String {
         if (target != null) "[${m.groupValues[1]}]($target)" else m.value
     }
     var inCode = false
-    var inList = false
+    var list = ""
+    fun closeList() {
+        if (list.isNotEmpty()) out.append("</$list>")
+        list = ""
+    }
     var inTable = false
     val lines = source.replace("\r\n", "\n").lines()
-    for ((lineIndex, raw) in lines.withIndex()) {
+    var next = 0
+    while (next < lines.size) {
+        val lineIndex = next++
+        val raw = lines[lineIndex]
         val line = raw.trimEnd()
         val trimmed = line.trim()
         val separator = Regex("^\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?$")
         val isTableRow = trimmed.startsWith("|") && trimmed.endsWith("|")
         if (!inCode && isTableRow && (inTable || (lineIndex + 1 < lines.size && separator.matches(lines[lineIndex + 1].trim())))) {
             if (separator.matches(trimmed)) continue
-            if (!inTable) { if (inList) { out.append("</ul>"); inList = false }; out.append("<table>"); inTable = true }
+            val header = !inTable
+            if (header) { closeList(); out.append("<table>"); inTable = true }
+            val tag = if (header) "th" else "td"
             out.append("<tr>")
             trimmed.removePrefix("|").removeSuffix("|").split('|').forEach { cell ->
-                out.append("<td>").append(inlineMarkdown(cell.trim())).append("</td>")
+                out.append("<$tag>").append(inlineMarkdown(cell.trim())).append("</$tag>")
             }
             out.append("</tr>")
             continue
@@ -2495,17 +2587,14 @@ internal fun markdownToHtml(markdown: String): String {
             continue
         }
         if (trimmed.isEmpty()) {
-            if (inList) {
-                out.append("</ul>")
-                inList = false
-            }
+            closeList()
             continue
         }
         val heading = Regex("^(#{1,6})\\s+(.*)$").find(trimmed)
-        val bullet = Regex("^[-*+]\\s+(.*)$").find(trimmed)
+        val bullet = Regex("""^(?:[-*+]|(\d+)[.)])\s+(.*)$""").find(trimmed)
         when {
             heading != null -> {
-                if (inList) { out.append("</ul>"); inList = false }
+                closeList()
                 val level = heading.groupValues[1].length
                 out.append("<h").append(level).append('>')
                     .append(inlineMarkdown(heading.groupValues[2]))
@@ -2513,46 +2602,59 @@ internal fun markdownToHtml(markdown: String): String {
             }
 
             bullet != null -> {
-                if (!inList) {
-                    out.append("<ul>")
-                    inList = true
+                val number = bullet.groupValues[1]
+                val type = if (number.isEmpty()) "ul" else "ol"
+                if (type != list) {
+                    closeList()
+                    list = type
+                    out.append(if (type == "ol") "<ol start=\"$number\">" else "<ul>")
                 }
-                out.append("<li>").append(inlineMarkdown(bullet.groupValues[1])).append("</li>")
+                out.append("<li>").append(inlineMarkdown(bullet.groupValues[2])).append("</li>")
             }
 
             trimmed.startsWith(">") -> {
-                if (inList) { out.append("</ul>"); inList = false }
-                out.append("<blockquote>")
-                    .append(inlineMarkdown(trimmed.removePrefix(">").trim()))
-                    .append("</blockquote>")
+                closeList()
+                val quote = mutableListOf(trimmed.drop(1).trimStart())
+                while (next < lines.size && lines[next].trimStart().startsWith('>')) {
+                    quote += lines[next++].trimStart().drop(1).trimStart()
+                }
+                val alert = Regex("""\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]""").matchEntire(quote.first())
+                if (alert != null) {
+                    quote.removeAt(0)
+                    out.append("<blockquote class=\"markdown-alert-${alert.groupValues[1].lowercase()}\">")
+                } else out.append("<blockquote>")
+                out.append(markdownToHtml(quote.joinToString("\n"), depth + 1)).append("</blockquote>")
             }
 
             trimmed.all { it == '-' || it == '*' || it == '_' } && trimmed.length >= 3 -> {
-                if (inList) { out.append("</ul>"); inList = false }
+                closeList()
                 out.append("<hr/>")
             }
 
             Regex("""(?i)</?(?:p|div|center|h[1-6])(?:\s[^>]*)?>""").matches(trimmed) -> {
-                if (inList) { out.append("</ul>"); inList = false }
+                closeList()
                 // 单独占一行的 HTML 容器保留到闭合处，让内部图片继承对齐方式。
                 out.append(trimmed)
             }
 
             else -> {
-                if (inList) { out.append("</ul>"); inList = false }
+                closeList()
                 out.append("<p>").append(inlineMarkdown(trimmed)).append("</p>")
             }
         }
     }
     if (inTable) out.append("</table>")
-    if (inList) out.append("</ul>")
+    closeList()
     if (inCode) out.append("</pre>")
     return out.toString()
 }
 
 /** 行内语法：图片 / 链接 / 粗体 / 斜体 / 行内代码。 */
 private fun inlineMarkdown(text: String): String {
-    var s = text
+    var s = Regex("""!\[([^]]*)]\(<([^>]+)>\)""").replace(text) {
+        val url = it.groupValues[2].replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        "![${it.groupValues[1]}]($url)"
+    }
     s = Regex("!\\[([^\\]]*)]\\(([^)\\s]+)[^)]*\\)").replace(s) { m ->
         val alt = m.groupValues[1]
         val url = m.groupValues[2]
@@ -2601,6 +2703,7 @@ private fun resolveReadmeInternalUrl(pageUrl: String, readmeHtml: String, link: 
 private fun readmeRawBaseUrl(openLink: String): String {
     val repo = openLink.trimEnd('/').removeSuffix(".git")
     if (repo.isBlank()) return ""
+    if (repo.startsWith("https://gitlab.com/")) return "$repo/-/raw/HEAD/"
     if (repo.contains("github.com/")) {
         return repo.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
     }

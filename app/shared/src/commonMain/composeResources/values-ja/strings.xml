@@ -2,8 +2,11 @@
 <resources>
     <string name="app_name">アプリストア</string>
     <string name="about_icon_settings">スイッチアイコン</string>
-    <string name="about_icon_new">新しいアイコン</string>
-    <string name="about_icon_classic">クラシックアイコン</string>
+    <string name="about_icon_new">プリセット1</string>
+    <string name="about_icon_classic">デフォルトのアイコン</string>
+    <string name="about_icon_coolmarket">プリセット2</string>
+    <string name="about_icon_bag_mint">プリセット3</string>
+    <string name="about_icon_bag_red">プリセット4</string>
     <string name="about_icon_launcher_error">ランチャーアイコンを切り替えることができませんでした。</string>
     <string name="nav_today">今日</string>
     <string name="today_home">ホーム</string>
@@ -47,6 +50,8 @@
     <string name="open_failed">アプリを開けません</string>
     <string name="download_failed">ダウンロードに失敗しました</string>
     <string name="reserve">予約注文</string>
+    <string name="reservation_count">事前登録者数</string>
+    <string name="reservation_only">事前登録のみ</string>
     <string name="updates_title">アプリのアップデート</string>
     <string name="check_updates">アップデートを確認する</string>
     <string name="available_updates">利用可能なアップデート</string>
@@ -717,6 +722,11 @@
     <string name="source_kuaibao">好游快爆</string>
     <string name="source_appchina">AppChina</string>
     <string name="source_tencent">MyApp</string>
+    <string name="download_unavailable">配信なし</string>
+    <string name="history_sources">履歴の取得元</string>
+    <string name="source_lenovo">Lenovoストア</string>
+    <string name="source_meizu">Meizuストア</string>
+    <string name="source_box4399">4399ゲームボックス</string>
     <string name="source_box7723">7723ゲームボックス</string>
     <string name="github_chart_trending">急上昇</string>
     <string name="github_chart_releases">新リリース</string>

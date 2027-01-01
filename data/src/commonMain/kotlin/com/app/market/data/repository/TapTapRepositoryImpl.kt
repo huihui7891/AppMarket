@@ -9,6 +9,7 @@ import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.installed.InstalledPackage
+import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppScreenshot
 import com.app.market.domain.model.market.AppSource
@@ -53,6 +54,8 @@ internal class TapTapRepositoryImpl(
             hasMore = hasMore,
         )
     }
+
+    override suspend fun appComments(app: MarketAppInfo): AppComments = api.appComments(app.appId)
 
     override suspend fun appDetail(appId: Long, packageName: String): AppDetail = withContext(Dispatchers.Default) {
         val resolvedId = appId.takeIf { it > 0L }

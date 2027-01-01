@@ -23,6 +23,7 @@ data class AppDetail(
     val homepageUrl: String = "",
     /** LSPosed 模块的协作者（登录名 + 显示名）。 */
     val collaborators: List<AppCollaborator> = emptyList(),
+    val reservationCount: Long? = null,
 )
 
 /** LSPosed 模块协作者。 */

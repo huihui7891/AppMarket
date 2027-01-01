@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="AppMarket 网页版，发现 Android 应用，浏览开源榜单，聚合搜索多个来源并从项目发布页下载 APK。">
+  <title>AppMarket · 今日</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="miuix/miuix.css?v=1.0.0rc7">
+  <link rel="stylesheet" href="market.css?v=15">
+  <script defer src="miuix/miuix.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/glassPresets.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/miuix-glass.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/symbols.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/miuix-symbol.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/miuix-controls.js?v=1.0.0rc7-1"></script>
+  <script defer src="miuix/miuix-color.js?v=1.0.0rc7"></script>
+  <script defer src="miuix/miuix-compose.js?v=1.0.0rc7"></script>
+  <script defer src="charts.js?v=2"></script>
+  <script defer src="marked/marked.min.js"></script>
+  <script defer src="sources.js?v=7"></script>
+  <script defer src="market.js?v=15"></script>
+</head>
+<body class="miuix" data-mode="auto">
+  <template id="page-toolbar">
+    <header class="mx-top-bar">
+      <button class="mx-icon-btn" data-back aria-label="返回"><mx-symbol name="Back"></mx-symbol></button>
+      <div class="mx-compact-title" aria-hidden="true"></div>
+      <div class="mx-top-actions"></div>
+    </header>
+  </template>
+  <div id="page-actions" hidden>
+      <button id="clear" class="mx-icon-btn" aria-label="清空记录" hidden><mx-symbol name="Delete"></mx-symbol></button>
+      <button id="save" class="mx-icon-btn" aria-label="收藏">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2 15.1 8.3 22 9.3 17 14.2 18.2 21.1 12 17.8 5.8 21.1 7 14.2 2 9.3 8.9 8.3Z"/>
+        </svg>
+      </button>
+      <button id="translate" class="mx-icon-btn" aria-label="翻译" hidden>
+        <!-- TranslateIcon.kt -->
+        <svg width="18" height="18" viewBox="0 0 44 44" aria-hidden="true">
+          <path fill="#FF729F" fill-rule="evenodd" d="M16.0605,28.2266V37.3737C16.0605,39.6139 16.0605,40.734 16.4965,41.5896C16.88,42.3423 17.4919,42.9542 18.2446,43.3377C19.1002,43.7737 20.2203,43.7737 22.4605,43.7737H36.5997C38.8399,43.7737 39.96,43.7737 40.8157,43.3377C41.5683,42.9542 42.1803,42.3423 42.5638,41.5896C42.9997,40.734 42.9997,39.6139 42.9997,37.3737V23.2345C42.9997,20.9943 42.9997,19.8742 42.5638,19.0185C42.1803,18.2659 41.5683,17.6539 40.8157,17.2704C39.96,16.8345 38.8399,16.8345 36.5997,16.8345H29V18.6266C29,21.9869 29,23.667 28.346,24.9505C27.7708,26.0795 26.8529,26.9974 25.7239,27.5726C24.4405,28.2266 22.7603,28.2266 19.4,28.2266H16.0605Z"/>
+          <path fill="currentColor" d="M32.1419,24.735L32.1419,24.735A1.257,1.243 111.3192,0 1,33.7795 25.3741L38.3395,35.9314A1.257,1.243 111.3192,0 1,37.6932 37.5873L37.6932,37.5873A1.257,1.243 111.3192,0 1,36.0556 36.9482L31.4956,26.3909A1.257,1.243 111.3192,0 1,32.1419 24.735z"/>
+          <path fill="currentColor" d="M27.1419,37.5873L27.1419,37.5873A1.257,1.243 68.6808,0 0,28.7795 36.9482L33.3395,26.3909A1.257,1.243 68.6808,0 0,32.6932 24.735L32.6932,24.735A1.257,1.243 68.6808,0 0,31.0556 25.3741L26.4956,35.9314A1.257,1.243 68.6808,0 0,27.1419 37.5873z"/>
+          <path fill="currentColor" d="M29.3203,32.2078L35.8203,32.2078A1.25,1.25 0,0 1,37.0703 33.4578L37.0703,33.4578A1.25,1.25 0,0 1,35.8203 34.7078L29.3203,34.7078A1.25,1.25 0,0 1,28.0703 33.4578L28.0703,33.4578A1.25,1.25 0,0 1,29.3203 32.2078z"/>
+          <path fill="#26A1FB" d="M5,0.2266L23,0.2266A4,4 0,0 1,27 4.2266L27,22.2266A4,4 0,0 1,23 26.2266L5,26.2266A4,4 0,0 1,1 22.2266L1,4.2266A4,4 0,0 1,5 0.2266z"/>
+          <path fill="currentColor" fill-rule="evenodd" d="M8.218,10.3186C8,10.7464 8,11.3065 8,12.4266V14.0266C8,15.1467 8,15.7067 8.218,16.1345C8.4097,16.5109 8.7157,16.8168 9.092,17.0086C9.5198,17.2266 10.0799,17.2266 11.2,17.2266H16.8C17.9201,17.2266 18.4802,17.2266 18.908,17.0086C19.2843,16.8168 19.5903,16.5109 19.782,16.1345C20,15.7067 20,15.1467 20,14.0266V12.4266C20,11.3065 20,10.7464 19.782,10.3186C19.5903,9.9423 19.2843,9.6363 18.908,9.4445C18.4802,9.2266 17.9201,9.2266 16.8,9.2266H11.2C10.0799,9.2266 9.5198,9.2266 9.092,9.4445C8.7157,9.6363 8.4097,9.9423 8.218,10.3186ZM10.0545,11.4996C10,11.6065 10,11.7465 10,12.0266V14.4266C10,14.7066 10,14.8466 10.0545,14.9536C10.1024,15.0476 10.1789,15.1241 10.273,15.1721C10.38,15.2266 10.52,15.2266 10.8,15.2266H17.2C17.48,15.2266 17.62,15.2266 17.727,15.1721C17.8211,15.1241 17.8976,15.0476 17.9455,14.9536C18,14.8466 18,14.7066 18,14.4266V12.0266C18,11.7465 18,11.6065 17.9455,11.4996C17.8976,11.4055 17.8211,11.329 17.727,11.2811C17.62,11.2266 17.48,11.2266 17.2,11.2266H10.8C10.52,11.2266 10.38,11.2266 10.273,11.2811C10.1789,11.329 10.1024,11.4055 10.0545,11.4996Z"/>
+          <path fill="currentColor" d="M14,5.2266L14,5.2266A1,1 0,0 1,15 6.2266L15,20.2266A1,1 0,0 1,14 21.2266L14,21.2266A1,1 0,0 1,13 20.2266L13,6.2266A1,1 0,0 1,14 5.2266z"/>
+          <path fill="#4DDDCB" d="M13,40.2266C13,40.7788 12.5514,41.2313 12.0014,41.1811C10.8992,41.0807 9.8165,40.8142 8.7905,40.3892C7.4559,39.8364 6.2433,39.0262 5.2218,38.0047C4.2004,36.9833 3.3901,35.7707 2.8373,34.4361C2.4123,33.41 2.1459,32.3274 2.0454,31.2252C1.9953,30.6752 2.4477,30.2266 3,30.2266L5.95,30.2266C6.5023,30.2266 6.9416,30.6773 7.0325,31.222C7.1078,31.6738 7.2344,32.1166 7.4105,32.5418C7.7146,33.2758 8.1602,33.9428 8.722,34.5046C9.2838,35.0664 9.9507,35.512 10.6848,35.816C11.1099,35.9921 11.5528,36.1187 12.0045,36.1941C12.5493,36.285 13,36.7243 13,37.2766V40.2266Z"/>
+          <path fill="#4DDDCB" d="M31,2.2266C31,1.6743 31.4486,1.2219 31.9986,1.272C33.1008,1.3725 34.1835,1.6389 35.2095,2.0639C36.5441,2.6167 37.7567,3.4269 38.7782,4.4484C39.7996,5.4698 40.6099,6.6825 41.1627,8.017C41.5877,9.0431 41.8541,10.1257 41.9546,11.2279C42.0047,11.7779 41.5523,12.2266 41,12.2266L38.05,12.2266C37.4977,12.2266 37.0584,11.7759 36.9675,11.2311C36.8922,10.7793 36.7656,10.3365 36.5895,9.9113C36.2854,9.1773 35.8398,8.5104 35.278,7.9486C34.7162,7.3868 34.0493,6.9411 33.3152,6.6371C32.8901,6.461 32.4472,6.3344 31.9955,6.259C31.4507,6.1681 31,5.7288 31,5.1766V2.2266Z"/>
+        </svg>
+        <small aria-live="polite"></small>
+      </button>
+      <a id="repo-link" class="mx-icon-btn" aria-label="打开来源链接" target="_blank" rel="noopener noreferrer" hidden>
+        <!-- MiuixIcons.Symbol.Link · compose-miuix-ui contributors · Apache-2.0 -->
+        <svg width="28" height="28" viewBox="0 0 1330 1330" aria-hidden="true" fill="currentColor"><path d="M 529 801 Q 549 821 572.5 836 Q 596 851 623 861 Q 634 865 643.5 862.5 Q 653 860 660 851 L 679 828 Q 688 818 685.5 807 Q 683 796 670 791 Q 641 779 623 768.5 Q 605 758 588 741 Q 555 708 543 662.5 Q 531 617 543 572 Q 555 527 588 494 L 765 317 Q 799 284 844 272 Q 889 260 934 272 Q 979 284 1012 317 Q 1046 350 1058 395 Q 1070 440 1058 485 Q 1046 530 1012 564 L 935 642 Q 926 651 925.5 663.5 Q 925 676 933 684 L 948 699 Q 960 711 973 710.5 Q 986 710 997 699 L 1072 624 Q 1122 574 1139 507.5 Q 1156 441 1139 374 Q 1122 307 1072 257 Q 1022 207 955.5 190 Q 889 173 822.5 190 Q 756 207 706 257 L 529 434 Q 479 484 461.5 551 Q 444 618 461.5 684.5 Q 479 751 529 801 Z M 257 1072 Q 307 1122 374 1139 Q 441 1156 507.5 1139 Q 574 1122 624 1072 L 801 895 Q 851 845 868 778.5 Q 885 712 868 645.5 Q 851 579 801 529 Q 784 512 764.5 498.5 Q 745 485 723 475 Q 714 471 704 471.5 Q 694 472 685 482 L 669 499 Q 656 513 660 526 Q 664 539 682 548 Q 694 554 711.5 565.5 Q 729 577 741 589 Q 774 622 786 667 Q 798 712 786 757 Q 774 802 741 835 L 564 1012 Q 531 1046 485.5 1058 Q 440 1070 395 1058 Q 350 1046 317 1012 Q 284 979 272 934 Q 260 889 272 844 Q 284 799 317 765 L 380 703 Q 396 687 396.5 674.5 Q 397 662 386 651 L 372 636 Q 362 627 349.5 626.5 Q 337 626 325 638 L 257 706 Q 207 756 190 822.5 Q 173 889 190 955.5 Q 207 1022 257 1072 Z"/></svg>
+      </a>
+      <button id="app-more" class="mx-icon-btn" data-mx-open="app-menu" aria-label="更多" aria-haspopup="menu">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <circle cx="10" cy="3.5" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="10" cy="16.5" r="1.3"/>
+        </svg>
+      </button>
+      <button class="mx-icon-btn" id="favorite-actions" data-mx-open="favorite-menu" aria-label="管理收藏"><mx-symbol name="Add"></mx-symbol></button>
+  </div>
+  <noscript>请启用 JavaScript 使用 AppMarket 网页版。</noscript>
+  <main>
+    <mx-stack fullscreen data-transition="none" data-block-input>
+      <div data-page="main">
+        <mx-pager aria-label="主页面">
+          <section id="today">
+            <div class="quick" data-quick="today"></div>
+            <div id="feed" class="grid"></div>
+          </section>
+          <section id="charts">
+            <div class="quick" data-quick="charts"></div>
+            <div id="chart-kind" role="radiogroup" aria-label="榜单分区" hidden></div>
+            <div id="groups" class="mx-tabs mx-scroll" role="radiogroup" aria-label="榜单分类" hidden></div>
+            <div id="ranking" class="grid"></div>
+            <p id="chart-date" class="hint"></p>
+            <button id="next-chart" class="mx-btn centered" hidden>加载更多</button>
+          </section>
+          <section id="search">
+            <form role="search">
+              <div class="mx-search mx-glass">
+                <mx-symbol name="Search"></mx-symbol>
+                <input type="search" placeholder="搜索应用" aria-label="搜索应用" required maxlength="100" enterkeyhint="search">
+              </div>
+              <button id="cancel-search" type="button" class="mx-icon-btn mx-glass" aria-label="取消"><mx-symbol name="Close1"></mx-symbol></button>
+            </form>
+            <div class="quick" data-quick="search"></div>
+            <div id="search-history" hidden>
+              <div class="heading"><h2>搜索历史</h2><button id="clear-search" class="mx-btn mx-glass">清除历史</button></div>
+              <div id="recent" class="chips"></div>
+            </div>
+            <p id="status" role="status" class="hint"></p>
+            <div id="results" class="grid"></div>
+            <button id="more" class="mx-btn" hidden>加载更多</button>
+            <div id="official" class="chips"></div>
+          </section>
+          <section id="settings"></section>
+        </mx-pager>
+      </div>
+      <section id="saved" data-page="saved" hidden>
+        <div class="quick" data-quick="saved"></div>
+        <div id="selection" hidden><label><input type="checkbox" class="mx-check" id="all-saved"> 全选</label><button class="mx-btn mx-flat" id="cancel-selection">取消</button><button class="mx-btn mx-primary" id="confirm-selection"></button></div>
+        <div id="favorites" class="mx-card"></div>
+        <div class="empty" hidden>暂未收藏应用</div>
+      </section>
+      <section id="sources" data-page="sources" hidden></section>
+      <section id="search-settings" data-page="search-settings" hidden></section>
+      <section id="download-settings" data-page="download-settings" hidden></section>
+      <section id="downloads" data-page="downloads" hidden><div id="history"></div></section>
+      <section id="theme" data-page="theme" hidden></section>
+      <section id="general" data-page="general" hidden></section>
+      <section id="about" data-page="about" hidden>
+        <div class="about-brand"><img src="logo.svg" width="92" height="92" alt=""><h2>AppMarket</h2><span class="mx-summary">网页版</span></div>
+        <div class="mx-subtitle">关于项目</div>
+        <div class="mx-card">
+          <a class="mx-row mx-arrow" href="https://gitlab.com/FengGuan/AppMarket" target="_blank" rel="noopener">GitLab 项目地址</a>
+          <a class="mx-row mx-arrow" href="https://github.com/peacegm365/AppMarket" target="_blank" rel="noopener">GitHub 项目地址</a>
+          <a class="mx-row mx-arrow" href="https://fengguan.gitlab.io/AppMarket/" target="_blank" rel="noopener">项目官网</a>
+          <button class="mx-row mx-arrow" data-app="GitLab:FengGuan/AppMarket">下载 Android 客户端</button>
+        </div>
+        <div class="mx-subtitle">开放源代码许可</div>
+        <div class="mx-card">
+          <a class="mx-row mx-arrow" href="LICENSE.txt" target="_blank" rel="noopener"><span class="mx-grow">AppMarket<small class="mx-summary">GNU General Public License v3.0</small></span></a>
+          <a class="mx-row mx-arrow" href="miuix/LICENSE.txt" target="_blank" rel="noopener"><span class="mx-grow">Miuix Web · 1.0.0rc5<small class="mx-summary">Apache License 2.0</small></span></a>
+        </div>
+        <p class="hint">榜单与目录来自 Komi 和各商店公开页面，名称、图标和应用许可归相应项目所有。下载前请确认发布者及文件来源。</p>
+      </section>
+      <section id="today-detail" data-page="today-detail" aria-labelledby="today-article-title" hidden>
+        <article id="today-article"></article>
+      </section>
+      <section id="detail" data-page="detail" aria-label="应用详情" hidden>
+        <div id="repository" hidden>
+          <mx-pager id="repo-pages" aria-label="仓库详情">
+            <section id="readme" aria-label="README"><article class="mx-card prose"></article></section>
+            <section id="repo-releases" aria-label="Releases" inert></section>
+          </mx-pager>
+        </div>
+        <div id="info"></div>
+        <div id="release-panel">
+          <select id="versions" aria-label="选择发布版本" hidden></select>
+          <div id="release" aria-live="polite"></div>
+          <div class="mx-card"><a id="releases" class="mx-row mx-arrow" target="_blank" rel="noopener noreferrer">查看全部发布版本</a></div>
+        </div>
+      </section>
+      <div class="mx-progressive-blur" aria-hidden="true"></div>
+    </mx-stack>
+  </main>
+  <div class="mx-bar-slot">
+    <nav class="mx-nav" aria-label="主导航">
+      <label><input type="radio" name="page" value="today" aria-controls="today" checked><mx-symbol name="Create"></mx-symbol>今日</label>
+      <label><input type="radio" name="page" value="charts" aria-controls="charts"><mx-symbol name="Play"></mx-symbol>榜单</label>
+      <label><input type="radio" name="page" value="search" aria-controls="search"><mx-symbol name="Search"></mx-symbol>搜索</label>
+      <label><input type="radio" name="page" value="settings" aria-controls="settings"><mx-symbol name="Settings"></mx-symbol>设置</label>
+    </nav>
+  </div>
+  <dialog id="screenshot-viewer" aria-label="预览"><mx-pager></mx-pager></dialog>
+  <div class="mx-menu" id="app-menu" role="menu" aria-label="更多">
+    <button id="share" role="menuitem">分享</button>
+    <button id="other-store" role="menuitem">使用其他应用商店打开</button>
+    <button id="version-history" role="menuitem" hidden>查看历史版本</button>
+  </div>
+  <div class="mx-menu" id="favorite-menu" role="menu" aria-label="收藏管理">
+    <button value="paste" role="menuitem">从剪贴板导入</button>
+    <button value="import" role="menuitem">导入本地 JSON</button>
+    <button value="copy" role="menuitem">导出到剪贴板</button>
+    <button value="export" role="menuitem">导出为本地 JSON</button>
+    <button value="remove" role="menuitem">批量取消收藏</button>
+  </div>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+  <dialog class="mx-dialog mx-glass" id="confirm" aria-labelledby="question">
+    <form method="dialog"><h2 id="question"></h2><p id="explain"></p><div class="mx-actions"><button value="cancel" class="mx-dialog-btn">取消</button><button class="mx-dialog-btn mx-primary" value="ok">确定</button></div></form>
+  </dialog>
+  <dialog id="color-picker" class="mx-dialog mx-glass" aria-labelledby="color-title">
+    <form method="dialog">
+      <h2 id="color-title">强调色</h2>
+      <output id="color-preview"></output>
+      <div id="sv" tabindex="0" role="group" aria-label="饱和度和亮度，左右调整饱和度，上下调整亮度"></div>
+      <mx-color space="HSV" channel="H"></mx-color>
+      <div class="mx-palette" aria-label="预设颜色"></div>
+      <div class="mx-actions">
+        <button class="mx-dialog-btn" value="default">默认</button>
+        <button class="mx-dialog-btn" value="cancel">取消</button>
+        <button class="mx-dialog-btn mx-primary" value="ok">确认</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="download-detail" class="mx-sheet mx-glass" aria-labelledby="download-title">
+    <header class="mx-sheet-header mx-progressive-blur">
+      <div class="mx-bar"><h2 id="download-title"></h2><button class="mx-icon-btn mx-glass" data-mx-close aria-label="关闭"><mx-symbol name="Close1"></mx-symbol></button></div>
+    </header>
+    <div id="download-fields"></div>
+  </dialog>
+</body>
+</html>

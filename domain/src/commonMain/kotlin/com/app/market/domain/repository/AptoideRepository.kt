@@ -1,6 +1,7 @@
 package com.app.market.domain.repository
 
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
@@ -11,6 +12,7 @@ import com.app.market.domain.model.update.ManualUpdateResult
 interface AptoideRepository {
     suspend fun search(keyword: String, page: Int = 0): SearchPage
 
+    suspend fun appComments(app: MarketAppInfo): AppComments
     suspend fun appDetail(packageName: String): AppDetail
 
     suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta

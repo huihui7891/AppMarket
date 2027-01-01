@@ -7,6 +7,7 @@ import com.app.market.domain.model.market.AppComment
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
+import com.app.market.domain.model.today.TodayFeaturedItem
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -40,6 +41,19 @@ internal class TencentApi(private val client: HttpClient, private val config: Te
         return parseTencentSearch(response.bodyAsText())
     }
 
+    private suspend fun listPage(path: String): String {
+        val response = client.get(config.webBase.trimEnd('/') + path) { header(HttpHeaders.UserAgent, UserAgent) }
+        if (!response.status.isSuccess()) throw MarketException("应用宝列表请求失败 HTTP ${response.status.value}")
+        return response.bodyAsText()
+    }
+
+    suspend fun rankedApps(games: Boolean): SearchPage {
+        val path = if (games) "/hot-game-list" else "/popular-app-list"
+        return parseTencentList(listPage(path), path, if (games) "yybn_hotgame_morelist" else "yybn_popapp_morelist")
+    }
+
+    suspend fun recommendations(): List<TodayFeaturedItem> = parseTencentRecommendations(listPage("/recommend-list"))
+
     suspend fun detail(packageName: String): TencentDetail {
         if (packageName.isBlank()) throw MarketException("应用宝缺少应用包名")
         // 腾讯应用元数据接口提供网页没有暴露的真实 version_code，避免按版本名称猜测更新。
@@ -62,8 +76,9 @@ internal class TencentApi(private val client: HttpClient, private val config: Te
         return parseTencentComments(response.bodyAsText())
     }
 
-    suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta {
-        val record = detail(app.packageName)
+    suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta = downloadMeta(app, detail(app.packageName))
+
+    fun downloadMeta(app: MarketAppInfo, record: TencentDetail): DownloadMeta {
         val current = record.detail.app
         if (current.downloadBlockReason.isNotBlank()) throw MarketException(current.downloadBlockReason)
         return DownloadMeta(

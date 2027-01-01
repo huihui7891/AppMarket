@@ -1,5 +1,6 @@
 package com.app.market.data.remote.apkpure
 
+import com.app.market.data.remote.marketDate
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
@@ -40,7 +41,9 @@ private val ApkPureLinkPattern =
     Regex("""href="https://apkpure\.com/([^"/?#]+)/([A-Za-z0-9_.\-]+)""")
 private val ApkPureNamePattern = Regex("""<p class="p1">([^<]+)</p>""")
 private val ApkPureDevPattern = Regex("""<p class="p2">([^<]+)</p>""")
-private val ApkPureIconPattern = Regex("""<img[^>]+?src="([^"]+)"""")
+private val ApkPureIconPattern = Regex("""<img\b[^>]*?\bsrc="(https://[^"]+/icon\.png[^"]*)"""")
+private val ApkPureChanges = Regex("""class="whats-new-container">[\s\S]*?<p class="text">([\s\S]*?)</p>""")
+private val ApkPureScore = Regex("""<span class="star">([\d.]+)</span>""")
 private val ApkPureLdJsonPattern = Regex("""<script type="application/ld\+json">([\s\S]*?)</script>""")
 private val ApkPureVersionCodePattern = Regex(""""versionCode":"?(\d+)""")
 private val ApkPureVersionNamePattern = Regex(""""versionName":"([^"]+)"""")
@@ -61,10 +64,13 @@ internal class ApkPureApi(
         val seen = mutableSetOf<String>()
         for (match in ApkPureLinkPattern.findAll(html)) {
             val packageName = match.groupValues[2]
-            if (!seen.add(packageName.lowercase())) continue
-            val block = html.substring(match.range.first, minOf(html.length, match.range.first + 900))
+            if ('.' !in packageName) continue
+            // 首条品牌卡的图标、名称分属两个链接，普通结果共享一个链接。
+            val end = html.indexOfAny(listOf("</dl>", "<ul class=\"brand-middle\">", "</li>"), match.range.last)
+            if (end < 0) continue
+            val block = html.substring(match.range.first, end)
             val name = ApkPureNamePattern.find(block)?.groupValues?.get(1)?.cleanHtml() ?: continue
-            if (name.isBlank()) continue
+            if (name.isBlank() || !seen.add(packageName.lowercase())) continue
             val developer = ApkPureDevPattern.find(block)?.groupValues?.get(1)?.cleanHtml().orEmpty()
             val icon = ApkPureIconPattern.find(block)?.groupValues?.get(1).orEmpty()
             apps.add(
@@ -75,9 +81,9 @@ internal class ApkPureApi(
                     publisherName = developer,
                     versionName = "",
                     versionCode = 0L,
-                    icon = icon,
+                    icon = icon.imageUrl(),
                     apkSize = 0L,
-                    ratingScore = 0.0,
+                    ratingScore = ApkPureScore.find(block)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0,
                     openLink = "${config.siteBaseUrl}/${match.groupValues[1]}/$packageName",
                     source = AppSource.APKPURE,
                 ),
@@ -92,6 +98,9 @@ internal class ApkPureApi(
             ?: throw MarketException("APKPure 未收录该应用")
         val html = fetchHtml(detailUrl)
         val ld = parseApplicationLdJson(html)
+        if (ld.isEmpty()) throw MarketException("APKPure 未返回应用详情")
+        val downloads = ld.aptObject("interactionStatistic")
+        val category = ld.aptString("applicationSubCategory").ifBlank { ld.aptString("applicationCategory").removeSuffix("Application") }
         val versionName = ApkPureVersionNamePattern.find(html)?.groupValues?.get(1)
             ?: ld.aptString("version")
         val versionCode = ApkPureVersionCodePattern.find(html)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
@@ -103,25 +112,29 @@ internal class ApkPureApi(
             publisherName = ld.aptObject("publisher").aptString("name"),
             versionName = versionName,
             versionCode = versionCode,
-            icon = ld.aptArray("screenshot").orEmpty().firstOrNull()?.aptString("url").orEmpty(),
+            icon = ApkPureIconPattern.find(html)?.groupValues?.get(1).orEmpty().imageUrl(),
             apkSize = 0L,
             ratingScore = ld.aptObject("aggregateRating").aptString("ratingValue").toDoubleOrNull() ?: 0.0,
-            changeLog = "",
+            changeLog = ApkPureChanges.find(html)?.groupValues?.get(1)?.cleanHtml().orEmpty(),
+            category = category,
+            downloadCount = downloads?.takeIf { it.aptString("interactionType").endsWith("DownloadAction") }
+                ?.aptString("userInteractionCount")?.toLongOrNull() ?: 0L,
             openLink = detailUrl,
             source = AppSource.APKPURE,
         )
         val screenshots = ld.aptArray("screenshot").orEmpty().mapNotNull { shot ->
-            val url = shot.aptString("url")
+            val url = shot.aptString("url").imageUrl()
             if (url.isBlank()) null else AppScreenshot(url, ScreenshotOrientation.PORTRAIT)
         }
         return AppDetail(
             app = app,
             brief = description.take(200),
             introduction = description,
-            changeLog = "",
-            category = ld.aptString("applicationCategory"),
+            changeLog = app.changeLog,
+            category = app.category,
             ageClassification = "",
-            downloadCount = 0L,
+            downloadCount = app.downloadCount,
+            updateTime = marketDate(ld.aptString("datePublished")),
             registrationNum = "",
             privacyUrl = "",
             screenshots = screenshots,
@@ -135,7 +148,7 @@ internal class ApkPureApi(
         val url = "${config.downloadBaseUrl}/b/APK/${app.packageName}?version=latest"
         val size = runCatching {
             val response = client.head(url) { header(HttpHeaders.UserAgent, ApkPureUserAgent) }
-            response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
+            if (response.status.isSuccess()) response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L else 0L
         }.getOrDefault(0L)
         return DownloadMeta(
             appId = app.appId,
@@ -192,7 +205,11 @@ internal fun apkPureStableId(packageName: String): Long {
     return hash.absoluteValue.coerceAtLeast(1L)
 }
 
-private fun String.cleanHtml(): String = ApkPureHtmlTag.replace(this, "").trim()
+private fun String.imageUrl(): String = replace("&amp;", "&")
+    .replaceFirst("https://image-eo.winudf.com/", "https://image.winudf.com/")
+
+private fun String.cleanHtml(): String = replace(Regex("""<br\s*/?>"""), "\n")
+    .replace(ApkPureHtmlTag, "").replace("&amp;", "&").trim()
 
 private fun JsonElement?.aptObject(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
 

@@ -37,7 +37,12 @@ internal data class FdroidApiConfig(
     val indexedSearch: Boolean = false,
 )
 
-
+internal val IzzyApiConfig = FdroidApiConfig(
+    siteBase = "https://apt.izzysoft.de/fdroid",
+    repoBase = "https://apt.izzysoft.de/fdroid/repo",
+    source = AppSource.IZZYONDROID,
+    indexedSearch = true,
+)
 
 internal const val FdroidApiUserAgent = "AppMarket (F-Droid source; +https://github.com/YXBwbWFya2V0/AppMarket)"
 
@@ -273,6 +278,7 @@ internal class FdroidApi(
             downloadCount = 0L,
             registrationNum = "",
             privacyUrl = "",
+            updateTime = latest?.added?.takeIf { it > 0L } ?: lastUpdated,
             screenshots = phoneScreenshots().take(MaxScreenshots).map {
                 AppScreenshot(url = assetUrl(it.name), orientation = ScreenshotOrientation.PORTRAIT)
             },
@@ -301,9 +307,9 @@ internal class FdroidApi(
     /** 手机截图本地化挑选：zh-CN -> en-US -> 任一非空语言。 */
     private fun FdroidAppFragment.phoneScreenshots(): List<FdroidIndexAsset> {
         val phone = screenshots?.phone ?: return emptyList()
-        return (phone["zh-CN"] ?: phone["en-US"] ?: phone.values.firstOrNull { it.isNotEmpty() })
-            .orEmpty()
-            .filter { it.name.isNotBlank() }
+        return (sequenceOf(phone["zh-CN"], phone["en-US"]) + phone.values.asSequence())
+            .filterNotNull().map { assets -> assets.filter { it.name.isNotBlank() } }
+            .firstOrNull { it.isNotEmpty() }.orEmpty()
     }
 
     /** 索引读取失败不阻断详情/下载：静默降级到轻量 API 路径。 */
@@ -318,7 +324,7 @@ internal class FdroidApi(
 
     /** 仓库相对路径（/pkg/xxx）拼接为直链；空路径返回空串。 */
     private fun assetUrl(path: String): String =
-        path.takeIf { it.isNotBlank() }?.let { "${config.repoBase.trimEnd('/')}$it" }.orEmpty()
+        path.takeIf { it.isNotBlank() }?.let { "${config.repoBase.trimEnd('/')}/${it.trimStart('/')}" }.orEmpty()
 
     private fun List<String>.normalizedSigners(): List<String> =
         map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
@@ -406,8 +412,7 @@ internal class FdroidApi(
     }
 
     private suspend fun historicalVersionsViaApi(packageName: String, offset: Int): HistoricalVersionPage {
-        val versions = packageVersions(packageName)
-            ?: throw MarketException("F-Droid 未收录该应用")
+        val versions = packageVersions(packageName) ?: return HistoricalVersionPage(emptyList(), null)
         val identity = resolveIdentity(packageName)
         val sorted = versions.sorted
         val window = sorted.drop(offset.coerceAtLeast(0)).take(HistoryPageSize)
@@ -559,7 +564,8 @@ internal class FdroidApi(
         this?.displayName?.takeIf { it.isNotBlank() } ?: packageName
 
     private fun sitePage(packageName: String): String =
-        "${config.siteBase.trimEnd('/')}/en/packages/$packageName"
+        if (config.indexedSearch) "${config.siteBase}/index/apk/$packageName"
+        else "${config.siteBase.trimEnd('/')}/en/packages/$packageName"
 
     // endregion
 

@@ -4,10 +4,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.key
 import androidx.compose.ui.geometry.Rect
-import com.app.market.ui.screen.oobeExpandFrom
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.app.market.ui.screen.oobeReveal
 import androidx.compose.ui.zIndex
 import com.app.market.ui.screen.OobeExpandMillis
-import com.app.market.ui.screen.oobeRevealProgress
+import com.app.market.ui.screen.OobeTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Image
@@ -337,14 +338,14 @@ fun App(
                                         contentScale = ContentScale.Crop,
                                     )
                                 }
+                                val startButton = rememberGraphicsLayer()
+                                val origin = startBounds
+                                val appTransition = origin?.let { OobeTransition(expansion.value) }
                                 if (oobeVisibility.showNavigation || enteringApp) {
-                                    val origin = startBounds
                                     val home = Modifier.fillMaxSize()
-                                    Box(if (origin == null) home else home.zIndex(1f).oobeExpandFrom(
-                                        origin,
-                                        progress = { oobeRevealProgress(expansion.value) },
-                                        opacity = { if (oobeRevealProgress(expansion.value) > 0f) 1f else 0f },
-                                    )) {
+                                    Box(if (origin != null && appTransition != null) {
+                                        home.zIndex(1f).oobeReveal(startButton, origin, appTransition)
+                                    } else home) {
                                         key(homeSession) {
                                             AppNavigation(
                                                 externalDetailLink = externalDetailLink,
@@ -367,7 +368,7 @@ fun App(
                                     }
                                 }
                                 if (oobeVisibility.showOnboarding) {
-                                    OobeScreen(enteringApp = enteringApp, appEnterProgress = { expansion.value }) { bounds ->
+                                    OobeScreen(appTransition, startButton) { bounds ->
                                         if (startBounds == null) {
                                             // A replay must land on the configured home tab, not the Misc route.
                                             if (oobeRequested) homeSession++

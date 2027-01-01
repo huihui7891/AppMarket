@@ -1,6 +1,7 @@
 package com.app.market.data.repository
 
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.installed.InstalledPackage
 import com.app.market.domain.model.market.AppCategory
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
@@ -12,10 +13,14 @@ import com.app.market.domain.model.market.GameSubCategory
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.ModuleAsset
 import com.app.market.domain.model.market.SearchPage
+import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.domain.model.today.TodayArticle
 import com.app.market.domain.model.today.TodayFeedPage
+import com.app.market.domain.model.today.TodayFeaturedItem
 import com.app.market.domain.model.update.ManualUpdateRequest
 import com.app.market.domain.model.update.ManualUpdateResult
+import com.app.market.domain.model.update.ManualUpdateStatus
+import com.app.market.domain.repository.InstalledPackagesRepository
 import com.app.market.domain.repository.HonorRepository
 import com.app.market.domain.repository.HuaweiRepository
 import com.app.market.domain.repository.MarketRepository
@@ -35,6 +40,10 @@ import com.app.market.domain.repository.TodayRepository
 import com.app.market.domain.repository.TapTapRepository
 import com.app.market.domain.repository.VivoRepository
 import com.app.market.domain.repository.WandoujiaRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
@@ -57,6 +66,9 @@ internal class MarketSourceRepositoryImpl(
     private val tencent: TencentRepository,
     private val box7723: Box7723Repository,
     private val fdroid: FdroidRepository,
+    private val izzy: FdroidRepository,
+    private val installedPackages: InstalledPackagesRepository,
+    private val catalog: com.app.market.data.remote.StoreCatalogApi,
     private val apkPure: ApkPureRepository,
     private val aptoide: AptoideRepository,
     private val releaseSource: ReleaseSourceRepository,
@@ -79,6 +91,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.TENCENT -> tencent.search(keyword, page)
         AppSource.BOX7723 -> box7723.search(keyword, page)
         AppSource.FDROID -> fdroid.search(keyword, page)
+        AppSource.IZZYONDROID -> izzy.search(keyword, page)
+        AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalog.search(source, keyword, page)
         AppSource.APKPURE -> apkPure.search(keyword, page)
         AppSource.APTOIDE -> aptoide.search(keyword, page)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.search(source, keyword, page)
@@ -103,6 +117,7 @@ internal class MarketSourceRepositoryImpl(
 
     /** Prefer the installed application icon; retain the source icon when unavailable. */
     private suspend fun MarketAppInfo.withRealName(): MarketAppInfo {
+        if (!hasPackageName) return this
         val label = try {
             com.app.market.data.platform.installedAppLabel(packageName)
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -154,6 +169,13 @@ internal class MarketSourceRepositoryImpl(
         source == AppSource.GOOGLE && updatePrefs.googlePlayEngine.value != "aurorastore" -> google.webpageCategoryApps(optionId ?: error("Google Play 分类尚未加载"), page)
         source == AppSource.GOOGLE -> google.rankedApps(page, chart, category)
         category == AppCategory.GAMES && source == AppSource.TAPTAP -> tapTap.rankedGames(ranking, page)
+        source == AppSource.WANDOUJIA -> wandoujia.catalog(category, page)
+        source == AppSource.APPCHINA -> appchina.catalog(category, page)
+        source == AppSource.TENCENT || source == AppSource.MEIZU -> when {
+            page != 0 -> SearchPage(emptyList(), false)
+            source == AppSource.TENCENT -> tencent.rankedApps(category == AppCategory.GAMES)
+            else -> catalog.flymeRanking(category == AppCategory.GAMES)
+        }
         source == AppSource.HUAWEI -> huawei.rankedApps(games = category == AppCategory.GAMES, page = page)
         source == AppSource.OPPO -> oppo.categoryApps(
             games = category == AppCategory.GAMES,
@@ -200,6 +222,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.TENCENT -> tencent.appDetail(packageName)
         AppSource.BOX7723 -> box7723.appDetail(resolveStoreAppId(source, packageName, appId) { box7723.search(it, 0) })
         AppSource.FDROID -> fdroid.appDetail(packageName)
+        AppSource.IZZYONDROID -> izzy.appDetail(packageName)
+        AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalog.detail(source, appId, packageName)
         AppSource.APKPURE -> apkPure.appDetail(packageName)
         AppSource.APTOIDE -> aptoide.appDetail(packageName)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.appDetail(source, appId, packageName)
@@ -209,7 +233,12 @@ internal class MarketSourceRepositoryImpl(
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments {
         if (!source.capabilities.supportsComments) return AppComments(emptyList(), 0L)
         when (source) {
+            AppSource.LENOVO, AppSource.BOX4399 -> return catalog.comments(app)
+            AppSource.COOLAPK -> return coolapk.appComments(app)
+            AppSource.TAPTAP -> return tapTap.appComments(app)
+            AppSource.APTOIDE -> return aptoide.appComments(app)
             AppSource.KUAIBAO -> return kuaibao.appComments(app)
+            AppSource.BOX7723 -> return box7723.appComments(app.appId)
             AppSource.APPCHINA -> return appchina.appComments(app)
             AppSource.TENCENT -> return tencent.appComments(app)
             else -> Unit
@@ -253,6 +282,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.TENCENT -> tencent.downloadMeta(app)
         AppSource.BOX7723 -> box7723.downloadMeta(app)
         AppSource.FDROID -> fdroid.downloadMeta(app)
+        AppSource.IZZYONDROID -> izzy.downloadMeta(app)
+        AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalog.download(app)
         AppSource.APKPURE -> apkPure.downloadMeta(app)
         AppSource.APTOIDE -> aptoide.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
@@ -281,6 +312,8 @@ internal class MarketSourceRepositoryImpl(
         AppSource.TENCENT -> tencent.downloadMeta(app)
         AppSource.BOX7723 -> box7723.downloadMeta(app)
         AppSource.FDROID -> fdroid.downloadMeta(app)
+        AppSource.IZZYONDROID -> izzy.downloadMeta(app)
+        AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalog.download(app)
         AppSource.APKPURE -> apkPure.downloadMeta(app)
         AppSource.APTOIDE -> aptoide.downloadMeta(app)
         AppSource.GITHUB, AppSource.GITLAB -> releaseSource.downloadMeta(source, app)
@@ -313,12 +346,52 @@ internal class MarketSourceRepositoryImpl(
         AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
         AppSource.BOX7723 -> flow { emit(emptyList()) }
         AppSource.FDROID -> flow { emit(fdroid.checkUpdates()) }
-        // APKPure 网页端没有版本接口，不提供独立更新来源
+        AppSource.IZZYONDROID -> flow { emit(izzy.checkUpdates()) }
+        AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalogUpdates(source)
         AppSource.APKPURE -> flow { emit(emptyList()) }
         AppSource.APTOIDE -> flow { emit(aptoide.checkUpdates()) }
         AppSource.GITHUB, AppSource.GITLAB -> flow { emit(releaseSource.checkUpdates(source)) }
         AppSource.LSPOSED -> flow { emit(lsposed.checkUpdates()) }
     }).map { it.withRealNames() }
+
+    private suspend fun catalogUpdate(source: AppSource, local: InstalledPackage): ManualUpdateResult {
+        val remote = catalog.latest(source, local.packageName, local.versionCode)
+            ?: return ManualUpdateResult(ManualUpdateStatus.NOT_FOUND)
+        if (remote.versionCode <= local.versionCode || remote.isDownloadBlocked()) {
+            return ManualUpdateResult(ManualUpdateStatus.RECOGNIZED_NO_UPDATE)
+        }
+        return ManualUpdateResult(ManualUpdateStatus.UPDATE_AVAILABLE, remote.withLocal(local))
+    }
+
+    // 三家目录仅支持单包查询。分批限流，逐批发出累计结果，超时前已发现的更新仍可展示。
+    private fun catalogUpdates(source: AppSource): Flow<List<MarketAppInfo>> = flow {
+        val installed = installedPackages.installed().filter { it.versionCode > 0 && it.packageName.isNotBlank() }
+            .distinctBy { it.packageName }.sortedBy { it.isSystemApp }
+        val updates = mutableListOf<MarketAppInfo>()
+        var succeeded = false
+        var failure: Throwable? = null
+        for (batch in installed.chunked(8)) {
+            val results = coroutineScope {
+                batch.map { local -> async {
+                    try {
+                        Result.success(catalogUpdate(source, local).app)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                } }.awaitAll()
+            }
+            val previous = updates.size
+            for (result in results) {
+                result.onSuccess { succeeded = true; if (it != null) updates += it }
+                    .onFailure { failure = it }
+            }
+            if (updates.size != previous) emit(updates.toList())
+        }
+        if (!succeeded) failure?.let { throw it }
+        if (updates.isEmpty()) emit(emptyList())
+    }
 
     override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult =
         when (source) {
@@ -340,6 +413,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.TENCENT -> tencent.checkManualUpdate(request)
             AppSource.BOX7723 -> market.checkManualUpdate(request)
             AppSource.FDROID -> fdroid.checkManualUpdate(request)
+            AppSource.IZZYONDROID -> izzy.checkManualUpdate(request)
+            AppSource.LENOVO, AppSource.MEIZU, AppSource.BOX4399 -> catalogUpdate(source, request.toInstalledPackage())
             AppSource.APKPURE -> market.checkManualUpdate(request)
             AppSource.APTOIDE -> aptoide.checkManualUpdate(request)
             AppSource.GITHUB, AppSource.GITLAB -> releaseSource.checkManualUpdate(source, request)
@@ -349,34 +424,57 @@ internal class MarketSourceRepositoryImpl(
     override suspend fun goldMiFeed(source: AppSource, page: Int, pageSize: Int): TodayFeedPage =
         when (source) {
             AppSource.OPPO -> oppo.beautyFeed(page, pageSize)
-            // 豌豆荚 / 三星 / 华为 / 荣耀无独立今日内容，回退小米商店今日
-            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.SAMSUNG, AppSource.HUAWEI, AppSource.HONOR ->
+            // 三星 / 华为 / 荣耀无独立今日内容，回退小米商店今日
+            AppSource.XIAOMI, AppSource.SAMSUNG, AppSource.HUAWEI, AppSource.HONOR ->
                 today.goldMiFeed(page, pageSize)
 
             AppSource.VIVO -> vivo.auroraFeed(page, pageSize)
             AppSource.TAPTAP -> tapTap.todayFeed(page, pageSize)
             // 酷安无独立今日内容，回退小米商店今日
             AppSource.COOLAPK -> today.goldMiFeed(page, pageSize)
-            // 好游快爆提供推荐流（KuaibaoApi.recommendations）；其余来源走小米今日
+            AppSource.WANDOUJIA, AppSource.APPCHINA -> {
+                val feed = if (source == AppSource.WANDOUJIA) wandoujia.catalog(null, page) else appchina.catalog(null, page)
+                TodayFeedPage(feed.items.map { app ->
+                    val id = if (source == AppSource.WANDOUJIA) app.appId.toString() else app.packageName
+                    TodayFeaturedItem(id, app.displayName, app.summaryText, app.icon, app, showTitleLabel = false)
+                }, hasMore = feed.hasMore)
+            }
+            AppSource.TENCENT, AppSource.MEIZU -> {
+                val items = when {
+                    page != 0 -> emptyList()
+                    source == AppSource.TENCENT -> tencent.recommendations()
+                    else -> catalog.flymeRecommendations()
+                }
+                TodayFeedPage(items, hasMore = false)
+            }
             AppSource.KUAIBAO -> kuaibao.recommendations(page)
-            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
+            AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID,
+            AppSource.LENOVO, AppSource.BOX4399, AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.goldMiFeed(page, pageSize)
         }
 
     override suspend fun todayArticle(source: AppSource, rId: String): TodayArticle =
         when (source) {
             AppSource.OPPO -> oppo.beautyArticle(rId)
-            AppSource.XIAOMI, AppSource.WANDOUJIA, AppSource.SAMSUNG, AppSource.HUAWEI, AppSource.HONOR ->
+            AppSource.XIAOMI, AppSource.SAMSUNG, AppSource.HUAWEI, AppSource.HONOR ->
                 today.todayArticle(rId)
 
             AppSource.VIVO -> vivo.auroraArticle(rId)
             AppSource.TAPTAP -> tapTap.todayArticle(rId)
             AppSource.COOLAPK -> today.todayArticle(rId)
+            AppSource.WANDOUJIA, AppSource.APPCHINA, AppSource.TENCENT, AppSource.MEIZU -> {
+                val detail = when (source) {
+                    AppSource.WANDOUJIA -> wandoujia.appDetail(rId.toLong())
+                    AppSource.APPCHINA -> appchina.appDetail(0L, rId)
+                    else -> appDetail(source, 0L, rId, null)
+                }
+                TodayArticle(rId, detail.app.displayName, headerImage = detail.screenshots.firstOrNull()?.url.orEmpty(),
+                    richTextHtml = detail.introduction, app = detail.app, showTitleLabel = false)
+            }
             // 好游快爆没有图文体系，rId 是站内应用 id，直接用应用详情拼内容
             AppSource.KUAIBAO -> kuaibao.article(rId)
-            AppSource.APPCHINA, AppSource.TENCENT, AppSource.BOX7723, AppSource.FDROID,
-            AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
+            AppSource.BOX7723, AppSource.FDROID, AppSource.IZZYONDROID,
+            AppSource.LENOVO, AppSource.BOX4399, AppSource.APKPURE, AppSource.APTOIDE, AppSource.GOOGLE,
             AppSource.GITHUB, AppSource.LSPOSED, AppSource.GITLAB -> today.todayArticle(rId)
         }
 

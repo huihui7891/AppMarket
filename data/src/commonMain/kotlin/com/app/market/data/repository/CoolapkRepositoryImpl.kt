@@ -5,6 +5,7 @@ import com.app.market.data.remote.coolapk.CoolapkAppRecord
 import com.app.market.data.remote.coolapk.toMarketAppInfo
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
+import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppComment
 import com.app.market.domain.model.market.AppScreenshot
@@ -32,6 +33,11 @@ internal class CoolapkRepositoryImpl(
         SearchPage(items = items.map(CoolapkAppRecord::toMarketAppInfo), hasMore = items.isNotEmpty())
     }
 
+    override suspend fun appComments(app: MarketAppInfo): AppComments {
+        val items = api.comments(app.appId).map { AppComment(it.userName, it.content, it.score) }
+        return AppComments(items, items.size.toLong())
+    }
+
     override suspend fun appDetail(packageName: String): AppDetail = withContext(Dispatchers.Default) {
         val record = retryMarket("应用详情") { api.detail(packageName) }
         val app = record.toMarketAppInfo()
@@ -48,11 +54,7 @@ internal class CoolapkRepositoryImpl(
             privacyUrl = record.privacyUrl,
             screenshots = record.screenshots.map { AppScreenshot(it, ScreenshotOrientation.PORTRAIT) },
             commentCount = record.commentCount,
-            comments = runCatching {
-                api.comments(record.appId).map {
-                    AppComment(userName = it.userName, content = it.content, score = it.score)
-                }
-            }.getOrDefault(emptyList()),
+            comments = emptyList(),
             sameDeveloperApps = emptyList(),
         )
     }

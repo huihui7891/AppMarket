@@ -438,7 +438,7 @@ suspend fun getItems(packages: List<String>, fillSizes: Boolean = true, strict: 
         if (!response.status.isSuccess()) throw MarketException("Google Play 网页搜索失败（HTTP ${response.status.value}）")
         val results = GoogleHtmlCards.parse(response.bodyAsText())
         if (results.isEmpty()) throw MarketException("Google Play 网页未返回可解析的搜索结果")
-        return results
+        return results.filterNot { it.offerType == 3 }
     }
 
     private val webCategoryCache = mutableMapOf<String, List<GoogleAppRecord>>()

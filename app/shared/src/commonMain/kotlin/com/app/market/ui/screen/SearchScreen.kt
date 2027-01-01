@@ -59,6 +59,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.app.market.domain.model.download.DownloadState
 import com.app.market.domain.model.market.AppSource
+import com.app.market.domain.model.market.isDownloadBlocked
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.resources.Res
 import com.app.market.resources.cancel
@@ -76,6 +77,7 @@ import com.app.market.resources.proxy_unreachable
 import com.app.market.resources.proxy_unreachable_hint
 import com.app.market.resources.source_unreachable
 import com.app.market.resources.open
+import com.app.market.resources.download_unavailable
 import com.app.market.resources.reserve
 import com.app.market.resources.search_hint
 import com.app.market.resources.search_history
@@ -519,7 +521,9 @@ private fun SearchResultsList(
                 AppRow(
                     app = app,
                     modifier = Modifier.animateItem(placementSpec = null),
-                    actionText = when (item.actionKind) {
+                    actionText = if (app.isDownloadBlocked() && item.actionKind != AppActionKind.OPEN) {
+                        stringResource(Res.string.download_unavailable)
+                    } else when (item.actionKind) {
                         AppActionKind.INSTALL -> installText
                         AppActionKind.UPDATE -> updateText
                         AppActionKind.OPEN -> openText

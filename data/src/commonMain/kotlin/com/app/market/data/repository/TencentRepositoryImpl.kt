@@ -8,6 +8,7 @@ import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.MarketAppInfo
 import com.app.market.domain.model.market.SearchPage
+import com.app.market.domain.model.today.TodayFeaturedItem
 import com.app.market.domain.model.update.ManualUpdateRequest
 import com.app.market.domain.model.update.ManualUpdateResult
 import com.app.market.domain.model.update.ManualUpdateStatus
@@ -35,6 +36,8 @@ internal class TencentRepositoryImpl(private val api: TencentApi, private val in
         }
         result.copy(items = (listOfNotNull(exact) + items).distinctBy { it.packageName.lowercase() })
     }
+    override suspend fun rankedApps(games: Boolean): SearchPage = api.rankedApps(games)
+    override suspend fun recommendations(): List<TodayFeaturedItem> = api.recommendations()
     override suspend fun appDetail(packageName: String): AppDetail = api.detail(packageName).detail
     override suspend fun appComments(app: MarketAppInfo): AppComments = api.appComments(app)
     override suspend fun downloadMeta(app: MarketAppInfo): DownloadMeta = api.downloadMeta(app)
@@ -52,17 +55,18 @@ internal class TencentRepositoryImpl(private val api: TencentApi, private val in
         if (remote.versionCode <= request.versionCode || remote.downloadBlockReason.isNotBlank()) {
             return ManualUpdateResult(ManualUpdateStatus.RECOGNIZED_NO_UPDATE)
         }
-        return ManualUpdateResult(ManualUpdateStatus.UPDATE_AVAILABLE, remote.withLocal(InstalledPackage(
-            packageName = request.packageName, versionCode = request.versionCode, versionName = request.versionName,
-            isSystemApp = request.isSystemApp, installedBy = request.installedBy, splits = request.splits,
-            oldApkHash = request.oldApkHash, apkSource = request.apkSource,
-        )))
+        return ManualUpdateResult(ManualUpdateStatus.UPDATE_AVAILABLE, remote.withLocal(request.toInstalledPackage()))
     }
     private suspend fun findApp(packageName: String): MarketAppInfo? = try { api.detail(packageName).detail.app }
         catch (_: AppNotListedException) { null }
 }
 
-private fun MarketAppInfo.withLocal(local: InstalledPackage): MarketAppInfo = copy(
+internal fun ManualUpdateRequest.toInstalledPackage() = InstalledPackage(
+    packageName = packageName, versionCode = versionCode, versionName = versionName,
+    isSystemApp = isSystemApp, installedBy = installedBy, splits = splits, oldApkHash = oldApkHash, apkSource = apkSource,
+)
+
+internal fun MarketAppInfo.withLocal(local: InstalledPackage): MarketAppInfo = copy(
     isSystemApp = local.isSystemApp, installedVersionName = local.versionName, installedVersionCode = local.versionCode,
     installedBaseApkPath = local.baseApkPath, installedOldApkHash = local.oldApkHash, installedSplits = local.splits,
 )

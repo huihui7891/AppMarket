@@ -2,9 +2,11 @@ package com.app.market.data.remote.appchina
 
 import com.app.market.data.platform.debugLog
 import com.app.market.data.remote.urlEncodeParameters
+import com.app.market.data.remote.marketDate
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
+import com.app.market.domain.model.market.AppCategory
 import com.app.market.domain.model.market.AppComment
 import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
@@ -27,9 +29,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPath
 import io.ktor.http.isSuccess
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +61,15 @@ internal class AppchinaApi(
         return parseAppchinaSearch(request(path, acceptJson = true))
     }
 
+    suspend fun catalog(category: AppCategory?, page: Int): SearchPage {
+        val path = when (category) {
+            null -> "index"
+            AppCategory.APPS -> "top/soft"
+            AppCategory.GAMES -> "top/game"
+        }
+        return parseAppchinaSearch(request("/ajax/$path/${page + 1}", acceptJson = true))
+    }
+
     suspend fun appDetail(appId: Long, packageName: String): AppDetail {
         val targetPackage = packageName.ifBlank {
             throw MarketException("应用汇缺少包名，无法加载应用详情")
@@ -83,7 +91,7 @@ internal class AppchinaApi(
         val parsed = parseDetail(fetchDetailPage(targetPackage), targetPackage, app.appId)
         val url = parsed.downloadUrl
         if (url.isBlank()) throw MarketException("应用汇未提供该版本的下载地址")
-        val size = parsed.apkSize.takeIf { it > 0L } ?: sizeOf(url).takeIf { it > 0L } ?: app.apkSize
+        val size = sizeOf(url)
         return DownloadMeta(
             appId = parsed.appId.takeIf { it > 0L } ?: app.appId,
             packageName = parsed.packageName.ifBlank { targetPackage },
@@ -190,7 +198,7 @@ internal class AppchinaApi(
     /** HEAD 获取 APK 实际大小；失败时返回 0 交由上层回退。 */
     private suspend fun sizeOf(url: String): Long = runCatching {
         val response = client.head(url) { header(HttpHeaders.UserAgent, MobileUserAgent) }
-        response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
+        if (response.status.isSuccess()) response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L else 0L
     }.getOrDefault(0L)
 
     companion object {
@@ -237,7 +245,7 @@ internal class AppchinaApi(
                 commentCount = commentCount,
                 category = category,
                 publisherName = publisher,
-                updateTime = parseAppchinaDate(updateText),
+                updateTime = marketDate(updateText),
                 introduction = introduction,
                 changeLog = changeLog,
                 screenshots = screenshots,
@@ -303,8 +311,8 @@ private val AppchinaJson = Json { ignoreUnknownKeys = true; isLenient = true; co
 internal fun parseAppchinaSearch(text: String): SearchPage {
     val response = runCatching { AppchinaJson.decodeFromString<AppchinaSearchResponse>(text) }
         .getOrElse { error ->
-            debugLog("AppchinaApi") { "Invalid search payload: ${text.take(200)}" }
-            throw MarketException("应用汇搜索返回了无效数据", error)
+            debugLog("AppchinaApi") { "Invalid list payload: ${text.take(200)}" }
+            throw MarketException("应用汇列表返回了无效数据", error)
         }
     val items = response.list.mapNotNull(::appchinaAppInfo)
     return SearchPage(items = items, hasMore = !response.nextPage.isNullOrBlank() && response.list.isNotEmpty())
@@ -335,8 +343,8 @@ internal fun parseAppchinaHistory(
             minSdkVersion = item.sdkVersion,
             downloadUrl = url,
             size = item.size,
-            createdAt = parseAppchinaDate(item.createTime),
-            updatedAt = parseAppchinaDate(item.lastUpdate),
+            createdAt = marketDate(item.createTime),
+            updatedAt = marketDate(item.lastUpdate),
         )
     }
     val total = response.total.takeIf { it > 0 } ?: response.listSize
@@ -390,6 +398,7 @@ private fun appchinaAppInfo(item: AppchinaSearchItem): MarketAppInfo? {
         apkSize = parseAppchinaSize(item.size),
         ratingScore = parseAppchinaRating(item.likePercentage),
         openLink = appchinaOpenLink(packageName),
+        summaryText = item.shortDesc,
         source = AppSource.APPCHINA,
     )
 }
@@ -429,11 +438,6 @@ internal fun parseAppchinaRating(raw: String): Double {
     val percent = AppchinaRatingRegex.find(raw)?.groupValues?.get(1)?.toDoubleOrNull() ?: return 0.0
     return (percent / 20.0).coerceIn(0.0, 5.0)
 }
-
-@OptIn(ExperimentalTime::class)
-internal fun parseAppchinaDate(raw: String): Long = runCatching {
-    LocalDate.parse(raw.take(10)).atStartOfDayIn(TimeZone.of("Asia/Shanghai")).toEpochMilliseconds()
-}.getOrDefault(0L)
 
 internal fun appchinaPlainText(html: String): String = html
     .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")

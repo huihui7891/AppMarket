@@ -4,6 +4,7 @@ import com.app.market.data.local.PreferencesDataSource
 import com.app.market.data.local.StringPreferenceKey
 import com.app.market.data.remote.fdroid.fdroidStableId
 import com.app.market.data.remote.releases.ReleaseApi
+import com.app.market.data.remote.releases.RepositoryRelease
 import com.app.market.data.remote.releases.ReleaseApkInspector
 import com.app.market.data.remote.releases.ReleaseAsset
 import com.app.market.data.remote.releases.ReleaseRepositoryRef
@@ -55,20 +56,16 @@ internal class ReleaseSourceRepository(
         val (hits, hasMore) = kotlinx.coroutines.withTimeoutOrNull(30_000) { api.komiPage(option, page) }
             ?: throw MarketException("Komi 列表加载超时，请检查网络后重试")
         mutex.withLock { hits.forEach { rankingHits[it.ref.link] = it } }
-        val items = hits.map { hit ->
-            MarketAppInfo(
-                appId = fdroidStableId(hit.ref.link),
-                packageName = "github-repo:${hit.ref.path}",
-                displayName = hit.ref.path.substringAfterLast('/'),
-                publisherName = hit.ref.path.substringBeforeLast('/'),
-                versionName = "", versionCode = 0L, icon = hit.icon, apkSize = 0L,
-                ratingScore = 0.0, openLink = hit.ref.link, source = AppSource.GITHUB,
-                summaryText = hit.description, downloadCount = hit.stars,
-                releaseTimeText = hit.updatedAt.take(10),
-            )
-        }
-        return SearchPage(items, hasMore)
+        return SearchPage(hits.map { it.repositoryApp() }, hasMore)
     }
+
+    private fun ReleaseSearchHit.repositoryApp() = MarketAppInfo(
+        appId = fdroidStableId(ref.link), packageName = "github-repo:${ref.path}",
+        displayName = ref.path.substringAfterLast('/'), publisherName = ref.path.substringBeforeLast('/'),
+        versionName = "", versionCode = 0L, icon = icon, apkSize = 0L,
+        ratingScore = 0.0, openLink = ref.link, source = AppSource.GITHUB,
+        summaryText = description, downloadCount = stars, releaseTimeText = updatedAt.take(10),
+    )
 
     suspend fun githubPreview(app: MarketAppInfo): MarketAppInfo? {
         val hit = mutex.withLock { rankingHits[app.openLink] } ?: return null
@@ -142,11 +139,28 @@ internal class ReleaseSourceRepository(
                 catch (error: CancellationException) { throw error }
                 catch (_: Exception) { "" }
             }
-            val detail = resolve(
-                ref, expectedPackage = if (repositoryPath != null) null else packageName,
-                refresh = source == AppSource.GITHUB,
-            )?.detail
-                ?: throw MarketException("该仓库没有对应应用的 APK")
+            val detail = try {
+                resolve(
+                    ref, expectedPackage = if (repositoryPath != null) null else packageName,
+                    refresh = source == AppSource.GITHUB,
+                )?.detail ?: throw MarketException("该仓库没有对应应用的 APK")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (source != AppSource.GITHUB) throw error
+                // README 与发布附件独立。未验证包身份时仅展示仓库，不建立包名关联。
+                val hit = mutex.withLock { rankingHits[ref.link] } ?: ReleaseSearchHit(ref)
+                val app = hit.repositoryApp().copy(
+                    appId = appId, packageName = packageName,
+                    downloadBlockReason = error.message?.takeIf { it.isNotBlank() } ?: "GitHub Release 加载失败",
+                )
+                return@coroutineScope AppDetail(
+                    app = app, brief = hit.description, introduction = hit.description, changeLog = "",
+                    category = "", ageClassification = "", downloadCount = 0L, registrationNum = "", privacyUrl = "",
+                    screenshots = emptyList(), comments = emptyList(), sameDeveloperApps = emptyList(),
+                    introductionHtml = readme.await(), homepageUrl = ref.link,
+                )
+            }
             preferences.put(associationKey(source, detail.app.packageName), ref.link)
             detail.copy(introductionHtml = readme.await(), homepageUrl = ref.link)
         }
@@ -248,6 +262,7 @@ internal class ReleaseSourceRepository(
             val detail = AppDetail(
                 app = app, brief = release.description, introduction = release.description,
                 changeLog = release.notes, category = "", ageClassification = "", downloadCount = 0L,
+                updateTime = release.publishedMillis(),
                 registrationNum = "", privacyUrl = "", screenshots = emptyList(), comments = emptyList(), sameDeveloperApps = emptyList(),
             )
             val resolved = Resolved(detail, asset, now, preview)
@@ -263,6 +278,10 @@ internal class ReleaseSourceRepository(
         }
     }
 
+    private fun RepositoryRelease.publishedMillis(): Long = runCatching {
+        kotlin.time.Instant.parse(publishedAt).toEpochMilliseconds()
+    }.getOrDefault(0L)
+
     /** 仓库的全部发布（详情页「版本」列表）。 */
     suspend fun releases(source: AppSource, app: MarketAppInfo): List<ModuleRelease> {
         val ref = parseReleaseRepository(source, app.openLink) ?: storedRef(source, app.packageName)
@@ -272,9 +291,7 @@ internal class ReleaseSourceRepository(
                 name = release.tagName.ifBlank { release.ref.path.substringAfterLast('/') },
                 tagName = release.tagName,
                 versionCode = 0L,
-                publishedAt = runCatching {
-                    kotlin.time.Instant.parse(release.updatedAt).toEpochMilliseconds()
-                }.getOrDefault(0L),
+                publishedAt = release.publishedMillis(),
                 changeLog = release.notes,
                 assets = release.assets.map { ModuleAsset(it.name, it.url, it.size) },
             )

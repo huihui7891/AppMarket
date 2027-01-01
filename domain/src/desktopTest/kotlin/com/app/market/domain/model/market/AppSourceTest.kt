@@ -37,8 +37,10 @@ class AppSourceTest {
         assertTrue(AppSource.XIAOMI.capabilities.reportsDeltaSize)
         assertTrue(AppSource.HUAWEI.capabilities.reportsDeltaSize)
 
-        // 豌豆荚 / 三星 / 华为 / 荣耀没有独立今日页内容
-        assertFalse(AppSource.WANDOUJIA.capabilities.supportsTodayFeed)
+        for (source in listOf(AppSource.WANDOUJIA, AppSource.APPCHINA)) {
+            assertTrue(source.capabilities.supportsTodayFeed)
+            assertTrue(source in AppSource.CategorySourceOptions)
+        }
         assertFalse(AppSource.SAMSUNG.capabilities.supportsTodayFeed)
         assertFalse(AppSource.HUAWEI.capabilities.supportsTodayFeed)
         assertFalse(AppSource.HONOR.capabilities.supportsTodayFeed)

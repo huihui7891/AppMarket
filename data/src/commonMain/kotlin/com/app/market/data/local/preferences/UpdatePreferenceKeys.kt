@@ -7,8 +7,8 @@ object UpdatePreferenceKeys {
     private const val NS = "update_preferences"
     val ShowSystemUpdates = BooleanPreferenceKey(NS, "show_system_updates", true)
     val RemoveSearchAds = BooleanPreferenceKey(NS, "remove_search_ads")
-    val FilterQuickGames = BooleanPreferenceKey(NS, "filter_quick_games")
-    val FilterReservationApps = BooleanPreferenceKey(NS, "filter_reservation_apps")
+    val FilterQuickGames = BooleanPreferenceKey(NS, "filter_quick_games", true)
+    val FilterReservationApps = BooleanPreferenceKey(NS, "filter_reservation_apps", true)
         val StripAppNameSubtitle = BooleanPreferenceKey(NS, "strip_app_name_subtitle")
     val GooglePlayEngine = StringPreferenceKey(NS, "google_play_engine")
     /** 搜索只保留标题/包名命中的条目，丢掉商店推荐的无关项。 */
@@ -63,6 +63,7 @@ object UpdatePreferenceKeys {
 
     /** 更新来源优先级：用户为「全部」来源自定义的检查顺序，空值回退默认顺序。 */
     val UpdateSourcePriority = StringPreferenceKey(NS, "update_source_priority")
+    val HistorySources = StringPreferenceKey(NS, "history_sources")
 
     /** 搜索来源优先级：同包名命中多来源时按此顺序取展示来源，空值回退默认顺序。 */
     val SearchSourcePriority = StringPreferenceKey(NS, "search_source_priority")

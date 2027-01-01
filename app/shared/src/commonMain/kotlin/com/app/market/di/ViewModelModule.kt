@@ -16,6 +16,9 @@ import com.app.market.viewmodel.InstallHistoryViewModel
 import com.app.market.viewmodel.UpdatesViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import org.koin.core.module.dsl.viewModel
+import org.koin.core.qualifier.named
+import com.app.market.domain.model.market.AppSource
 
 val viewModelModule = module {
     viewModelOf(::UpdatesViewModel)
@@ -27,7 +30,11 @@ val viewModelModule = module {
     viewModelOf(::DownloadingAppsViewModel)
     viewModelOf(::InstallerSettingsViewModel)
     viewModelOf(::IgnoredAppsViewModel)
-    viewModelOf(::HistoricalVersionsViewModel)
+    viewModel {
+        HistoricalVersionsViewModel(get(), get(), get(), get(), mapOf(
+            AppSource.FDROID to get(), AppSource.IZZYONDROID to get(named("izzy")),
+        ))
+    }
     viewModelOf(::DeviceProfileViewModel)
     viewModelOf(::AppDetailViewModel)
     viewModelOf(::TodayViewModel)

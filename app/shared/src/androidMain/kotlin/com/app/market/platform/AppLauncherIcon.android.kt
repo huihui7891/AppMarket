@@ -28,9 +28,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import com.app.market.app.shared.R
 import com.app.market.resources.Res
+import com.app.market.resources.about_icon_bag_mint
+import com.app.market.resources.about_icon_bag_red
 import com.app.market.resources.about_icon_classic
+import com.app.market.resources.about_icon_coolmarket
 import com.app.market.resources.about_icon_new
 import com.app.market.resources.about_icon_launcher_error
 import com.app.market.i18n.appStringResource as stringResource
@@ -40,33 +42,57 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal actual val supportsAboutIconCustomization = true
 
 private const val SELECTION = "selection"
-private const val NEW = "new"
 private const val CLASSIC = "classic"
+private const val NEW = "new"
+private const val COOLMARKET = "coolmarket"
+private const val BAG_MINT = "bag_mint"
+private const val BAG_RED = "bag_red"
+
+private val aliases = mapOf(
+    CLASSIC to "LauncherClassic",
+    NEW to "LauncherNew",
+    COOLMARKET to "LauncherCoolMarket",
+    BAG_MINT to "LauncherBagMint",
+    BAG_RED to "LauncherBagRed",
+)
 
 private fun Context.aboutIconPrefs() = getSharedPreferences("about_icon", Context.MODE_PRIVATE)
-private fun SharedPreferences.selection(context: Context): String = when (val value = getString(SELECTION, NEW)) {
-    NEW -> NEW
-    CLASSIC -> CLASSIC
-    else -> if (context.packageManager.getComponentEnabledSetting(
-        ComponentName(context.packageName, "com.app.market.LauncherClassic")
-    ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) CLASSIC else NEW
+private fun Context.launcherAlias(selection: String) =
+    ComponentName(packageName, "com.app.market.${aliases.getValue(selection)}")
+
+private fun SharedPreferences.selection(context: Context): String {
+    val saved = getString(SELECTION, CLASSIC)
+    if (saved != null && saved in aliases) return saved
+    return aliases.keys.firstOrNull {
+        context.packageManager.getComponentEnabledSetting(context.launcherAlias(it)) ==
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    } ?: CLASSIC
 }
 
-private fun Context.switchLauncherIcon(classic: Boolean) {
-    val enabled = ComponentName(packageName, if (classic) "com.app.market.LauncherClassic" else "com.app.market.LauncherNew")
-    val disabled = ComponentName(packageName, if (classic) "com.app.market.LauncherNew" else "com.app.market.LauncherClassic")
-    val enable = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    val disable = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+private fun Context.switchLauncherIcon(selection: String) {
     val flags = PackageManager.DONT_KILL_APP
+    val enabled = launcherAlias(selection)
+    val disabled = aliases.keys - selection
     if (Build.VERSION.SDK_INT >= 33) {
-        packageManager.setComponentEnabledSettings(listOf(
-            PackageManager.ComponentEnabledSetting(enabled, enable, flags),
-            PackageManager.ComponentEnabledSetting(disabled, disable, flags),
-        ))
+        packageManager.setComponentEnabledSettings(
+            listOf(PackageManager.ComponentEnabledSetting(enabled, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)) +
+                disabled.map { key ->
+                    PackageManager.ComponentEnabledSetting(
+                        launcherAlias(key),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        flags,
+                    )
+                },
+        )
     } else {
-        // Enable the new entry first so the app always has a launcher entry.
-        packageManager.setComponentEnabledSetting(enabled, enable, flags)
-        packageManager.setComponentEnabledSetting(disabled, disable, flags)
+        packageManager.setComponentEnabledSetting(enabled, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags)
+        disabled.forEach { key ->
+            packageManager.setComponentEnabledSetting(
+                launcherAlias(key),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                flags,
+            )
+        }
     }
 }
 
@@ -97,14 +123,10 @@ internal actual fun AppLauncherIcon(contentDescription: String, modifier: Modifi
 private fun AboutIconImage(selection: String, contentDescription: String?, modifier: Modifier) {
     val context = LocalContext.current
     val bitmap = remember(context, selection) {
-        val icon = if (selection == CLASSIC) {
-            requireNotNull(context.getDrawable(R.drawable.about_icon_classic)).toBitmap()
-        } else {
-            val alias = ComponentName(context.packageName, "com.app.market.LauncherNew")
-            @Suppress("DEPRECATION")
-            val iconId = context.packageManager.getActivityInfo(alias, PackageManager.MATCH_DISABLED_COMPONENTS).icon
-            requireNotNull(context.getDrawable(iconId)).toBitmap()
-        }
+        val alias = context.launcherAlias(selection)
+        @Suppress("DEPRECATION")
+        val iconId = context.packageManager.getActivityInfo(alias, PackageManager.MATCH_DISABLED_COMPONENTS).icon
+        val icon = requireNotNull(context.getDrawable(iconId)).toBitmap()
         icon.asImageBitmap()
     }
     Image(bitmap = bitmap, contentDescription = contentDescription, modifier = modifier)
@@ -117,16 +139,25 @@ internal actual fun AboutIconPreferences() {
     val selection = rememberAboutIconSelection(prefs)
     val launcherError = stringResource(Res.string.about_icon_launcher_error)
     fun selectPreset(value: String) {
-        runCatching { context.switchLauncherIcon(classic = value == CLASSIC) }
+        runCatching { context.switchLauncherIcon(value) }
             .onSuccess { prefs.edit().putString(SELECTION, value).apply() }
             .onFailure { Toast.makeText(context, launcherError, Toast.LENGTH_SHORT).show() }
     }
     Column(Modifier.selectableGroup()) {
+        AboutIconOption(stringResource(Res.string.about_icon_classic), CLASSIC, selection) {
+            selectPreset(CLASSIC)
+        }
         AboutIconOption(stringResource(Res.string.about_icon_new), NEW, selection) {
             selectPreset(NEW)
         }
-        AboutIconOption(stringResource(Res.string.about_icon_classic), CLASSIC, selection) {
-            selectPreset(CLASSIC)
+        AboutIconOption(stringResource(Res.string.about_icon_coolmarket), COOLMARKET, selection) {
+            selectPreset(COOLMARKET)
+        }
+        AboutIconOption(stringResource(Res.string.about_icon_bag_mint), BAG_MINT, selection) {
+            selectPreset(BAG_MINT)
+        }
+        AboutIconOption(stringResource(Res.string.about_icon_bag_red), BAG_RED, selection) {
+            selectPreset(BAG_RED)
         }
     }
 }

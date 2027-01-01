@@ -1,5 +1,6 @@
 package com.app.market.di
 
+import com.app.market.data.remote.fdroid.IzzyApiConfig
 import com.app.market.data.remote.fdroid.FdroidIndexCache
 import com.app.market.data.remote.fdroid.JvmFdroidIndexCache
 import com.app.market.data.download.PlatformDownloadDataSource
@@ -63,5 +64,6 @@ internal actual val platformDataModule: Module = module {
     single { DesktopPackageDownloader(get()) }
     singleOf(::DesktopDownloadDataSource) { bind<PlatformDownloadDataSource>() }
     single<FdroidIndexCache> { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/fdroid"), get(), get()) }
+    single<FdroidIndexCache>(named("izzy")) { JvmFdroidIndexCache(File(File(System.getProperty("user.home"), ".app-market"), "cache/izzyondroid"), get(), IzzyApiConfig) }
 
 }

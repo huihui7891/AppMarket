@@ -13,6 +13,12 @@ object ProxyHosts {
     private val table: List<Pair<String, AppSource>> = listOf(
         // 小米
         // F-Droid
+        "lenovomm.com" to AppSource.LENOVO,
+        "meizu.com" to AppSource.MEIZU,
+        "4399.cn" to AppSource.BOX4399,
+        "yxhapi.com" to AppSource.BOX4399,
+        "yxhapk.com" to AppSource.BOX4399,
+        "izzysoft.de" to AppSource.IZZYONDROID,
         "f-droid.org" to AppSource.FDROID,
         "market.xiaomi.com" to AppSource.XIAOMI,
         "app.mi.com" to AppSource.XIAOMI,

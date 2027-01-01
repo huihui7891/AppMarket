@@ -1,6 +1,9 @@
 package com.app.market.data.remote.kuaibao
 
 import com.app.market.data.platform.debugLog
+import com.app.market.data.remote.marketDate
+import com.app.market.data.remote.marketDownloadCount
+import com.app.market.data.remote.resolveAvailability
 import com.app.market.data.remote.urlEncodeParameters
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
@@ -36,9 +39,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlin.math.pow
 import kotlin.random.Random
 
@@ -63,6 +63,7 @@ internal data class KuaibaoDownInfo(
     val displayName: String,
     val icon: String,
     val md5: String,
+    val reservationCount: Long? = null,
 )
 
 /** PC 版详情页「更新日志」里的一条版本记录（新版本在前）。 */
@@ -71,10 +72,7 @@ internal data class KuaibaoVersionEntry(
     val dateText: String,
     val changeLog: String,
 ) {
-    fun epochMillis(): Long = runCatching {
-        LocalDate.parse(dateText.take(10))
-            .atStartOfDayIn(TimeZone.of("Asia/Shanghai")).toEpochMilliseconds()
-    }.getOrDefault(0L)
+    fun epochMillis(): Long = marketDate(dateText)
 }
 
 /** 快爆评分信息（评论接口 star_info）：10 分制均分 + 评价总数。 */
@@ -109,7 +107,9 @@ internal class KuaibaoApi(
             debugLog("KuaibaoApi") { "HTTP ${response.status.value} search: ${text.take(200)}" }
             throw MarketException("好游快爆服务器返回异常状态 HTTP ${response.status.value}")
         }
-        return parseKuaibaoSearchResponse(text, page)
+        return parseKuaibaoSearchResponse(text, page).resolveAvailability(
+            needsCheck = { it.downloadBlockReason.isBlank() && (it.downloadCount == 0L || it.apkSize == 0L) },
+        ) { app -> app.withKuaibaoAvailability(fetchDetailPage(app.appId)) }
     }
 
     suspend fun recommendations(page: Int): com.app.market.domain.model.today.TodayFeedPage {
@@ -161,6 +161,7 @@ internal class KuaibaoApi(
             val html = mobileDeferred.await()
             val downInfo = parseKuaibaoDownInfo(html)
                 ?: throw MarketException("好游快爆未提供该应用的下载信息")
+            if (downInfo.appId != appId) throw MarketException("好游快爆应用信息不匹配")
             val parsed = parseKuaibaoDetail(html, appId, downInfo)
             val current = parseKuaibaoVersionEntries(pcDeferred.await()).firstOrNull()
             val rating = ratingDeferred.await()
@@ -182,7 +183,7 @@ internal class KuaibaoApi(
                 ),
                 commentCount = rating?.commentCount ?: withVersion.commentCount,
             )
-            val size = sizeOf(downInfo.downloadUrl)
+            val size = downInfo.downloadUrl.takeIf { it.isNotBlank() }?.let { sizeOf(it) }?.takeIf { it > 0L } ?: parsed.app.apkSize
             withRating.copy(app = withRating.app.copy(apkSize = size))
         }
     }
@@ -218,15 +219,18 @@ internal class KuaibaoApi(
         val html = fetchDetailPage(app.appId)
         val downInfo = parseKuaibaoDownInfo(html)
             ?: throw MarketException("好游快爆未提供该应用的下载信息")
+        if (downInfo.reservationCount != null) throw MarketException("好游快爆仅开放预约，暂无游戏安装包")
         if (downInfo.downloadUrl.isBlank()) throw MarketException("好游快爆未提供该版本的下载地址")
-        val size = sizeOf(downInfo.downloadUrl).takeIf { it > 0L } ?: app.apkSize
+        if (downInfo.appId != app.appId || downInfo.packageName.isBlank()) throw MarketException("好游快爆安装包信息不完整")
+        if (!app.needsPackageLookup && app.packageName != downInfo.packageName) throw MarketException("好游快爆包名不匹配")
+        val size = sizeOf(downInfo.downloadUrl)
         val url = normalizeKuaibaoUrl(downInfo.downloadUrl)
         val part = DownloadPart(name = "", type = "base", url = url, size = size, hash = downInfo.md5)
         return DownloadMeta(
             appId = app.appId,
-            packageName = downInfo.packageName.ifBlank { app.packageName },
+            packageName = downInfo.packageName,
             displayName = downInfo.displayName.ifBlank { app.displayName },
-            versionName = app.versionName,
+            versionName = kuaibaoFieldValue(html, "游戏版本").ifBlank { app.versionName },
             versionCode = app.versionCode,
             url = url,
             size = size,
@@ -300,7 +304,7 @@ internal class KuaibaoApi(
         val response = client.head(normalizeKuaibaoUrl(url)) {
             header(HttpHeaders.UserAgent, WebUserAgent)
         }
-        response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
+        if (response.status.isSuccess()) response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L else 0L
     }.getOrDefault(0L)
 }
 
@@ -353,13 +357,14 @@ private val KuaibaoDescRegex = Regex("""list-1-3">([\s\S]*?)</p>""")
 private val KuaibaoStatsRegex = Regex("""list-1-4">([\s\S]*?)</p>""")
 private val KuaibaoTagListRegex = Regex("""list-1-5">([\s\S]*?)(?:</div>|</li>)""")
 private val KuaibaoSpanRegex = Regex("""<span>([^<]+)</span>""")
-private val KuaibaoDownloadsRegex = Regex("""([\d.]+)(万)?下载""")
+private val KuaibaoDownloadsRegex = Regex("""([\d.]+[万亿]?)下载""")
 private val KuaibaoSizePartRegex = Regex("""([\d.]+)\s*([KMGT])B?""")
 
 private fun parseKuaibaoSearchItem(item: String): MarketAppInfo? {
     val appId = KuaibaoAppIdRegex.find(item)?.groupValues?.get(1)?.toLongOrNull() ?: return null
     val displayName = KuaibaoNameRegex.find(item)?.groupValues?.get(1)?.trim().orEmpty()
     if (displayName.isBlank()) return null
+    val pcOnly = "class=\"g-type-pc\"" in item
     val icon = normalizeKuaibaoUrl(KuaibaoIconRegex.find(item)?.groupValues?.get(1).orEmpty())
     val rating = KuaibaoStarRegex.find(item)?.groupValues?.get(1)?.toIntOrNull()
         ?.let { (it / 20.0).coerceIn(0.0, 5.0) } ?: 0.0
@@ -374,8 +379,13 @@ private fun parseKuaibaoSearchItem(item: String): MarketAppInfo? {
         .orEmpty()
     return MarketAppInfo(
         appId = appId,
-        packageName = "",
-        displayName = displayName,
+        packageName = "kuaibao:$appId",
+        displayName = if (pcOnly) "$displayName (PC)" else displayName,
+        downloadBlockReason = when {
+            pcOnly -> "PC/主机游戏不提供 Android 安装包"
+            displayName.endsWith("-付费下载版") || displayName.endsWith("-付费下载") -> "好游快爆需要付费下载"
+            else -> ""
+        },
         publisherName = "",
         versionName = "",
         versionCode = 0L,
@@ -386,16 +396,27 @@ private fun parseKuaibaoSearchItem(item: String): MarketAppInfo? {
         openLink = "https://www.3839.com/a/$appId.htm",
         source = AppSource.KUAIBAO,
         category = tags.firstOrNull().orEmpty(),
+        summaryText = description,
         downloadCount = downloadCount,
     )
 }
 
-private fun parseKuaibaoDownloadCount(stats: String): Long {
-    val match = KuaibaoDownloadsRegex.find(stats) ?: return 0L
-    val value = match.groupValues[1].toDoubleOrNull() ?: return 0L
-    val magnitude = if (match.groupValues[2] == "万") 10_000.0 else 1.0
-    return (value * magnitude).toLong()
+internal fun MarketAppInfo.withKuaibaoAvailability(html: String): MarketAppInfo {
+    val info = parseKuaibaoDownInfo(html)?.takeIf { it.appId == appId } ?: return this
+    // 页面下方还有推荐游戏和脚本，只有主按钮能说明当前游戏的出售状态。
+    val button = html.substringAfter("id=\"game_down_btn\"", "").substringAfter('>', "").substringBefore("</div>")
+    val action = kuaibaoPlainText(button)
+    return when {
+        action.startsWith("付费下载") -> copy(downloadBlockReason = "好游快爆需要付费下载")
+        info.reservationCount != null || (info.downloadUrl.isBlank() && action == "预约") -> copy(subscribeState = 1)
+        action == "敬请期待" || info.downloadUrl.isBlank() || info.packageName.isBlank() ->
+            copy(downloadBlockReason = "好游快爆暂不提供下载")
+        else -> copy(packageName = info.packageName)
+    }
 }
+
+private fun parseKuaibaoDownloadCount(stats: String): Long =
+    marketDownloadCount(KuaibaoDownloadsRegex.find(stats)?.groupValues?.get(1).orEmpty())
 
 private fun parseKuaibaoSize(stats: String): Long {
     val part = stats.split('|').firstNotNullOfOrNull { segment ->
@@ -417,9 +438,14 @@ internal fun parseKuaibaoDownInfo(html: String): KuaibaoDownInfo? {
     val json = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
     fun field(name: String): String = json[name]?.jsonPrimitive?.contentOrNull.orEmpty()
     val appId = field("kb_id").toLongOrNull() ?: return null
+    val url = field("apkurl")
+    val reservations = if (url.isBlank()) {
+        KuaibaoReservationsRegex.find(html)?.groupValues?.get(1)?.let(::marketDownloadCount)
+    } else null
     return KuaibaoDownInfo(
         appId = appId,
-        downloadUrl = field("apkurl"),
+        downloadUrl = url,
+        reservationCount = reservations,
         packageName = field("package"),
         displayName = field("appname"),
         icon = normalizeKuaibaoUrl(field("icon")),
@@ -427,6 +453,7 @@ internal fun parseKuaibaoDownInfo(html: String): KuaibaoDownInfo? {
     )
 }
 
+private val KuaibaoReservationsRegex = Regex("""<p>\s*([\d.,万亿]+)\s*</p>\s*<p>\s*预约人数\s*</p>""")
 private val KuaibaoDownInfoRegex = Regex("""downInfo\s*=\s*(\{[^{}]*\})""")
 
 private val KuaibaoCommentLimit = 20
@@ -493,11 +520,15 @@ internal fun parseKuaibaoDetail(html: String, appId: Long, downInfo: KuaibaoDown
     }
     val rating = KuaibaoDetailRatingRegex.find(html)?.groupValues?.get(1)
         ?.toDoubleOrNull()?.div(2.0)?.coerceIn(0.0, 5.0) ?: 0.0
-    val publisher = kuaibaoFieldValue(html, "开发商").orEmpty()
-    val age = kuaibaoFieldValue(html, "适龄范围").orEmpty()
-    val introduction = kuaibaoSection(html, "游戏介绍", "更新日志")
-    val changeLog = kuaibaoSection(html, "更新日志", "历史日志")
-    val tags = KuaibaoSpanRegex.findAll(html).mapNotNull { it.groupValues[1].trim().takeIf(String::isNotEmpty) }.toList()
+    val publisher = kuaibaoFieldValue(html, "开发商")
+    val age = kuaibaoFieldValue(html, "适龄范围")
+    val introduction = kuaibaoContent(html, 3).ifBlank { kuaibaoSection(html, "游戏介绍", "更新日志") }
+    val changeLog = kuaibaoContent(html, 4).ifBlank { kuaibaoSection(html, "更新日志", "历史日志") }
+    val tags = html.substringAfter("<ul class=\"game-class\">", "").substringBefore("</ul>")
+    val category = Regex("""<a [^>]+>(.*?)</a>""").findAll(tags).map { kuaibaoPlainText(it.groupValues[1]).removePrefix("#") }
+        .filter { it.isNotBlank() }.take(3).joinToString(" / ")
+    val downloads = Regex("""<p>([\d.,万亿]+)</p>\s*<p>下载人数</p>""").find(html)
+    val downloadCount = marketDownloadCount(downloads?.groupValues?.get(1).orEmpty())
     val screenshots = parseKuaibaoScreenshots(html)
     return AppDetail(
         app = MarketAppInfo(
@@ -505,23 +536,28 @@ internal fun parseKuaibaoDetail(html: String, appId: Long, downInfo: KuaibaoDown
             packageName = downInfo.packageName,
             displayName = displayName,
             publisherName = publisher,
-            versionName = "",
+            versionName = kuaibaoFieldValue(html, "游戏版本"),
             versionCode = 0L,
             icon = downInfo.icon,
-            apkSize = 0L,
+            apkSize = parseKuaibaoSize(kuaibaoFieldValue(html, "大小")),
             ratingScore = rating,
             changeLog = changeLog,
             openLink = "https://www.3839.com/a/$appId.htm",
             source = AppSource.KUAIBAO,
-            category = tags.firstOrNull().orEmpty(),
+            category = category,
+            downloadCount = downloadCount,
+            subscribeState = if (downInfo.reservationCount != null) 1 else 0,
+            downloadBlockReason = if (downInfo.downloadUrl.isBlank() || downInfo.packageName.isBlank()) "好游快爆暂不提供下载" else "",
         ),
         brief = "",
         introduction = introduction,
         changeLog = changeLog,
-        category = tags.firstOrNull().orEmpty(),
+        category = category,
         ageClassification = age,
-        downloadCount = 0L,
-        registrationNum = "",
+        downloadCount = downloadCount,
+        reservationCount = downInfo.reservationCount,
+        registrationNum = kuaibaoFieldValue(html, "备案编号"),
+        updateTime = marketDate(kuaibaoFieldValue(html, "更新时间")),
         privacyUrl = "",
         screenshots = screenshots,
         comments = emptyList(),
@@ -532,7 +568,9 @@ internal fun parseKuaibaoDetail(html: String, appId: Long, downInfo: KuaibaoDown
 private val KuaibaoTitleRegex = Regex("""<title>([^<]+?)[_-]""")
 private val KuaibaoDetailRatingRegex = Regex("""sp-val">([\d.]+)""")
 private val KuaibaoScreenshotBlockRegex = Regex("""<div class="sp-img[^"]*">[\s\S]*?</div>""")
-private val KuaibaoImgRegex = Regex("""<img[^>]+src="([^"]+)"""")
+private val KuaibaoShot = Regex("""<img\b[^>]*alt="[^"]*截图\d+"[^>]*>""")
+private val KuaibaoImgRegex = Regex("""\s(?:lz_src|data-src)="([^"]+)"""")
+private val KuaibaoSrc = Regex("""\ssrc="([^"]+)"""")
 private val KuaibaoScriptRegex = Regex("""<script[\s\S]*?</script>""", RegexOption.IGNORE_CASE)
 private val KuaibaoStyleRegex = Regex("""<style[\s\S]*?</style>""", RegexOption.IGNORE_CASE)
 private val KuaibaoBreakRegex = Regex("""<\s*br\s*/?\s*>""", RegexOption.IGNORE_CASE)
@@ -556,19 +594,23 @@ internal fun kuaibaoSection(html: String, startMark: String, endMark: String): S
         .trim()
 }
 
-private fun kuaibaoFieldValue(html: String, label: String): String? =
-    Regex("""$label[\s\S]{0,300}?>([^<>]{1,60})<""").find(html)
-        ?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+private fun kuaibaoFieldValue(html: String, label: String): String =
+    Regex("""<p class="sp1">$label</p>\s*<p class="sp2[^"]*">([\s\S]*?)</p>""").find(html)
+        ?.groupValues?.get(1)?.let(::kuaibaoPlainText).orEmpty()
 
-internal fun parseKuaibaoScreenshots(html: String): List<AppScreenshot> =
-    KuaibaoScreenshotBlockRegex.findAll(html).mapNotNull { block ->
-        val url = normalizeKuaibaoUrl(KuaibaoImgRegex.find(block.value)?.groupValues?.get(1).orEmpty())
-        if (url.isBlank()) null else AppScreenshot(
-            url = url,
-            expandedUrl = url,
-            orientation = ScreenshotOrientation.PORTRAIT,
-        )
-    }.toList()
+private fun kuaibaoContent(html: String, index: Int): String =
+    kuaibaoPlainText(html.substringAfter("id=\"zcontent$index\">", "").substringBefore("</div>"))
+
+internal fun parseKuaibaoScreenshots(html: String): List<AppScreenshot> {
+    val shots = KuaibaoShot.findAll(html).ifEmpty { KuaibaoScreenshotBlockRegex.findAll(html) }
+    return shots.mapNotNull { block ->
+        val src = (KuaibaoImgRegex.find(block.value) ?: KuaibaoSrc.find(block.value))?.groupValues?.get(1)
+            ?: return@mapNotNull null
+        val url = normalizeKuaibaoUrl(src)
+        if (!url.startsWith("http") || "placeholder_" in url) return@mapNotNull null
+        AppScreenshot(url, if ("horizontal" in block.value) ScreenshotOrientation.LANDSCAPE else ScreenshotOrientation.PORTRAIT)
+    }.distinctBy { it.url }.toList()
+}
 
 internal fun kuaibaoPlainText(html: String): String =
     html.replace(KuaibaoBreakRegex, "\n")

@@ -29,6 +29,7 @@ import com.app.market.resources.Res
 import com.app.market.resources.no_options
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
@@ -50,60 +51,20 @@ fun MiuixDropdown(
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = LocalHapticFeedback.current
     val actualEnabled = enabled && items.isNotEmpty()
-    val useCapsule = invertOnBackground && isGlassMode()
     val popupOpen = expanded && actualEnabled
-    val colors = MiuixTheme.colorScheme
 
     LaunchedEffect(actualEnabled) {
         if (!actualEnabled) expanded = false
     }
 
-    Box(
-        modifier = modifier
-            .glassPopupAnchorRow(anchor)
-            .onGloballyPositioned { rowBounds = it.boundsInWindow() }
-            // 整个胶囊跟随锚点淡出，展开时不拆卸正在采样壁纸的玻璃节点。
-            .then(
-                if (useCapsule) Modifier.glassPopupAnchorValue(anchor).imageBackgroundCapsule(
-                    backdrop = LocalPageGlassBackdrop.current,
-                    cornerRadius = 50.dp,
-                    showShadow = true,
-                    tintAlpha = 0f,
-                ) else Modifier,
-            )
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                enabled = actualEnabled,
-                role = Role.DropdownList,
-            ) {
-                expanded = true
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-            }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Row(
-            modifier = if (useCapsule) Modifier else Modifier.glassPopupAnchorValue(anchor),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = items.getOrNull(selectedIndex) ?: placeholder
-                    ?: stringResource(Res.string.no_options),
-                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                style = MiuixTheme.textStyles.subtitle,
-                color = when {
-                    !actualEnabled -> colors.disabledOnSecondaryVariant
-                    useCapsule -> colors.onBackground
-                    else -> colors.onBackgroundVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            DropdownArrowEndAction(
-                actionColor = if (actualEnabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant,
-            )
-        }
-    }
+    MiuixDropdownButton(
+        text = items.getOrNull(selectedIndex) ?: placeholder ?: stringResource(Res.string.no_options),
+        anchor = anchor,
+        modifier = modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() },
+        enabled = actualEnabled,
+        invertOnBackground = invertOnBackground,
+        onClick = { expanded = true },
+    )
     AppDropdownPopup(
         show = popupOpen,
         onDismissRequest = { expanded = false },
@@ -121,6 +82,66 @@ fun MiuixDropdown(
                         onSelectedIndexChange(index)
                     }
                 },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MiuixDropdownButton(
+    text: String,
+    anchor: GlassPopupAnchor,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    invertOnBackground: Boolean = false,
+    onClickLabel: String? = null,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val useCapsule = invertOnBackground && isGlassMode()
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = modifier
+            .glassPopupAnchorRow(anchor)
+            // 整个胶囊跟随锚点淡出，展开时不拆卸正在采样壁纸的玻璃节点。
+            .then(
+                if (useCapsule) Modifier.glassPopupAnchorValue(anchor).imageBackgroundCapsule(
+                    backdrop = LocalPageGlassBackdrop.current,
+                    cornerRadius = 50.dp,
+                    showShadow = true,
+                    tintAlpha = 0f,
+                ) else Modifier,
+            )
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                enabled = enabled,
+                role = Role.DropdownList,
+                onClickLabel = onClickLabel,
+            ) {
+                onClick()
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = if (useCapsule) Modifier else Modifier.glassPopupAnchorValue(anchor),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                style = MiuixTheme.textStyles.subtitle,
+                color = when {
+                    !enabled -> colors.disabledOnSecondaryVariant
+                    useCapsule -> colors.onBackground
+                    else -> colors.onBackgroundVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            DropdownArrowEndAction(
+                actionColor = if (enabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant,
             )
         }
     }

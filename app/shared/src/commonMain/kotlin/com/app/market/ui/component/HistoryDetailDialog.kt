@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
-import com.app.market.ui.component.AppIcons
+import com.app.market.resources.back
 
 /**
  * 历史记录详情：对齐 InstallerX-Revived 的记录详情页——
@@ -102,6 +102,7 @@ fun HistorySheetDialog(
     title: String,
     onDismiss: () -> Unit,
     scrollBehavior: ScrollBehavior? = null,
+    sourceAction: (@Composable () -> Unit)? = null,
     bottomContent: @Composable () -> Unit = {},
     bottomActions: @Composable () -> Unit = {},
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
@@ -112,8 +113,8 @@ fun HistorySheetDialog(
         val close = { dismissState?.invoke() ?: onDismiss() }
         val icon: @Composable () -> Unit = {
             Icon(
-                imageVector = AppIcons.Close,
-                contentDescription = stringResource(Res.string.close),
+                imageVector = if (sourceAction == null) AppIcons.Close else AppIcons.Back,
+                contentDescription = stringResource(if (sourceAction == null) Res.string.close else Res.string.back),
                 tint = MiuixTheme.colorScheme.onSurface,
             )
         }
@@ -141,7 +142,8 @@ fun HistorySheetDialog(
                         glassMode = wallpaper,
                         backdrop = controlsBackdrop,
                         wallpaperBackdrop = controlsBackdrop,
-                        actions = { closeAction() },
+                        navigationIcon = { if (sourceAction != null) closeAction() },
+                        actions = { if (sourceAction != null) sourceAction() else closeAction() },
                         bottomContent = bottomContent,
                     )
                 }

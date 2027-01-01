@@ -2,8 +2,11 @@
 <resources>
     <string name="app_name">Магазин приложений</string>
     <string name="about_icon_settings">Значок переключателя</string>
-    <string name="about_icon_new">Новая иконка</string>
-    <string name="about_icon_classic">Классический значок</string>
+    <string name="about_icon_new">Вариант 1</string>
+    <string name="about_icon_classic">Значок по умолчанию</string>
+    <string name="about_icon_coolmarket">Вариант 2</string>
+    <string name="about_icon_bag_mint">Вариант 3</string>
+    <string name="about_icon_bag_red">Вариант 4</string>
     <string name="about_icon_launcher_error">Не удалось переключить значок лаунчера.</string>
     <string name="nav_today">Сегодня</string>
     <string name="today_home">Главная</string>
@@ -47,6 +50,8 @@
     <string name="open_failed">Невозможно открыть приложение</string>
     <string name="download_failed">Загрузка не удалась</string>
     <string name="reserve">Предварительный заказ</string>
+    <string name="reservation_count">Предрегистрации</string>
+    <string name="reservation_only">Предзапись</string>
     <string name="updates_title">Обновления приложений</string>
     <string name="check_updates">Проверить обновления</string>
     <string name="available_updates">Доступные обновления</string>
@@ -717,6 +722,11 @@
     <string name="source_kuaibao">Kuaibao</string>
     <string name="source_appchina">AppChina</string>
     <string name="source_tencent">MyApp</string>
+    <string name="download_unavailable">Недоступно</string>
+    <string name="history_sources">Источники версий</string>
+    <string name="source_lenovo">Lenovo App Store</string>
+    <string name="source_meizu">Meizu App Store</string>
+    <string name="source_box4399">4399 Games</string>
     <string name="source_box7723">7723 Games</string>
     <string name="github_chart_trending">В тренде</string>
     <string name="github_chart_releases">Новые релизы</string>

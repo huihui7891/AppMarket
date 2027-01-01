@@ -485,7 +485,17 @@ private fun UpdatesCardList(
                 UpdateItemRow(
                     app = rowApp,
                     downloadState = downloadState,
-                    onOpenDetail = { if (app.appId != SELF_UPDATE_APP_ID) onOpenDetail(app) },
+                    onOpenDetail = {
+                        // 自更新仍走 GitLab，只有详情使用 GitHub 仓库直达。
+                        val target = if (app.appId == SELF_UPDATE_APP_ID) {
+                            app.copy(
+                                appId = 0L,
+                                packageName = "github-repo:peacegm365/AppMarket",
+                                source = AppSource.GITHUB,
+                            )
+                        } else app
+                        onOpenDetail(target)
+                    },
                     onAction = { viewModel.download(app) },
                     onInstallDownloaded = viewModel::installDownloaded,
                     showSource = sourceBranded,

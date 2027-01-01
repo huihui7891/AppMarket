@@ -10,6 +10,7 @@ import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
 import com.app.market.domain.model.installed.InstalledPackage
+import com.app.market.domain.model.market.AppCategory
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppScreenshot
 import com.app.market.domain.model.market.AppSource
@@ -20,6 +21,7 @@ import com.app.market.domain.model.market.ScreenshotOrientation
 import com.app.market.domain.model.market.SearchPage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -88,6 +90,18 @@ internal class WandoujiaApi(
             })
         }
         return parseWandoujiaSearch(combine(data), page)
+    }
+
+    suspend fun catalog(category: AppCategory?, page: Int): SearchPage {
+        if (page != 0) return SearchPage(emptyList(), false)
+        val path = when (category) {
+            null -> "/"
+            AppCategory.APPS -> "/top/app"
+            AppCategory.GAMES -> "/top/game"
+        }
+        val response = client.get("https://www.wandoujia.com$path")
+        if (!response.status.isSuccess()) throw MarketException("豌豆荚 HTTP ${response.status.value}")
+        return parseWandoujiaCatalog(response.bodyAsText(), category == null)
     }
 
     suspend fun appDetail(appId: Long): AppDetail = parseWandoujiaDetail(detailObject(appId))
@@ -315,6 +329,32 @@ internal class WandoujiaApi(
 
     private fun requestId(): Long =
         Clock.System.now().toEpochMilliseconds() * 1000L + Random.nextInt(1000)
+}
+
+private val CatalogAttribute = Regex("""data-app-([a-z]+)="([^"]*)"""")
+
+internal fun parseWandoujiaCatalog(html: String, today: Boolean): SearchPage {
+    // 仅取装机必备或榜单主体，排除同页的专题、侧栏推荐。
+    val section = if (today) {
+        html.substringAfter("param-f=\"home_essential\"", "").substringBefore("</ol>")
+    } else {
+        html.substringAfter("id=\"j-top-list\"", "").substringBefore("</ul>")
+    }
+    val items = section.split("<li").drop(1).mapNotNull { row ->
+        val fields = CatalogAttribute.findAll(row).associate { it.groupValues[1] to it.groupValues[2] }
+        val id = fields["id"]?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        val pkg = fields["pname"]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = wandoujiaPlainText(fields["name"].orEmpty()).ifBlank { return@mapNotNull null }
+        MarketAppInfo(
+            appId = id, packageName = pkg, displayName = name, publisherName = "",
+            versionName = fields["vname"].orEmpty(), versionCode = fields["vcode"]?.toLongOrNull() ?: 0L,
+            icon = fields["icon"].orEmpty(), apkSize = 0L, ratingScore = 0.0,
+            summaryText = wandoujiaPlainText(row.substringAfter("class=\"comment\">", "").substringBefore("</div>")),
+            source = AppSource.WANDOUJIA,
+        )
+    }.distinctBy { it.packageName }
+    if (items.isEmpty()) throw MarketException("豌豆荚未返回有效的应用列表")
+    return SearchPage(items, hasMore = false)
 }
 
 internal fun parseWandoujiaSearch(root: JsonObject, page: Int): SearchPage {

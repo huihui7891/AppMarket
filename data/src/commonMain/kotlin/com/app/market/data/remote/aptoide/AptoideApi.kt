@@ -3,6 +3,8 @@ package com.app.market.data.remote.aptoide
 import com.app.market.domain.exception.MarketException
 import com.app.market.domain.model.download.DownloadMeta
 import com.app.market.domain.model.download.DownloadPart
+import com.app.market.domain.model.market.AppComment
+import com.app.market.domain.model.market.AppComments
 import com.app.market.domain.model.market.AppDetail
 import com.app.market.domain.model.market.AppScreenshot
 import com.app.market.domain.model.market.AppSource
@@ -16,10 +18,14 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -64,6 +70,17 @@ internal class AptoideApi(
             ?.aptDetailData()
     }
 
+    suspend fun appComments(packageName: String): AppComments {
+        val data = request("${config.baseUrl}/listReviews/package_name=${packageName.encodeURLParameter()}/limit=30")
+            ?.aptObject("datalist")
+        val items = data.aptArray("list").orEmpty().mapNotNull { review ->
+            val text = review.aptString("body").ifBlank { review.aptString("title") }.trim()
+            if (text.isEmpty()) return@mapNotNull null
+            AppComment(review.aptObject("user").aptString("name"), text, review.aptObject("stats").aptDouble("rating"))
+        }
+        return AppComments(items, data.aptLong("total"))
+    }
+
     suspend fun appDetail(appId: Long, packageName: String): AppDetail {
         val data = if (appId > 0L) {
             request("${config.baseUrl}/getApp/app_id=$appId")?.aptDetailDataRaw()
@@ -88,12 +105,16 @@ internal class AptoideApi(
         }
         return AppDetail(
             app = app,
-            brief = description.take(200),
+            brief = media.aptString("summary").ifBlank { description.take(200) },
             introduction = description,
-            changeLog = "",
-            category = data.aptObject("store").aptString("name"),
-            ageClassification = data.aptObject("age").aptString("name"),
-            downloadCount = data.aptObject("stats").aptObject("pdownloads").aptLong("total"),
+            changeLog = app.changeLog,
+            category = app.category,
+            ageClassification = data.aptObject("age").aptString("pegi").ifBlank { data.aptObject("age").aptString("title") },
+            downloadCount = app.downloadCount,
+            updateTime = runCatching {
+                LocalDateTime.parse(data.aptObject("file").aptString("added").replace(' ', 'T'))
+                    .toInstant(TimeZone.UTC).toEpochMilliseconds()
+            }.getOrDefault(0L),
             registrationNum = "",
             privacyUrl = data.aptObject("developer").aptString("privacy"),
             screenshots = screenshots,
@@ -127,7 +148,7 @@ internal class AptoideApi(
             size = size,
             parts = listOf(DownloadPart(data.aptString("package"), "base", url, size, file.aptString("md5sum"))),
             icon = data.aptString("icon").ifBlank { app.icon },
-            changeLog = data.aptObject("media").aptString("description").take(400),
+            changeLog = data.aptObject("media").aptString("news").trim(),
             source = AppSource.APTOIDE,
         )
     }
@@ -174,7 +195,9 @@ internal class AptoideApi(
             icon = obj.aptString("icon"),
             apkSize = size,
             ratingScore = obj.aptObject("stats").aptObject("rating").aptDouble("avg"),
-            changeLog = "",
+            changeLog = obj.aptObject("media").aptString("news").trim(),
+            downloadCount = obj.aptObject("stats").aptLong("pdownloads").takeIf { it > 0L }
+                ?: obj.aptObject("stats").aptLong("downloads"),
             openLink = obj.aptObject("urls").aptString("w").ifBlank {
                 "https://en.aptoide.com/app/$packageName"
             },
@@ -201,7 +224,7 @@ private fun JsonElement?.aptLong(key: String): Long =
     (this as? JsonObject)?.get(key)?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
 
 private fun JsonObject?.aptLong(key: String): Long =
-    this?.get(key)?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+    (this?.get(key) as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
 
 private fun JsonObject?.aptDouble(key: String): Double =
     this?.get(key)?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0

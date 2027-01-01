@@ -2,8 +2,11 @@
 <resources>
     <string name="app_name">Magasin d'applications</string>
     <string name="about_icon_settings">Icône de changement</string>
-    <string name="about_icon_new">Nouvelle icône</string>
-    <string name="about_icon_classic">Icône classique</string>
+    <string name="about_icon_new">Préréglage 1</string>
+    <string name="about_icon_classic">Icône par défaut</string>
+    <string name="about_icon_coolmarket">Préréglage 2</string>
+    <string name="about_icon_bag_mint">Préréglage 3</string>
+    <string name="about_icon_bag_red">Préréglage 4</string>
     <string name="about_icon_launcher_error">Impossible de changer l'icône du lanceur.</string>
     <string name="nav_today">Aujourd'hui</string>
     <string name="today_home">Accueil</string>
@@ -47,6 +50,8 @@
     <string name="open_failed">Impossible d'ouvrir l'application</string>
     <string name="download_failed">Le téléchargement a échoué</string>
     <string name="reserve">Précommande</string>
+    <string name="reservation_count">Préinscriptions</string>
+    <string name="reservation_only">Préinscription</string>
     <string name="updates_title">Mises à jour de l'application</string>
     <string name="check_updates">Vérifier les mises à jour</string>
     <string name="available_updates">Mises à jour disponibles</string>
@@ -717,6 +722,11 @@
     <string name="source_kuaibao">Kuaibao</string>
     <string name="source_appchina">AppChina</string>
     <string name="source_tencent">MyApp</string>
+    <string name="download_unavailable">Indisponible</string>
+    <string name="history_sources">Sources des versions</string>
+    <string name="source_lenovo">Lenovo App Store</string>
+    <string name="source_meizu">Meizu App Store</string>
+    <string name="source_box4399">4399 Games</string>
     <string name="source_box7723">7723 Games</string>
     <string name="github_chart_trending">Tendances</string>
     <string name="github_chart_releases">Nouvelles versions</string>

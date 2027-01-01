@@ -71,6 +71,11 @@ interface UpdatePreferencesRepository {
     val showUpdateSource: StateFlow<Boolean>
     /** 单来源检查更新超时（秒）；卡死的源超过该时长即跳过。 */
     val checkTimeoutSeconds: StateFlow<Int>
+    /** 历史版本启用的来源，空列表时按应用来源选择默认值。 */
+    val historySources: StateFlow<List<AppSource>>
+        get() = MutableStateFlow(emptyList())
+    suspend fun setHistorySources(value: List<AppSource>) = Unit
+
     /** 更新来源优先级列表（为「全部」来源自定义检查顺序，空列表回退默认顺序）。 */
     val updateSourcePriority: StateFlow<List<AppSource>>
 
